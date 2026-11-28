@@ -1,6 +1,8 @@
 package app.autohost
 
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.view.View
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasClickAction
@@ -44,6 +46,8 @@ class ScreenshotsTest {
     private val report = mutableListOf<String>()
     private var counter = 0
     private var drewSomething = false
+    private var scenario: ActivityScenario<MainActivity>? = null
+    private var composeCaptureWorks = true
 
     private fun shown(text: String, substring: Boolean = false): Boolean =
         compose.onAllNodes(hasText(text, substring = substring)).fetchSemanticsNodes().isNotEmpty()
@@ -82,25 +86,90 @@ class ScreenshotsTest {
         return seen.size
     }
 
+    private fun describe(e: Throwable): String {
+        val frames = e.stackTrace.take(7).joinToString(" < ") { "${it.className.substringAfterLast('.')}.${it.methodName}:${it.lineNumber}" }
+        return "${e.javaClass.simpleName}: ${e.message?.lineSequence()?.firstOrNull()?.take(200)} [$frames]"
+    }
+
+    /**
+     * The window's top view drawn straight into a bitmap. Run 84 showed Compose's own capture timing out after 2000 ms on every
+     * screen while the walk itself and waitForIdle worked, so this is the fallback that needs no Compose idle wait and no PixelCopy.
+     */
+    private fun drawWindow(): Bitmap {
+        var bitmap: Bitmap? = null
+        var failure: Throwable? = null
+        val running = scenario ?: throw IllegalStateException("no activity is running")
+        running.onActivity { activity ->
+            try {
+                val view = activity.window.decorView
+                var w = view.width
+                var h = view.height
+                if (w <= 0 || h <= 0) {
+                    val metrics = activity.resources.displayMetrics
+                    w = metrics.widthPixels
+                    h = metrics.heightPixels
+                    view.measure(
+                        View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
+                        View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY),
+                    )
+                    view.layout(0, 0, w, h)
+                }
+                val drawn = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                view.draw(Canvas(drawn))
+                bitmap = drawn
+            } catch (t: Throwable) {
+                failure = t
+            }
+        }
+        failure?.let { throw it }
+        return bitmap ?: throw IllegalStateException("the window drew nothing")
+    }
+
     private fun shot(prefix: String, name: String) {
         counter++
         val label = "%s-%02d-%s".format(prefix, counter, name)
+        val notes = mutableListOf<String>()
         try {
             compose.waitForIdle()
-            val bitmap = compose.onRoot().captureToImage().asAndroidBitmap()
-            val file = File(outDir, "$label.png")
-            FileOutputStream(file).use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
-            val colours = colourCount(bitmap)
-            if (colours > 3) drewSomething = true
-            report.add("ok   $label ${bitmap.width}x${bitmap.height} px, ${file.length()} bytes, $colours colours")
         } catch (e: Throwable) {
-            report.add("FAIL $label: ${e.javaClass.simpleName}: ${e.message?.lineSequence()?.firstOrNull()?.take(300)}")
+            notes.add("waitForIdle: ${describe(e)}")
         }
+        var bitmap: Bitmap? = null
+        var how = ""
+        if (composeCaptureWorks) {
+            try {
+                bitmap = compose.onRoot().captureToImage().asAndroidBitmap()
+                how = "captureToImage"
+            } catch (e: Throwable) {
+                composeCaptureWorks = false // tried once; the reason is in the report, later shots go straight to the fallback
+                notes.add("captureToImage failed and is skipped from now on: ${describe(e)}")
+            }
+        }
+        if (bitmap == null) {
+            try {
+                bitmap = drawWindow()
+                how = "window draw"
+            } catch (e: Throwable) {
+                notes.add("window draw failed: ${describe(e)}")
+            }
+        }
+        val image = bitmap
+        if (image == null) {
+            report.add("FAIL $label | ${notes.joinToString(" | ")}")
+            return
+        }
+        val file = File(outDir, "$label.png")
+        FileOutputStream(file).use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        val colours = colourCount(image)
+        if (colours > 3) drewSomething = true
+        val extra = if (notes.isEmpty()) "" else " | " + notes.joinToString(" | ")
+        report.add("ok   $label ${image.width}x${image.height} px, ${file.length()} bytes, $colours colours, via $how$extra")
     }
 
     private fun walk(prefix: String) {
         try {
-            ActivityScenario.launch(MainActivity::class.java).use {
+            ActivityScenario.launch(MainActivity::class.java).use { launched ->
+                scenario = launched
                 waitForText("Welcome to AutoHost")
                 shot(prefix, "welcome")
                 clickText("Set up my phone")
