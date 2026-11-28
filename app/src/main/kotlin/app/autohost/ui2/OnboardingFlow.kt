@@ -172,7 +172,13 @@ fun OnboardingFlow(
                 }
                 is OnboardingPlan.Page.Step -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = { go(current - 1) }, modifier = Modifier.height(48.dp)) { Text("Back") }
-                    Button(onClick = { go(current + 1) }, modifier = Modifier.weight(1f).height(48.dp)) { Text(OnboardingPlan.nextLabel(page.step)) }
+                    // INT-S2: only a finished step earns the filled "Next"; "Skip for now" is plain text, so the step's own button
+                    // above is the one thing on the screen that looks like the thing to press (the screenshots showed two equal ones)
+                    if (page.step.done) {
+                        Button(onClick = { go(current + 1) }, modifier = Modifier.weight(1f).height(48.dp)) { Text(OnboardingPlan.nextLabel(page.step)) }
+                    } else {
+                        TextButton(onClick = { go(current + 1) }, modifier = Modifier.weight(1f).height(48.dp)) { Text(OnboardingPlan.nextLabel(page.step)) }
+                    }
                 }
                 OnboardingPlan.Page.Finish -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = { go(current - 1) }, modifier = Modifier.height(48.dp)) { Text("Back") }

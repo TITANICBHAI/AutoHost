@@ -3,6 +3,8 @@ package app.autohost.ui2
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -36,6 +38,7 @@ import java.util.Locale
  * The Activity tab (the old Today and When, owner feedback 2026-11-14): what needs the person, what is running and what
  * finished, plus the way into schedules and triggers and the full history. The grouping is [TodayModel] (tested).
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ActivityScreen(activity: MainActivity, onNavigate: (Routes, String?) -> Unit) {
     val graph = (activity.application as AutoHostApp).graph
@@ -60,7 +63,8 @@ fun ActivityScreen(activity: MainActivity, onNavigate: (Routes, String?) -> Unit
             )
         }
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            // INT-S2: on a 320 dp screen the two buttons did not fit side by side and "Full history" was squeezed into a tall sliver
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = { onNavigate(Routes.SCHEDULES, null) }) { Text("Schedules and triggers") }
                 OutlinedButton(onClick = { onNavigate(Routes.RUNS_HISTORY, null) }) { Text("Full history") }
             }

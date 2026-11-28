@@ -28,6 +28,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -259,7 +260,8 @@ private fun EmptyChat(onExample: (String) -> Unit) {
         )
         Text("Try one of these:", style = MaterialTheme.typography.labelLarge)
         for (example in EXAMPLES) {
-            OutlinedButton(onClick = { onExample(example) }, modifier = Modifier.fillMaxWidth()) { Text(example) }
+            // INT-S2: centred, so a one-line example and a two-line one line up the same way (the screenshots showed them differ)
+            OutlinedButton(onClick = { onExample(example) }, modifier = Modifier.fillMaxWidth()) { Text(example, textAlign = TextAlign.Center) }
         }
     }
 }
