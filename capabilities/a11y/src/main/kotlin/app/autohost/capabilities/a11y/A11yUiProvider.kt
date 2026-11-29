@@ -44,6 +44,9 @@ interface ClipboardAccess {
     fun clear(): Boolean
 }
 
+/** The keys `press` accepts, as one line for its error texts (so the text can never drift from [GlobalActions.known]). */
+private val PRESS_KEYS_TEXT: String = GlobalActions.known().joinToString(", ")
+
 /**
  * The hardened `device.ui` provider (Phase 3, plan §5.7 + §7.6). Reads go through the [ReadGate] when wired;
  * actions are guarded by the [PopupGuard]; the click chain re-resolves stale handles; `set_text` runs the
@@ -657,9 +660,9 @@ class A11yUiProvider(
 
     private fun press(args: JsonObject, allowGlobal: Boolean?): Envelope {
         val key = args["key"]?.let { it as? JsonPrimitive }?.content
-            ?: return Envelope.err(ErrorCode.INVALID_ARGS, "press needs a 'key' (back, home, recents, notifications)")
+            ?: return Envelope.err(ErrorCode.INVALID_ARGS, "press needs a 'key' (${PRESS_KEYS_TEXT})")
         if (key !in GlobalActions.known()) {
-            return Envelope.err(ErrorCode.INVALID_ARGS, "unknown key '$key'; known: back, home, recents, notifications")
+            return Envelope.err(ErrorCode.INVALID_ARGS, "unknown key '$key'; known: ${PRESS_KEYS_TEXT}")
         }
         globalGate(key, allowGlobal)?.let { return it }
         val performed = actions.global(key)

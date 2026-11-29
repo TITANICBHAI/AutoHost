@@ -189,23 +189,37 @@ object Gestures {
     }
 }
 
-/** Back/home/recents/notifications through the service's global actions; `press` maps here (HANDOFF §3). */
+/**
+ * Every key `press` accepts (HANDOFF §3): the service's global actions, plus [ENTER], which is not a global action but the
+ * keyboard's action key on the field that has the input focus. INT-N0: the flow parser, the capability spec and the Python
+ * SDK have always promised lock, power_dialog and enter, but this object only knew the first five, so those three came back
+ * as "unknown key" on a phone.
+ */
 object GlobalActions {
     const val BACK = "back"
     const val HOME = "home"
     const val RECENTS = "recents"
     const val NOTIFICATIONS = "notifications"
     const val QUICK_SETTINGS = "quick_settings"
+    const val LOCK = "lock"
+    const val POWER_DIALOG = "power_dialog"
+    const val ENTER = "enter"
+
+    /** The framework's global action id for [key], or null when the key is not a global action (including [ENTER]). */
+    fun actionFor(key: String): Int? = when (key) {
+        BACK -> AccessibilityService.GLOBAL_ACTION_BACK
+        HOME -> AccessibilityService.GLOBAL_ACTION_HOME
+        RECENTS -> AccessibilityService.GLOBAL_ACTION_RECENTS
+        NOTIFICATIONS -> AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS
+        QUICK_SETTINGS -> AccessibilityService.GLOBAL_ACTION_QUICK_SETTINGS
+        LOCK -> AccessibilityService.GLOBAL_ACTION_LOCK_SCREEN
+        POWER_DIALOG -> AccessibilityService.GLOBAL_ACTION_POWER_DIALOG
+        else -> null
+    }
 
     fun perform(service: AccessibilityService, key: String): Boolean {
-        val action = when (key) {
-            BACK -> AccessibilityService.GLOBAL_ACTION_BACK
-            HOME -> AccessibilityService.GLOBAL_ACTION_HOME
-            RECENTS -> AccessibilityService.GLOBAL_ACTION_RECENTS
-            NOTIFICATIONS -> AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS
-            QUICK_SETTINGS -> AccessibilityService.GLOBAL_ACTION_QUICK_SETTINGS
-            else -> return false
-        }
+        if (key == ENTER) return imeEnter(service)
+        val action = actionFor(key) ?: return false
         return try {
             service.performGlobalAction(action)
         } catch (e: RuntimeException) {
@@ -213,7 +227,22 @@ object GlobalActions {
         }
     }
 
-    fun known(): Set<String> = setOf(BACK, HOME, RECENTS, NOTIFICATIONS, QUICK_SETTINGS)
+    /**
+     * Presses the keyboard's action key (search, send, go, done) on the field that has the input focus. Needs Android 11
+     * (`ACTION_IME_ENTER`); on older systems it reports failure instead of guessing, see [ImeEnterPlan].
+     */
+    private fun imeEnter(service: AccessibilityService): Boolean {
+        if (ImeEnterPlan.plan(android.os.Build.VERSION.SDK_INT) != ImeEnterPlan.Plan.ImeEnter) return false
+        return try {
+            val root = service.rootInActiveWindow ?: return false
+            val field = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: return false
+            field.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)
+        } catch (e: RuntimeException) {
+            false
+        }
+    }
+
+    fun known(): Set<String> = setOf(BACK, HOME, RECENTS, NOTIFICATIONS, QUICK_SETTINGS, LOCK, POWER_DIALOG, ENTER)
 }
 
 /** Distance helper for drag-vs-tap decisions (kept pure for tests). */
