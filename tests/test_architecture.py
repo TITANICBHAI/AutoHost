@@ -51,6 +51,9 @@ KNOWN = {
         "app/src/testCoreLite/kotlin/app/autohost/AgentChatJourneyTest.kt":
             "test only: puts finished and running records into the run store so the chat can be drawn without an "
             "agent; nothing is started and no orchestrator is involved (INT-F1, recorded 2026-11-19)",
+        "app/src/testCoreLite/kotlin/app/autohost/ScreenshotsTest.kt":
+            "test only: puts a finished, a failed and a running record into the run store before the app starts so the "
+            "Agent and Activity tabs can be photographed with something in them; no run is started (INT-S1b, recorded 2026-11-29)",
     },
 }
 
