@@ -29,7 +29,6 @@ import app.autohost.MainActivity
 import app.autohost.Routes
 import app.autohost.core.designsystem.components.EmptyState
 import app.autohost.core.designsystem.components.SectionHeader
-import app.autohost.core.designsystem.components.StatusChip
 import app.autohost.ui.TaskCatalog
 import java.text.SimpleDateFormat
 import java.util.Locale
@@ -108,7 +107,7 @@ private fun RunCard(
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(run.taskName, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-                StatusChip(run.status)
+                RunStatusChip(run.status)
             }
             val detail = listOfNotNull(
                 run.stage,

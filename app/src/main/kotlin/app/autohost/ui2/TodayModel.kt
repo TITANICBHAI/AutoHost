@@ -19,11 +19,14 @@ data class TodayModel(val needsYou: List<TodayRun>, val active: List<TodayRun>, 
     val isEmpty: Boolean get() = needsYou.isEmpty() && active.isEmpty() && recent.isEmpty()
 
     companion object {
-        /** [names] maps task id to display name; a task without a name shows its id (never blank). Unknown statuses are ignored. */
+        /**
+         * [names] maps task id to display name; a task without a name is called "Agent job" (the agent's ad-hoc task) or "A task",
+         * never by its id (INT-S4), and the agent's stage words come out in plain language ([RunLabels]). Unknown statuses are ignored.
+         */
         fun build(runs: List<RunEntity>, names: Map<String, String>, recentLimit: Int = 5): TodayModel {
             val rows = runs.mapNotNull { r ->
-                val status = RunStatus.entries.firstOrNull { it.name == r.status } ?: return@mapNotNull null
-                TodayRun(r.runId, names[r.taskId]?.takeIf { it.isNotBlank() } ?: r.taskId, status, r.currentStage, r.progress, r.startedAt, r.endedAt)
+                val status = RunLabels.statusOf(r.status) ?: return@mapNotNull null
+                TodayRun(r.runId, RunLabels.taskName(r.taskId, names[r.taskId]), status, RunLabels.stage(r.currentStage), r.progress, r.startedAt, r.endedAt)
             }
             return TodayModel(
                 needsYou = rows.filter { it.status == RunStatus.WAITING_USER }.sortedByDescending { it.startedAt },

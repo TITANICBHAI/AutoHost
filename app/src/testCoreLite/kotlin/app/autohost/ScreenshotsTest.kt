@@ -440,7 +440,7 @@ class ScreenshotsTest {
         attempt("runs and history") {
             openSettings()
             clickText("Runs and history"); waitForText("Runs", timeoutMs = 15_000)
-            runCatching { waitForText("Ask", timeoutMs = 8_000) } // the list fills from the database a moment after the screen opens
+            runCatching { waitForText("Agent job", timeoutMs = 8_000) } // the list fills from the database a moment after the screen opens
             shot(prefix, "runs")
             backToTabs()
         }

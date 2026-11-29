@@ -23,7 +23,6 @@ import app.autohost.AppGraph
 import app.autohost.MainActivity
 import app.autohost.Routes
 import app.autohost.core.data.db.RunEntity
-import app.autohost.core.designsystem.components.StatusChip
 import app.autohost.ui.TaskEntry
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -76,7 +75,7 @@ fun TasksAttention(
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text(run.taskName, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-                        StatusChip(run.status)
+                        RunStatusChip(run.status)
                     }
                     val detail = listOfNotNull(run.stage, run.progress?.let { "${(it * 100).toInt()}%" }).joinToString(" · ")
                     if (detail.isNotEmpty()) Text(detail, style = MaterialTheme.typography.bodySmall)
