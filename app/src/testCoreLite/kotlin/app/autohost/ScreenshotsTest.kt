@@ -7,6 +7,7 @@ import android.view.View
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
@@ -75,8 +76,21 @@ class ScreenshotsTest {
         compose.waitUntil(timeoutMillis = timeoutMs) { shown(text, substring) }
     }
 
+    /** Clicks the first button with this text; with large system text a bottom tab shows no label, so it is found by what its icon says. */
     private fun clickText(text: String) {
-        compose.onAllNodes(hasText(text) and hasClickAction()).onFirst().performClick()
+        val byText = compose.onAllNodes(hasText(text) and hasClickAction())
+        if (byText.fetchSemanticsNodes().isNotEmpty()) {
+            byText.onFirst().performClick()
+        } else {
+            compose.onAllNodes(hasContentDescription(text) and hasClickAction()).onFirst().performClick()
+        }
+    }
+
+    /** The Settings tab from its top: a list that was scrolled keeps its place when its own tab is tapped again, so go through another tab. */
+    private fun openSettings() {
+        clickText("Tasks")
+        clickText("Settings")
+        scrollTo("AI AND AGENT")
     }
 
     private fun scrollUntilShown(text: String) {
@@ -85,7 +99,7 @@ class ScreenshotsTest {
     }
 
     private fun tabBarShown(): Boolean =
-        compose.onAllNodes(hasText("Build") and hasClickAction()).fetchSemanticsNodes().isNotEmpty()
+        compose.onAllNodes((hasText("Build") or hasContentDescription("Build")) and hasClickAction()).fetchSemanticsNodes().isNotEmpty()
 
     private fun waitForTabBar() {
         compose.waitUntil(timeoutMillis = 40_000) { tabBarShown() }
@@ -358,19 +372,19 @@ class ScreenshotsTest {
         attempt("agent tab") { clickText("Agent"); waitForText("Ask the agent", timeoutMs = 15_000); shot(prefix, "tab-agent") }
         attempt("build tab") { clickText("Build"); waitForText("Quick macro", timeoutMs = 15_000); shot(prefix, "tab-build") }
         attempt("activity tab") { clickText("Activity"); waitForText("What needs you", substring = true, timeoutMs = 15_000); shot(prefix, "tab-activity") }
-        attempt("settings tab") { clickText("Settings"); waitForText("AI AND AGENT", timeoutMs = 15_000); shot(prefix, "tab-settings") }
+        attempt("settings tab") { openSettings(); shot(prefix, "tab-settings") }
     }
 
     private fun keyScreens(prefix: String, everything: Boolean) {
         attempt("settings, scrolled") {
-            clickText("Settings"); waitForText("AI AND AGENT", timeoutMs = 15_000)
+            openSettings()
             scrollTo("Task folder")
             shot(prefix, "settings-middle")
             scrollTo("Labs: Record and Studio")
             shot(prefix, "settings-bottom")
         }
         attempt("AI model settings") {
-            clickText("Settings"); waitForText("AI AND AGENT", timeoutMs = 15_000)
+            openSettings()
             clickText("AI model (your own key)"); waitForText("AI features", timeoutMs = 15_000)
             shot(prefix, "ai-settings")
             scrollTo("Add a provider")
@@ -398,13 +412,13 @@ class ScreenshotsTest {
             backToTabs()
         }
         attempt("health check") {
-            clickText("Settings"); waitForText("AI AND AGENT", timeoutMs = 15_000)
+            openSettings()
             scrollTo("Health check"); clickText("Health check"); waitForText("Setup & Health", timeoutMs = 20_000)
             shot(prefix, "health")
             backToTabs()
         }
         attempt("tiles, shortcuts and bubble") {
-            clickText("Settings"); waitForText("AI AND AGENT", timeoutMs = 15_000)
+            openSettings()
             scrollTo("Tiles, shortcuts and bubble"); clickText("Tiles, shortcuts and bubble"); waitForText("Surfaces", timeoutMs = 15_000)
             shot(prefix, "surfaces")
             scrollTo("RUN_TASK", substring = true)
@@ -418,14 +432,15 @@ class ScreenshotsTest {
             backToTabs()
         }
         attempt("the old ask screen") {
-            clickText("Settings"); waitForText("AI AND AGENT", timeoutMs = 15_000)
+            openSettings()
             clickText("Ask the agent"); waitForText("goal", substring = true, timeoutMs = 15_000)
             shot(prefix, "old-ask")
             backToTabs()
         }
         attempt("runs and history") {
-            clickText("Settings"); waitForText("AI AND AGENT", timeoutMs = 15_000)
+            openSettings()
             clickText("Runs and history"); waitForText("Runs", timeoutMs = 15_000)
+            runCatching { waitForText("Ask", timeoutMs = 8_000) } // the list fills from the database a moment after the screen opens
             shot(prefix, "runs")
             backToTabs()
         }

@@ -3,6 +3,8 @@ package app.autohost.ui
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -16,6 +18,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -34,8 +37,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.autohost.MainActivity
 import app.autohost.Routes
@@ -239,12 +244,25 @@ private fun MainTabs(
         Scaffold(
             bottomBar = {
                 NavigationBar {
+                    // INT-S3: with the system text at 1.3 times on a 320 dp screen "Settings" broke into "Setting" and "s". When the
+                    // text is large only the open tab keeps its name (on one line) and the icons, which then say their name, carry the rest.
+                    val bigText = LocalDensity.current.fontScale > 1.15f
                     MAIN_TABS.forEachIndexed { i, spec ->
+                        val name = stringResource(spec.labelRes)
                         NavigationBarItem(
                             selected = tab == i,
                             onClick = { tab = i },
-                            icon = { Icon(painterResource(spec.iconRes), contentDescription = null) },
-                            label = { Text(stringResource(spec.labelRes)) },
+                            icon = { Icon(painterResource(spec.iconRes), contentDescription = if (bigText) name else null) },
+                            label = {
+                                Text(
+                                    name,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis,
+                                    style = if (bigText) MaterialTheme.typography.labelSmall else LocalTextStyle.current,
+                                )
+                            },
+                            alwaysShowLabel = !bigText,
                         )
                     }
                 }
@@ -278,6 +296,7 @@ private fun MainTabs(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun LibraryScreen(
     activity: MainActivity,
@@ -309,10 +328,12 @@ fun LibraryScreen(
     }
 
     Column(Modifier.fillMaxSize().padding(16.dp)) {
-        Row(
+        // INT-S3: a flowing row, so on a 320 dp screen with large text the buttons move under the name instead of "+ Add" being
+        // squeezed into three lines (and the menu button pushed off the screen)
+        FlowRow(
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
+            verticalArrangement = Arrangement.Center,
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 app.autohost.ui2.BrandMark(32.dp)
@@ -323,8 +344,8 @@ fun LibraryScreen(
                 TextButton(onClick = {
                     searching = !searching
                     if (!searching) query = ""
-                }) { Text(stringResource(R.string.library_search)) }
-                TextButton(onClick = onAddTask) { Text("+ " + stringResource(R.string.library_add)) }
+                }) { Text(stringResource(R.string.library_search), maxLines = 1, softWrap = false) }
+                TextButton(onClick = onAddTask) { Text("+ " + stringResource(R.string.library_add), maxLines = 1, softWrap = false) }
                 Box {
                     IconButton(onClick = { menuOpen = true }) { Text("\u22EE") }
                     DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
