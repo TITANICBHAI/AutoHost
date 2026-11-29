@@ -139,6 +139,38 @@ class MacroCompilerTest {
         }
     }
 
+    private fun actScope(c: CompiledMacro) =
+        AhJson.json.decodeFromString(TaskManifest.serializer(), c.taskJson).needs.capabilities.first { it.id == "device.ui.act" }.scope!!
+
+    /**
+     * What the phone side reads: the broker's own flag reader, over the grant a run of this macro would get. The phone
+     * refuses swipes without allow_coordinates and every key except Back without allow_global, and reads an absent flag as
+     * false for a grant that lists packages. The compiler used to set neither, so Scroll and Home or Enter steps failed.
+     */
+    private fun flag(c: CompiledMacro, name: String): Boolean? =
+        app.autohost.core.broker.CallContext(
+            runId = "r", taskId = "t", profileId = null, grants = mapOf("device.ui.act" to actScope(c)), nowMs = 0L,
+        ).scopeFlag("device.ui.act", name)
+
+    @Test fun `a scroll step asks for the swipe flag the phone side requires and nothing more`() {
+        val c = ok(macroOf(MacroStep.Scroll(video, "down")))
+        assertEquals(true, flag(c, "allow_coordinates"))
+        assertEquals(false, flag(c, "allow_global"))
+    }
+
+    @Test fun `a key other than Back asks for the system key flag and Back alone does not`() {
+        assertEquals(true, flag(ok(macroOf(MacroStep.PressKey(video, "home"))), "allow_global"))
+        assertEquals(true, flag(ok(macroOf(MacroStep.PressKey(video, "enter"))), "allow_global"))
+        assertEquals(false, flag(ok(macroOf(MacroStep.PressKey(video, "back"))), "allow_global"))
+        assertEquals(false, flag(ok(macroOf(MacroStep.PressKey(video, "home"))), "allow_coordinates"))
+    }
+
+    @Test fun `a macro that only taps and types asks for no flags`() {
+        val c = ok(macroOf(MacroStep.Tap(video, "Search"), MacroStep.TypeText(video, "", "x")))
+        assertEquals(false, flag(c, "allow_coordinates"))
+        assertEquals(false, flag(c, "allow_global"))
+    }
+
     @Test fun `run another task compiles to runTask and asks to run exactly that task`() {
         val c = ok(
             macroOf(

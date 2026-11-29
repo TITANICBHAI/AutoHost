@@ -293,6 +293,11 @@ object MacroCompiler {
         var notify = false
         var ask = false
         var waitTotal = 0
+        // The phone side refuses swipe gestures without allow_coordinates and every key except Back without allow_global
+        // (CallContext.scopeFlag reads an absent flag as false for a grant that lists packages), and the flow runtime
+        // scrolls with swipes. Without these flags a Scroll or a Home/Enter step failed on a phone. Asked for only when used.
+        var coordinates = false
+        var systemKeys = false
         macro.steps.forEach {
             when (it) {
                 is MacroStep.Notify -> notify = true
@@ -302,8 +307,14 @@ object MacroCompiler {
                 is MacroStep.Ask -> ask = true
                 is MacroStep.Log -> Unit
                 is MacroStep.TypeText -> ui += it.pkg.trim()
-                is MacroStep.Scroll -> ui += it.pkg.trim()
-                is MacroStep.PressKey -> ui += it.pkg.trim()
+                is MacroStep.Scroll -> {
+                    ui += it.pkg.trim()
+                    coordinates = true
+                }
+                is MacroStep.PressKey -> {
+                    ui += it.pkg.trim()
+                    if (it.key != "back") systemKeys = true
+                }
                 is MacroStep.RunTask -> {
                     tasks += it.task.trim()
                     waitTotal += it.waitSeconds
@@ -312,6 +323,11 @@ object MacroCompiler {
             }
         }
         fun packages(set: Set<String>): JsonObject = buildJsonObject { putJsonArray("packages") { set.forEach { add(JsonPrimitive(it)) } } }
+        fun actScope(set: Set<String>): JsonObject = buildJsonObject {
+            putJsonArray("packages") { set.forEach { add(JsonPrimitive(it)) } }
+            if (coordinates) put("allow_coordinates", true)
+            if (systemKeys) put("allow_global", true)
+        }
         val usesUi = ui.isNotEmpty()
         // A runTask step waits inside one broker call and the idle watchdog counts calls, so the limits grow by the waits.
         val timeoutMinutes = (5 + (waitTotal + 59) / 60).coerceAtMost(MAX_TIMEOUT_MINUTES)
@@ -329,7 +345,7 @@ object MacroCompiler {
                     if (launch.isNotEmpty()) add(buildJsonObject { put("id", "device.app.launch"); put("scope", packages(launch)) })
                     if (usesUi) {
                         add(buildJsonObject { put("id", "device.ui.observe"); put("scope", packages(ui)) })
-                        add(buildJsonObject { put("id", "device.ui.act"); put("scope", packages(ui)) })
+                        add(buildJsonObject { put("id", "device.ui.act"); put("scope", actScope(ui)) })
                     }
                     if (notify) add(buildJsonObject { put("id", "notify.post"); put("scope", buildJsonObject { }) })
                     if (ask) add(buildJsonObject { put("id", "ui.prompt"); put("scope", buildJsonObject { }) })
