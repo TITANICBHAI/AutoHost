@@ -3,6 +3,7 @@ package app.autohost.ui2.macro
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -37,6 +38,12 @@ object MacroCompiler {
 
     /** The task manifest allows 1 to 1440 minutes (schemas/task.schema.json). */
     private const val MAX_TIMEOUT_MINUTES = 1440
+
+    /** An element's name in the app: either the full resource id (com.example:id/send) or just its last part (send). */
+    private val RESOURCE_ID = Regex("^([A-Za-z][A-Za-z0-9_.]*:id/)?[A-Za-z0-9_]+$")
+
+    /** How far down a list "which one" may count; a longer list is better found by its words. */
+    const val MAX_NTH = 50
 
     /** {name} or {name.more.parts}. A `$` right before it means the text is already a flow placeholder, which is left alone. */
     private val PLACEHOLDER = Regex("(?<![\$])\\{([A-Za-z_][A-Za-z0-9_]*)((?:\\.[A-Za-z0-9_]+)*)\\}")
@@ -83,12 +90,24 @@ object MacroCompiler {
                 is MacroStep.OpenApp -> if (!PACKAGE.matches(step.pkg)) problems += "$n needs an app: choose one from the list."
                 is MacroStep.Tap -> {
                     if (!PACKAGE.matches(step.pkg)) problems += "$n needs an app: choose one from the list."
-                    if (step.text.isBlank()) problems += "$n needs the button text."
+                    checkFind(n, step, step.text, step.find, problems)
                 }
                 is MacroStep.WaitFor -> {
                     if (!PACKAGE.matches(step.pkg)) problems += "$n needs an app: choose one from the list."
-                    if (step.text.isBlank()) problems += "$n needs the text to wait for."
+                    checkFind(n, step, step.text, step.find, problems)
                     if (step.seconds !in 1..120) problems += "$n: wait between 1 and 120 seconds."
+                }
+                is MacroStep.ReadText -> {
+                    if (!PACKAGE.matches(step.pkg)) problems += "$n needs an app: choose one from the list."
+                    checkFind(n, step, step.target, step.find, problems)
+                    val into = step.into.trim()
+                    if (checkName(n, "the saved text", into, problems)) {
+                        if (into in known) {
+                            problems += "$n saves its text as $into, which is already used."
+                        } else {
+                            known += into
+                        }
+                    }
                 }
                 is MacroStep.Ask -> {
                     if (step.title.isBlank() || step.message.isBlank()) problems += "$n needs a title and a message."
@@ -102,6 +121,8 @@ object MacroCompiler {
                     if (!PACKAGE.matches(step.pkg)) problems += "$n needs an app: choose one from the list."
                     if (step.text.isEmpty()) problems += "$n needs the text to type."
                     checkText(n, step.text, known, problems)
+                    // a blank field means "the field you just tapped", so there is nothing to find then
+                    if (step.field.isNotBlank()) checkFind(n, step, step.field, step.find, problems)
                 }
                 is MacroStep.Scroll -> {
                     if (!PACKAGE.matches(step.pkg)) problems += "$n needs an app: choose one from the list."
@@ -152,6 +173,17 @@ object MacroCompiler {
         if (unknown.isEmpty()) return
         val list = unknown.joinToString(", ") { "{" + it + "}" }
         problems += "$n uses $list, which is not an input or a saved value at that point."
+    }
+
+    /** What a step looks for must be there, an element name must look like one, and "which one" must count something real. */
+    private fun checkFind(n: String, step: MacroStep, value: String, find: FindOptions, problems: MutableList<String>) {
+        val v = value.trim()
+        if (v.isEmpty()) {
+            problems += "$n needs ${FindLabels.missing(step, find.by)}."
+        } else if (find.by == FindBy.ID && !RESOURCE_ID.matches(v)) {
+            problems += "$n: the name in the app (id) looks like send_button or com.example.app:id/send_button."
+        }
+        if (find.nth !in 1..MAX_NTH) problems += "$n: \"which one\" must be a number from 1 to $MAX_NTH."
     }
 
     private fun checkNamed(n: String, what: String, items: List<NamedValue>, known: Set<String>, problems: MutableList<String>) {
@@ -220,11 +252,33 @@ object MacroCompiler {
             macro.steps.forEach { s ->
                 add(step(s, known))
                 if (s is MacroStep.RunTask && s.into.isNotBlank()) known += s.into.trim()
+                if (s is MacroStep.ReadText) known += s.into.trim()
             }
         }
     }
 
     private fun selector(text: String): JsonArray = JsonArray(listOf(JsonPrimitive(text.trim())))
+
+    /**
+     * Adds the selector keys that find one element: its words (`text`), its description (`desc`) or its name in the app (`id`).
+     * [FindOptions.part] widens words and description to "contains"; an id may be the full resource id (com.example:id/send_button)
+     * or just its short name (send_button), which the selector engine matches against the end of the full one
+     * (core/model SelectorEngine.matchesId). [FindOptions.nth] picks the 1st, 2nd, ... match through the selector's own
+     * 0-based `index`; [alwaysIndex] adds it even for the first, for steps that need exactly one element.
+     */
+    private fun JsonObjectBuilder.putFind(value: String, find: FindOptions, alwaysIndex: Boolean = false) {
+        val v = value.trim()
+        when (find.by) {
+            FindBy.WORDS -> putMatch("text", v, find.part)
+            FindBy.DESCRIPTION -> putMatch("desc", v, find.part)
+            FindBy.ID -> put("id", selector(v))
+        }
+        if (find.nth > 1 || alwaysIndex) put("index", find.nth - 1)
+    }
+
+    private fun JsonObjectBuilder.putMatch(key: String, v: String, part: Boolean) {
+        if (part) putJsonObject(key) { put("value", v); put("mode", "contains") } else put(key, selector(v))
+    }
 
     private fun step(s: MacroStep, known: Set<String>): JsonElement = when (s) {
         is MacroStep.Notify -> buildJsonObject {
@@ -232,12 +286,24 @@ object MacroCompiler {
         }
         is MacroStep.OpenApp -> buildJsonObject { putJsonObject("launchApp") { put("package", s.pkg.trim()) } }
         is MacroStep.Tap -> buildJsonObject {
-            putJsonObject("tapOn") { put("text", selector(s.text)); put("waitToSettle", true) }
+            putJsonObject("tapOn") {
+                putFind(s.text, s.find)
+                put("waitToSettle", true)
+                if (s.optional) put("optional", true)
+            }
         }
         is MacroStep.WaitFor -> buildJsonObject {
             putJsonObject("waitUntil") {
-                putJsonObject("visible") { put("text", selector(s.text)) }
+                putJsonObject(if (s.gone) "notVisible" else "visible") { putFind(s.text, s.find) }
                 put("timeout", s.seconds)
+                if (s.optional) put("optional", true)
+            }
+        }
+        // copyTextFrom needs exactly one element, so the index is always written: the first match unless told otherwise.
+        is MacroStep.ReadText -> buildJsonObject {
+            putJsonObject("copyTextFrom") {
+                putFind(s.target, s.find, alwaysIndex = true)
+                put("into", s.into.trim())
             }
         }
         is MacroStep.Ask -> buildJsonObject {
@@ -256,7 +322,7 @@ object MacroCompiler {
                         put("class", "android.widget.EditText")
                         put("focused", true)
                     } else {
-                        putJsonObject("text") { put("value", s.field.trim()); put("mode", "contains") }
+                        putFind(s.field, s.find)
                     }
                 }
                 put("text", expand(s.text, known))
@@ -289,6 +355,7 @@ object MacroCompiler {
     private fun taskJson(taskId: String, macro: Macro): JsonObject {
         val launch = linkedSetOf<String>()
         val ui = linkedSetOf<String>()
+        val see = linkedSetOf<String>() // apps a step only reads (no tapping), so those need no act grant
         val tasks = linkedSetOf<String>()
         var notify = false
         var ask = false
@@ -304,6 +371,7 @@ object MacroCompiler {
                 is MacroStep.OpenApp -> launch += it.pkg.trim()
                 is MacroStep.Tap -> ui += it.pkg.trim()
                 is MacroStep.WaitFor -> ui += it.pkg.trim()
+                is MacroStep.ReadText -> see += it.pkg.trim()
                 is MacroStep.Ask -> ask = true
                 is MacroStep.Log -> Unit
                 is MacroStep.TypeText -> ui += it.pkg.trim()
@@ -329,6 +397,7 @@ object MacroCompiler {
             if (systemKeys) put("allow_global", true)
         }
         val usesUi = ui.isNotEmpty()
+        val usesScreen = usesUi || see.isNotEmpty()
         // A runTask step waits inside one broker call and the idle watchdog counts calls, so the limits grow by the waits.
         val timeoutMinutes = (5 + (waitTotal + 59) / 60).coerceAtMost(MAX_TIMEOUT_MINUTES)
         val idleSeconds = 120 + waitTotal
@@ -343,10 +412,8 @@ object MacroCompiler {
             putJsonObject("needs") {
                 putJsonArray("capabilities") {
                     if (launch.isNotEmpty()) add(buildJsonObject { put("id", "device.app.launch"); put("scope", packages(launch)) })
-                    if (usesUi) {
-                        add(buildJsonObject { put("id", "device.ui.observe"); put("scope", packages(ui)) })
-                        add(buildJsonObject { put("id", "device.ui.act"); put("scope", actScope(ui)) })
-                    }
+                    if (usesScreen) add(buildJsonObject { put("id", "device.ui.observe"); put("scope", packages(ui + see)) })
+                    if (usesUi) add(buildJsonObject { put("id", "device.ui.act"); put("scope", actScope(ui)) })
                     if (notify) add(buildJsonObject { put("id", "notify.post"); put("scope", buildJsonObject { }) })
                     if (ask) add(buildJsonObject { put("id", "ui.prompt"); put("scope", buildJsonObject { }) })
                     if (tasks.isNotEmpty()) {
@@ -359,7 +426,7 @@ object MacroCompiler {
                     }
                 }
                 putJsonArray("optional") { }
-                putJsonArray("apps") { (launch + ui).forEach { add(buildJsonObject { put("package", it) }) } }
+                putJsonArray("apps") { (launch + ui + see).forEach { add(buildJsonObject { put("package", it) }) } }
             }
             putJsonObject("triggers") {
                 put("manual", true)
@@ -367,8 +434,8 @@ object MacroCompiler {
                 putJsonArray("events") { }
             }
             putJsonObject("execution") {
-                put("ui_exclusive", usesUi)
-                put("needs_unlocked_screen", usesUi || launch.isNotEmpty())
+                put("ui_exclusive", usesScreen)
+                put("needs_unlocked_screen", usesScreen || launch.isNotEmpty())
                 put("pausable", true)
                 put("timeout_minutes", timeoutMinutes)
                 put("idle_timeout_seconds", idleSeconds)

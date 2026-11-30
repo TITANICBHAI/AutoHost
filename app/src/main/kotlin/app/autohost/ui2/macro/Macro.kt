@@ -39,19 +39,115 @@ object WhenKinds {
     fun byId(id: String): WhenKind? = all.firstOrNull { it.id == id }
 }
 
+/**
+ * What a step looks at to find its element: the words it shows, or what the app itself calls it (its description or its
+ * name in the app), which stay the same when the language, the theme or the wording changes. INT-N1b.
+ */
+enum class FindBy(val label: String) {
+    WORDS("Words on it"),
+    DESCRIPTION("Its description"),
+    ID("Its name in the app (id)"),
+}
+
+/**
+ * How a step finds its element: through the accessibility nodes the phone already describes for every app, not by looking
+ * at pixels. [part] matches part of the words or description instead of all of it; [nth] picks the 1st, 2nd, ... match
+ * when the screen shows several of them.
+ */
+data class FindOptions(val by: FindBy = FindBy.WORDS, val part: Boolean = false, val nth: Int = 1)
+
+/** The words the editor and the checks use for each way of finding an element, in one place so tests can pin them. */
+object FindLabels {
+
+    /** The label of the box that holds what to look for; the default way (words) keeps the wording people already know. */
+    fun target(step: MacroStep, by: FindBy): String = when (step) {
+        is MacroStep.Tap -> when (by) {
+            FindBy.WORDS -> "Button text"
+            FindBy.DESCRIPTION -> "Button description"
+            FindBy.ID -> "Button name in the app (id)"
+        }
+        is MacroStep.WaitFor -> when (by) {
+            FindBy.WORDS -> "Text to wait for"
+            FindBy.DESCRIPTION -> "Description to wait for"
+            FindBy.ID -> "Name in the app (id) to wait for"
+        }
+        is MacroStep.TypeText -> when (by) {
+            FindBy.WORDS -> "Field label (blank: the field you just tapped)"
+            FindBy.DESCRIPTION -> "Field description (blank: the field you just tapped)"
+            FindBy.ID -> "Field name in the app (id) (blank: the field you just tapped)"
+        }
+        is MacroStep.ReadText -> when (by) {
+            FindBy.WORDS -> "Words on the element to read"
+            FindBy.DESCRIPTION -> "Description of the element to read"
+            FindBy.ID -> "Name in the app (id) of the element to read"
+        }
+        else -> ""
+    }
+
+    /** What a step is missing when its box is empty, for the problem text "Step 2 (Tap a button) needs the button text." */
+    fun missing(step: MacroStep, by: FindBy): String = when (step) {
+        is MacroStep.Tap -> when (by) {
+            FindBy.WORDS -> "the button text"
+            FindBy.DESCRIPTION -> "the button description"
+            FindBy.ID -> "the button's name in the app (id)"
+        }
+        is MacroStep.WaitFor -> when (by) {
+            FindBy.WORDS -> "the text to wait for"
+            FindBy.DESCRIPTION -> "the description to wait for"
+            FindBy.ID -> "the name in the app (id) to wait for"
+        }
+        is MacroStep.ReadText -> when (by) {
+            FindBy.WORDS -> "the words on the element to read"
+            FindBy.DESCRIPTION -> "the description of the element to read"
+            FindBy.ID -> "the name in the app (id) of the element to read"
+        }
+        else -> "what to look for"
+    }
+}
+
 /** The steps a macro can run. Each maps to one AutoHost flow command (docs/UI_V2.md §6). */
 sealed interface MacroStep {
     val label: String
 
     data class Notify(val title: String, val text: String) : MacroStep { override val label get() = "Show notification" }
     data class OpenApp(val pkg: String) : MacroStep { override val label get() = "Open app" }
-    data class Tap(val pkg: String, val text: String) : MacroStep { override val label get() = "Tap a button" }
-    data class WaitFor(val pkg: String, val text: String, val seconds: Int) : MacroStep { override val label get() = "Wait for text" }
+
+    /** Tap the element [text] names (found the way [find] says). With [optional] a missing element skips the step instead of failing it. */
+    data class Tap(val pkg: String, val text: String, val find: FindOptions = FindOptions(), val optional: Boolean = false) : MacroStep {
+        override val label get() = "Tap a button"
+    }
+
+    /**
+     * Wait up to [seconds] for the element [text] names to show up, or with [gone] to go away. With [optional] the macro
+     * carries on when the time runs out instead of failing.
+     */
+    data class WaitFor(
+        val pkg: String,
+        val text: String,
+        val seconds: Int,
+        val find: FindOptions = FindOptions(),
+        val gone: Boolean = false,
+        val optional: Boolean = false,
+    ) : MacroStep { override val label get() = "Wait for text" }
+
     data class Ask(val title: String, val message: String) : MacroStep { override val label get() = "Ask me to confirm" }
     data class Log(val message: String) : MacroStep { override val label get() = "Write to the run log" }
 
-    /** Type [text] into the field labelled [field]; a blank [field] means the field you just tapped. */
-    data class TypeText(val pkg: String, val field: String, val text: String) : MacroStep { override val label get() = "Type text" }
+    /**
+     * Type [text] into the field labelled [field] (found the way [find] says; a label matches part of the words unless told
+     * otherwise); a blank [field] means the field you just tapped.
+     */
+    data class TypeText(val pkg: String, val field: String, val text: String, val find: FindOptions = FindOptions(part = true)) : MacroStep {
+        override val label get() = "Type text"
+    }
+
+    /**
+     * Read the text of the one element [target] names (found the way [find] says) and keep it under [into]. Later steps use it
+     * as {into}, and Finish can hand it to a script or another macro. Needs to look at the screen, never to tap it.
+     */
+    data class ReadText(val pkg: String, val target: String, val into: String, val find: FindOptions = FindOptions()) : MacroStep {
+        override val label get() = "Read text from the screen"
+    }
 
     /** Scroll the screen: [direction] is one of [MacroSteps.DIRECTIONS]. */
     data class Scroll(val pkg: String, val direction: String) : MacroStep { override val label get() = "Scroll" }
@@ -77,7 +173,23 @@ data class NamedValue(val name: String, val value: String = "")
 /** Small pure helpers the editor and the compiler share. */
 object MacroSteps {
     val DIRECTIONS = listOf("up", "down", "left", "right")
-    val KEYS = listOf("back", "home", "enter")
+
+    /** Every key the flow runtime and the phone side press (INT-N0 made lock, power_dialog and enter real on the phone). */
+    val KEYS = listOf("back", "home", "recents", "enter", "notifications", "quick_settings", "lock", "power_dialog")
+
+    private val KEY_LABELS = mapOf(
+        "back" to "Back",
+        "home" to "Home",
+        "recents" to "Recent apps",
+        "enter" to "Enter",
+        "notifications" to "Open the notifications",
+        "quick_settings" to "Open quick settings",
+        "lock" to "Lock the screen",
+        "power_dialog" to "Open the power menu",
+    )
+
+    /** The words a person reads for [key]. */
+    fun keyLabel(key: String): String = KEY_LABELS[key] ?: key
 
     /** The steps the editor offers, in menu order, each with its starting values. */
     fun menu(): List<MacroStep> = listOf(
@@ -87,6 +199,7 @@ object MacroSteps {
         MacroStep.TypeText("", "", ""),
         MacroStep.Scroll("", "down"),
         MacroStep.PressKey("", "back"),
+        MacroStep.ReadText("", "", ""),
         MacroStep.RunTask("", emptyList(), 60, ""),
         MacroStep.Finish("DONE", emptyList()),
         MacroStep.Notify("", ""),
@@ -102,6 +215,7 @@ object MacroSteps {
         is MacroStep.TypeText -> step.pkg
         is MacroStep.Scroll -> step.pkg
         is MacroStep.PressKey -> step.pkg
+        is MacroStep.ReadText -> step.pkg
         is MacroStep.Notify, is MacroStep.Ask, is MacroStep.Log, is MacroStep.RunTask, is MacroStep.Finish -> null
     }
 
@@ -113,8 +227,12 @@ object MacroSteps {
         is MacroStep.TypeText -> step.copy(pkg = pkg)
         is MacroStep.Scroll -> step.copy(pkg = pkg)
         is MacroStep.PressKey -> step.copy(pkg = pkg)
+        is MacroStep.ReadText -> step.copy(pkg = pkg)
         is MacroStep.Notify, is MacroStep.Ask, is MacroStep.Log, is MacroStep.RunTask, is MacroStep.Finish -> step
     }
+
+    /** What a step's find options are before anyone changes them: a field label matches part of the words, the others all of them. */
+    fun defaultFind(step: MacroStep): FindOptions = if (step is MacroStep.TypeText) FindOptions(part = true) else FindOptions()
 
     /** The app named by the latest step that names one, so the next step can start with it filled in. */
     fun lastPackage(steps: List<MacroStep>): String =

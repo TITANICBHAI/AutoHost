@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -16,6 +17,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -26,7 +28,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import app.autohost.AppGraph
 import app.autohost.core.data.db.TriggerRuleEntity
@@ -204,12 +208,19 @@ private fun StepFields(
         is MacroStep.OpenApp -> app(step.pkg) { onChange(step.copy(pkg = it)) }
         is MacroStep.Tap -> {
             app(step.pkg) { onChange(step.copy(pkg = it)) }
-            field("Button text", step.text) { onChange(step.copy(text = it)) }
+            field(FindLabels.target(step, step.find.by), step.text) { onChange(step.copy(text = it)) }
+            FindMore(MacroSteps.defaultFind(step), step.find, step.optional, { onChange(step.copy(find = it)) }) {
+                Toggle("Skip this step if it is not on the screen", step.optional) { onChange(step.copy(optional = it)) }
+            }
         }
         is MacroStep.WaitFor -> {
             app(step.pkg) { onChange(step.copy(pkg = it)) }
-            field("Text to wait for", step.text) { onChange(step.copy(text = it)) }
+            field(FindLabels.target(step, step.find.by), step.text) { onChange(step.copy(text = it)) }
             field("Seconds (1-120)", step.seconds.toString()) { onChange(step.copy(seconds = it.toIntOrNull() ?: 0)) }
+            FindMore(MacroSteps.defaultFind(step), step.find, step.gone || step.optional, { onChange(step.copy(find = it)) }) {
+                Toggle("Wait for it to go away instead", step.gone) { onChange(step.copy(gone = it)) }
+                Toggle("Carry on if the time runs out", step.optional) { onChange(step.copy(optional = it)) }
+            }
         }
         is MacroStep.Ask -> {
             field("Title", step.title) { onChange(step.copy(title = it)) }
@@ -218,8 +229,9 @@ private fun StepFields(
         is MacroStep.Log -> field("Message", step.message) { onChange(step.copy(message = it)) }
         is MacroStep.TypeText -> {
             app(step.pkg) { onChange(step.copy(pkg = it)) }
-            field("Field label (blank: the field you just tapped)", step.field) { onChange(step.copy(field = it)) }
+            field(FindLabels.target(step, step.find.by), step.field) { onChange(step.copy(field = it)) }
             field("Text to type", step.text) { onChange(step.copy(text = it)) }
+            FindMore(MacroSteps.defaultFind(step), step.find, false, { onChange(step.copy(find = it)) }) { }
         }
         is MacroStep.Scroll -> {
             app(step.pkg) { onChange(step.copy(pkg = it)) }
@@ -227,7 +239,19 @@ private fun StepFields(
         }
         is MacroStep.PressKey -> {
             app(step.pkg) { onChange(step.copy(pkg = it)) }
-            Choice("Key", step.key, MacroSteps.KEYS.map { it to titleCase(it) }) { onChange(step.copy(key = it)) }
+            Choice("Key", step.key, MacroSteps.KEYS.map { it to MacroSteps.keyLabel(it) }) { onChange(step.copy(key = it)) }
+        }
+        is MacroStep.ReadText -> {
+            app(step.pkg) { onChange(step.copy(pkg = it)) }
+            field(FindLabels.target(step, step.find.by), step.target) { onChange(step.copy(target = it)) }
+            field("Keep the text as (a name)", step.into) { onChange(step.copy(into = it)) }
+            if (step.into.isNotBlank()) {
+                Text(
+                    "Later steps can use {" + step.into.trim() + "}, and Finish can hand it to a script or another macro.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+            FindMore(MacroSteps.defaultFind(step), step.find, false, { onChange(step.copy(find = it)) }) { }
         }
         is MacroStep.RunTask -> {
             TaskPickerButton("Task to run", step.task, tasks) { onChange(step.copy(task = it)) }
@@ -252,6 +276,57 @@ private fun StepFields(
 }
 
 private fun titleCase(word: String): String = word.replaceFirstChar { it.uppercase() }
+
+/**
+ * The closed-by-default "More ways to find it" part of a step that looks for an element on the screen (INT-N1b): what to look
+ * at (the words, the description, or the name the app itself gives the element), whether part of it is enough, and which
+ * match to use when the screen shows several. It starts open when [find] already differs from [start] or when [extraSet]
+ * says one of the step's own switches in [extra] is on, so nothing a person chose is ever hidden.
+ */
+@Composable
+private fun FindMore(
+    start: FindOptions,
+    find: FindOptions,
+    extraSet: Boolean,
+    onChange: (FindOptions) -> Unit,
+    extra: @Composable () -> Unit,
+) {
+    var open by remember { mutableStateOf(find != start || extraSet) }
+    TextButton(onClick = { open = !open }) { Text(if (open) "Fewer ways to find it" else "More ways to find it") }
+    if (open) {
+        Choice("Find it by", find.by.name, FindBy.entries.map { it.name to it.label }) { name ->
+            FindBy.entries.firstOrNull { it.name == name }?.let { onChange(find.copy(by = it)) }
+        }
+        // an element name is matched whole (or by its last part), so "part of it" only means something for words and descriptions
+        if (find.by != FindBy.ID) {
+            Toggle(
+                if (find.by == FindBy.WORDS) "Part of the words is enough" else "Part of the description is enough",
+                find.part,
+            ) { onChange(find.copy(part = it)) }
+        }
+        OutlinedTextField(
+            value = find.nth.toString(),
+            onValueChange = { onChange(find.copy(nth = it.toIntOrNull() ?: 0)) },
+            label = { Text("If several match, use number (1 = the first)") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        extra()
+    }
+}
+
+/** One switch with its words, laid out so a long label wraps instead of pushing the switch off a narrow screen. */
+@Composable
+private fun Toggle(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().toggleable(value = checked, role = Role.Switch, onValueChange = onChange),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+        Switch(checked = checked, onCheckedChange = null)
+    }
+}
 
 /** A short list of name + value pairs: one name field, one value field and Remove per pair, stacked so it fits a narrow screen. */
 @Composable

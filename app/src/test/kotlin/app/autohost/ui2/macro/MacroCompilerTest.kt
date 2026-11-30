@@ -1,8 +1,13 @@
 package app.autohost.ui2.macro
 
 import app.autohost.core.common.AhJson
+import app.autohost.core.model.Bounds
+import app.autohost.core.model.Selector
+import app.autohost.core.model.SelectorEngine
 import app.autohost.core.model.TaskManifest
+import app.autohost.core.model.UiNode
 import app.autohost.runtime.flow.FlowParser
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -336,13 +341,189 @@ class MacroCompilerTest {
 
     @Test fun `the step menu offers every kind of step once and a new step can start with the last app`() {
         val menu = MacroSteps.menu()
-        assertEquals(11, menu.map { it.javaClass }.toSet().size)
+        assertEquals(12, menu.map { it.javaClass }.toSet().size)
         assertEquals(menu.size, menu.map { it.label }.toSet().size)
         assertEquals("", MacroSteps.lastPackage(emptyList()))
         val used = listOf(MacroStep.OpenApp(video), MacroStep.Log("x"), MacroStep.Tap("", "x"))
         assertEquals(video, MacroSteps.lastPackage(used))
         assertEquals(video, MacroSteps.packageOf(MacroSteps.withPackage(MacroStep.Scroll("", "down"), video)))
+        assertEquals(video, MacroSteps.packageOf(MacroSteps.withPackage(MacroStep.ReadText("", "", ""), video)))
         assertNull(MacroSteps.packageOf(MacroSteps.withPackage(MacroStep.Log("x"), video)))
+    }
+
+    // ---- INT-N1b: steps find their element through the accessibility nodes the phone already describes ----
+
+    private val screen = listOf(
+        UiNode(0, -1, 0, video, "android.widget.FrameLayout", "", "", "", Bounds(0, 0, 1000, 1000), emptySet()),
+        button(1, "More", "", "com.example.video:id/more_first"),
+        button(2, "Create", "Create video", "com.example.video:id/create"),
+        button(3, "More", "", "com.example.video:id/more_second"),
+        button(4, "Send", "Send message", "com.example.video:id/send_button"),
+    )
+
+    private fun button(index: Int, text: String, desc: String, id: String) = UiNode(
+        index, 0, 1, video, "android.widget.Button", id, text, desc,
+        Bounds(0, index * 100, 1000, index * 100 + 90), setOf("clickable"),
+    )
+
+    private val selectorParts = setOf("text", "desc", "id", "index")
+
+    /**
+     * The nodes of [screen] (as their snapshot positions) that the real flow parser and the real selector engine find for the
+     * selector part of [body]; a step's other keys (waitToSettle, optional, into ...) are not part of the selector.
+     */
+    private fun found(body: JsonObject): List<Int> {
+        val wire = FlowParser.toWireSelector(JsonObject(body.filterKeys { it in selectorParts }))
+        return SelectorEngine.findAll(screen, AhJson.json.decodeFromJsonElement(Selector.serializer(), wire)).map { it.index }
+    }
+
+    @Test fun `a step can look for the words the description or the app name of an element and finds it`() {
+        val c = ok(
+            macroOf(
+                MacroStep.Tap(video, "create"),
+                MacroStep.Tap(video, "Create video", FindOptions(by = FindBy.DESCRIPTION)),
+                MacroStep.Tap(video, "send_button", FindOptions(by = FindBy.ID)),
+                MacroStep.Tap(video, "com.example.video:id/send_button", FindOptions(by = FindBy.ID)),
+                MacroStep.Tap(video, "Creat", FindOptions(part = true)),
+                MacroStep.Tap(video, "video", FindOptions(by = FindBy.DESCRIPTION, part = true)),
+                MacroStep.Tap(video, "Creat"),
+                MacroStep.TypeText(video, "send_button", "hi", FindOptions(by = FindBy.ID)),
+            ),
+        )
+        assertEquals(8, FlowParser.parse(c.flowJson).steps.size)
+        assertEquals("every way of writing it finds the one element", listOf(2), found(flowStep(c, 0, "tapOn")))
+        assertEquals(listOf(2), found(flowStep(c, 1, "tapOn")))
+        assertEquals("a short name finds the element whose id ends with it", listOf(4), found(flowStep(c, 2, "tapOn")))
+        assertEquals(listOf(4), found(flowStep(c, 3, "tapOn")))
+        assertEquals("part of the words is enough only when asked for", listOf(2), found(flowStep(c, 4, "tapOn")))
+        assertEquals(listOf(2), found(flowStep(c, 5, "tapOn")))
+        assertEquals(emptyList<Int>(), found(flowStep(c, 6, "tapOn")))
+        assertEquals(listOf(4), found(flowStep(c, 7, "inputText")["into"]!!.jsonObject))
+        assertEquals(setOf("desc", "waitToSettle"), flowStep(c, 1, "tapOn").keys)
+    }
+
+    @Test fun `the part of it option only changes words and descriptions and never an element name`() {
+        val c = ok(macroOf(MacroStep.Tap(video, "send_butt", FindOptions(by = FindBy.ID, part = true))))
+        assertEquals("send_butt", flowStep(c, 0, "tapOn")["id"]!!.jsonArray.single().jsonPrimitive.content)
+        assertEquals(emptyList<Int>(), found(flowStep(c, 0, "tapOn")))
+    }
+
+    @Test fun `which one counts from the first and picks the match in the order the app lists them`() {
+        val c = ok(
+            macroOf(
+                MacroStep.Tap(video, "More"),
+                MacroStep.Tap(video, "More", FindOptions(nth = 2)),
+                MacroStep.WaitFor(video, "More", 5, FindOptions(nth = 2)),
+                MacroStep.Tap(video, "More", FindOptions(nth = 3)),
+            ),
+        )
+        assertNull(flowStep(c, 0, "tapOn")["index"])
+        assertEquals("without a number both match and a tap uses the first", listOf(1, 3), found(flowStep(c, 0, "tapOn")))
+        assertEquals(1, flowStep(c, 1, "tapOn")["index"]!!.jsonPrimitive.content.toInt())
+        assertEquals(listOf(3), found(flowStep(c, 1, "tapOn")))
+        assertEquals(listOf(3), found(flowStep(c, 2, "waitUntil")["visible"]!!.jsonObject))
+        assertEquals("there is no third one", emptyList<Int>(), found(flowStep(c, 3, "tapOn")))
+    }
+
+    @Test fun `a step can be skipped when its element is missing and a wait can be for it to go away`() {
+        val c = ok(
+            macroOf(
+                MacroStep.Tap(video, "Skip", optional = true),
+                MacroStep.Tap(video, "Next"),
+                MacroStep.WaitFor(video, "Loading", 30, gone = true),
+                MacroStep.WaitFor(video, "Banner", 5, optional = true),
+            ),
+        )
+        assertEquals(listOf("tapOn", "tapOn", "waitUntil", "waitUntil"), FlowParser.parse(c.flowJson).steps.map { it.command })
+        assertEquals("true", flowStep(c, 0, "tapOn")["optional"]!!.jsonPrimitive.content)
+        assertNull(flowStep(c, 1, "tapOn")["optional"])
+        val gone = flowStep(c, 2, "waitUntil")
+        assertNull(gone["visible"])
+        assertEquals("Loading", gone["notVisible"]!!.jsonObject["text"]!!.jsonArray.single().jsonPrimitive.content)
+        assertEquals(30, gone["timeout"]!!.jsonPrimitive.content.toInt())
+        assertNull(gone["optional"])
+        val patient = flowStep(c, 3, "waitUntil")
+        assertEquals("true", patient["optional"]!!.jsonPrimitive.content)
+        assertEquals("Banner", patient["visible"]!!.jsonObject["text"]!!.jsonArray.single().jsonPrimitive.content)
+    }
+
+    @Test fun `reading text from the screen keeps the text of one element for later steps and only looks`() {
+        val c = ok(
+            macroOf(
+                MacroStep.OpenApp(video),
+                MacroStep.ReadText(video, "Create video", "idea", FindOptions(by = FindBy.DESCRIPTION)),
+                MacroStep.Log("the idea is {idea}"),
+                MacroStep.Finish("DONE", listOf(NamedValue("idea", "{idea}"))),
+            ),
+        )
+        assertEquals(listOf("launchApp", "copyTextFrom", "log", "setResult"), FlowParser.parse(c.flowJson).steps.map { it.command })
+        val read = flowStep(c, 1, "copyTextFrom")
+        assertEquals("idea", read["into"]!!.jsonPrimitive.content)
+        assertEquals("exactly one element is needed, so the first match is named even when no number is chosen", 0, read["index"]!!.jsonPrimitive.content.toInt())
+        assertEquals(listOf(2), found(read))
+        assertEquals("the idea is \${idea}", flowStep(c, 2, "log")["message"]!!.jsonPrimitive.content)
+        assertEquals("\${idea}", flowStep(c, 3, "setResult")["data"]!!.jsonObject["idea"]!!.jsonPrimitive.content)
+        val manifest = AhJson.json.decodeFromString(TaskManifest.serializer(), c.taskJson)
+        assertEquals(listOf("device.app.launch", "device.ui.observe"), manifest.needs.capabilities.map { it.id })
+        val only = AhJson.json.decodeFromString(TaskManifest.serializer(), ok(macroOf(MacroStep.ReadText(video, "Title", "t"))).taskJson)
+        assertEquals("reading never asks for the right to tap", listOf("device.ui.observe"), only.needs.capabilities.map { it.id })
+        assertEquals(listOf(video), only.needs.capabilities.single().scope!!["packages"]!!.jsonArray.map { it.jsonPrimitive.content })
+    }
+
+    @Test fun `a name read from the screen cannot repeat an input or another saved value`() {
+        val p = MacroCompiler.validate(
+            macroOf(
+                MacroStep.ReadText(video, "A", "idea"),
+                MacroStep.ReadText(video, "B", "idea"),
+                MacroStep.ReadText(video, "C", "who"),
+                inputs = listOf(NamedValue("who")),
+            ),
+        )
+        assertEquals(2, p.count { it.contains("already used") })
+    }
+
+    @Test fun `finding options are checked with plain messages`() {
+        val p = MacroCompiler.validate(
+            macroOf(
+                MacroStep.Tap(video, " ", FindOptions(by = FindBy.DESCRIPTION)),
+                MacroStep.Tap(video, "Send message", FindOptions(by = FindBy.ID)),
+                MacroStep.WaitFor(video, "x", 5, FindOptions(nth = 0)),
+                MacroStep.WaitFor(video, "x", 5, FindOptions(nth = 51)),
+                MacroStep.ReadText(video, "", "", FindOptions(by = FindBy.ID)),
+            ),
+        )
+        assertTrue(p.any { it.contains("Step 1") && it.contains("the button description") })
+        assertTrue(p.any { it.contains("Step 2") && it.contains("send_button") })
+        assertEquals(2, p.count { it.contains("which one") })
+        assertTrue(p.any { it.contains("Step 5") && it.contains("the name in the app (id) of the element to read") })
+        assertTrue(p.any { it.contains("Step 5") && it.contains("the saved text") })
+    }
+
+    @Test fun `the words the editor shows for each way of finding are filled in and a field label starts as part of the words`() {
+        assertEquals("Button text", FindLabels.target(MacroStep.Tap("", ""), FindBy.WORDS))
+        assertEquals("Button description", FindLabels.target(MacroStep.Tap("", ""), FindBy.DESCRIPTION))
+        assertEquals("Words on the element to read", FindLabels.target(MacroStep.ReadText("", "", ""), FindBy.WORDS))
+        assertEquals(FindOptions(part = true), MacroSteps.defaultFind(MacroStep.TypeText("", "", "")))
+        assertEquals(FindOptions(), MacroSteps.defaultFind(MacroStep.Tap("", "")))
+        val finders = listOf(MacroStep.Tap("", ""), MacroStep.WaitFor("", "", 1), MacroStep.TypeText("", "", ""), MacroStep.ReadText("", "", ""))
+        FindBy.entries.forEach { by ->
+            finders.forEach { step ->
+                assertTrue(step.label + " / " + by, FindLabels.target(step, by).isNotBlank())
+                assertTrue(step.label + " / " + by, FindLabels.missing(step, by).isNotBlank())
+            }
+        }
+    }
+
+    @Test fun `the keys a macro offers are exactly the keys the flow runtime accepts and each reads as plain words`() {
+        assertEquals(FlowParser.PRESS_KEYS, MacroSteps.KEYS.toSet())
+        assertEquals(MacroSteps.KEYS.size, MacroSteps.KEYS.toSet().size)
+        MacroSteps.KEYS.forEach { key ->
+            assertTrue(key, '_' !in MacroSteps.keyLabel(key))
+            val c = ok(macroOf(MacroStep.PressKey(video, key)))
+            assertEquals(key, listOf("pressKey"), FlowParser.parse(c.flowJson).steps.map { it.command })
+            assertEquals(key, key != "back", flag(c, "allow_global"))
+        }
+        assertEquals("Open the power menu", MacroSteps.keyLabel("power_dialog"))
     }
 
     private fun repoRoot(): java.io.File {

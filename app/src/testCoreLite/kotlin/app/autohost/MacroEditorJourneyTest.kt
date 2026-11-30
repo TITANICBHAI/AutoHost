@@ -20,7 +20,7 @@ import org.robolectric.annotation.Config
  * Composes the real quick-macro editor (opened from the Build tab) the way a person would use it, in small tests so a
  * failure names the part that broke: the editor itself, the two drop-down menus, the app picker, the task picker, every
  * step kind, and Save on an unfinished macro. A layout-time crash in any of the new fields or lists fails here, not on
- * a phone (UiJourneyTest explains why). The window is 3600 dp tall so the editor and the 11-item step menu fit without
+ * a phone (UiJourneyTest explains why). The window is 3600 dp tall so the editor and the 12-item step menu fit without
  * scrolling: this checks that the screens draw and react, not that they fit a small phone (still unverified).
  * Every wait and click names itself in its failure message, because the first CI run of this file failed with "Compose
  * did not get idle" and nothing said where. It turned out to be the pop-up dialogs the pickers first used (CI run 40:
@@ -140,8 +140,9 @@ class MacroEditorJourneyTest {
         waitUntilGone("Search")
     }
 
-    // Two tests, not one: run 40 added all eleven steps in one editor and the eleventh "+ Add step" click missed, most
-    // likely because the page had grown taller than the 3600 dp window (a click below the window hits nothing).
+    // Three tests, not one: run 40 added all eleven steps in one editor and the eleventh "+ Add step" click missed, most
+    // likely because the page had grown taller than the 3600 dp window (a click below the window hits nothing). The menu
+    // now has twelve kinds, so the last six are split in two as well.
     @Test fun `the first six kinds of step can be added and draw their fields`() = withEditor {
         for (label in MacroSteps.menu().map { it.label }.take(6)) addStep(label)
         waitForText("App: choose an app")
@@ -152,16 +153,42 @@ class MacroEditorJourneyTest {
         waitForText("Key: Back")
     }
 
-    @Test fun `the other kinds of step can be added and draw their fields`() = withEditor {
+    @Test fun `reading text running another task and finishing can be added and draw their fields`() = withEditor {
         clickText("+ Add a value")
         waitForText("Default value")
-        for (label in MacroSteps.menu().map { it.label }.drop(6)) addStep(label)
+        for (label in MacroSteps.menu().map { it.label }.drop(6).take(3)) addStep(label)
+        waitForText("Words on the element to read")
+        waitForText("Keep the text as (a name)")
         waitForText("Task to run: choose a task")
         waitForText("Values to hand over")
         waitForText("Wait up to (seconds, 1-600)")
         waitForText("Keep its answer as (optional name)")
         waitForText("Result word, for example DONE")
         waitForText("Values to return")
+    }
+
+    @Test fun `the notification the confirmation and the log steps can be added and draw their fields`() = withEditor {
+        for (label in MacroSteps.menu().map { it.label }.drop(9)) addStep(label)
+        waitForText("Title")
+        waitForText("Text")
+        waitForText("Message")
+    }
+
+    @Test fun `a step that looks for something on the screen offers more ways to find it`() = withEditor {
+        addStep("Tap a button")
+        waitForText("Button text")
+        assertFalse("closed until asked for", shown("Find it by: Words on it"))
+        clickText("More ways to find it")
+        waitForText("Find it by: Words on it")
+        waitForText("Part of the words is enough")
+        waitForText("If several match, use number (1 = the first)")
+        waitForText("Skip this step if it is not on the screen")
+        clickText("Find it by: Words on it")
+        waitForText("Its description")
+        clickText("Its description")
+        waitForText("Find it by: Its description")
+        waitForText("Button description")
+        waitForText("Part of the description is enough")
     }
 
     @Test fun `saving an unfinished macro says what is missing in plain words`() = withEditor {
