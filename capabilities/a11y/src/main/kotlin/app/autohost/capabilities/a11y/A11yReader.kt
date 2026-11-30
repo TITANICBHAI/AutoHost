@@ -86,7 +86,8 @@ class SimpleA11yReader(
             if (primaryPkg == null) primaryPkg = windowPkg
             val tree = UiTreeBuilder.build(root, windowPkg)
             truncated = truncated || tree.truncated
-            nodes.addAll(tree.nodes)
+            // every window's tree is numbered from 0; the merged list numbers nodes by position (infoAt and the selector engine rely on it)
+            nodes.addAll(NodeNumbering.shift(tree.nodes, nodes.size))
             infos.addAll(tree.infos)
             windowIds.addAll(tree.windowIds)
             windowsRead++
