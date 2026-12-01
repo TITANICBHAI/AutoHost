@@ -1346,6 +1346,33 @@ class AppGraph(val application: Application) {
     /** P7-11: the on-device inspector overlay (bounds + ids, tap copies a selector). */
     val inspector by lazy { InspectorController(application, clock, appScope) }
 
+    /**
+     * INT-N2: lets the quick macro editor open another app, wait while the person goes to the screen they mean, and list what
+     * the accessibility service saw there. Reads one app at a time, only while it is in front, and keeps the newest snapshot in
+     * memory for at most ten minutes (nothing is logged or sent).
+     */
+    val screenPeek by lazy {
+        val reader = SimpleA11yReader({ A11yBridge.service.value }, clock)
+        app.autohost.ui2.macro.ScreenPeek(
+            clock = clock,
+            scope = appScope,
+            ready = { A11yBridge.connected },
+            foreground = { app.autohost.core.common.ForegroundTracker.state.value?.pkg.orEmpty() },
+            read = { pkg -> runCatching { reader.read(setOf(pkg)).nodes }.getOrDefault(emptyList()) },
+            openApp = { pkg ->
+                runCatching {
+                    val intent = application.packageManager.getLaunchIntentForPackage(pkg)
+                    if (intent == null) {
+                        false
+                    } else {
+                        application.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        true
+                    }
+                }.getOrDefault(false)
+            },
+        )
+    }
+
     /** Per-run "acts on the UI" flag — the bubble policy's `auto` mode consumes it (plan §10.3). */
     private val runUiActing = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
 

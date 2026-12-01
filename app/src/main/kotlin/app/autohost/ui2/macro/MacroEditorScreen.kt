@@ -21,6 +21,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -66,6 +67,10 @@ fun MacroEditorScreen(graph: AppGraph, devRoot: File?, onDone: (taskId: String?)
     val myTasks = rememberTaskChoices(graph)
     val ownPackage = graph.application.packageName
     val kind = WhenKinds.byId(whenId)!!
+    // INT-N2: "Pick it from the screen" works on one step at a time; the watcher lives in the graph and stops when the editor goes away.
+    val peek = graph.screenPeek
+    var pick by remember { mutableStateOf(PickState()) }
+    DisposableEffect(Unit) { onDispose { peek.stop() } }
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
@@ -113,10 +118,31 @@ fun MacroEditorScreen(graph: AppGraph, devRoot: File?, onDone: (taskId: String?)
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text("${i + 1}. ${step.label}", style = MaterialTheme.typography.titleSmall)
-                    StepFields(step, apps, myTasks, ownPackage) { steps[i] = it }
+                    StepFields(
+                        step, apps, myTasks, ownPackage,
+                        pick = {
+                            PickFromScreen(
+                                state = pick,
+                                index = i,
+                                onStart = { pick = PickFlow.start(peek, i, MacroSteps.packageOf(steps[i]).orEmpty()) },
+                                onShow = { pick = PickFlow.show(peek, pick) },
+                                onChoose = { row ->
+                                    val chosen = PickFlow.choose(peek, pick, row)
+                                    pick = chosen.state
+                                    chosen.picked?.let { steps[i] = MacroSteps.withTarget(steps[i], it.value, it.find) }
+                                },
+                                onCancel = { pick = PickFlow.cancel(peek) },
+                            )
+                        },
+                    ) { changed ->
+                        pick = PickFlow.edited(peek, pick, i, MacroSteps.packageOf(changed) != MacroSteps.packageOf(step))
+                        steps[i] = changed
+                    }
                     Row {
-                        if (i > 0) TextButton(onClick = { val s = steps.removeAt(i); steps.add(i - 1, s) }) { Text("Up") }
-                        TextButton(onClick = { steps.removeAt(i) }) { Text("Remove") }
+                        if (i > 0) {
+                            TextButton(onClick = { pick = PickFlow.cancel(peek); val s = steps.removeAt(i); steps.add(i - 1, s) }) { Text("Up") }
+                        }
+                        TextButton(onClick = { pick = PickFlow.cancel(peek); steps.removeAt(i) }) { Text("Remove") }
                     }
                 }
             }
@@ -192,6 +218,7 @@ private fun StepFields(
     apps: List<AppChoice>,
     tasks: List<TaskChoice>,
     ownPackage: String,
+    pick: @Composable () -> Unit,
     onChange: (MacroStep) -> Unit,
 ) {
     @Composable
@@ -209,6 +236,7 @@ private fun StepFields(
         is MacroStep.Tap -> {
             app(step.pkg) { onChange(step.copy(pkg = it)) }
             field(FindLabels.target(step, step.find.by), step.text) { onChange(step.copy(text = it)) }
+            pick()
             FindMore(MacroSteps.defaultFind(step), step.find, step.optional, { onChange(step.copy(find = it)) }) {
                 Toggle("Skip this step if it is not on the screen", step.optional) { onChange(step.copy(optional = it)) }
             }
@@ -216,6 +244,7 @@ private fun StepFields(
         is MacroStep.WaitFor -> {
             app(step.pkg) { onChange(step.copy(pkg = it)) }
             field(FindLabels.target(step, step.find.by), step.text) { onChange(step.copy(text = it)) }
+            pick()
             field("Seconds (1-120)", step.seconds.toString()) { onChange(step.copy(seconds = it.toIntOrNull() ?: 0)) }
             FindMore(MacroSteps.defaultFind(step), step.find, step.gone || step.optional, { onChange(step.copy(find = it)) }) {
                 Toggle("Wait for it to go away instead", step.gone) { onChange(step.copy(gone = it)) }
@@ -230,6 +259,7 @@ private fun StepFields(
         is MacroStep.TypeText -> {
             app(step.pkg) { onChange(step.copy(pkg = it)) }
             field(FindLabels.target(step, step.find.by), step.field) { onChange(step.copy(field = it)) }
+            pick()
             field("Text to type", step.text) { onChange(step.copy(text = it)) }
             FindMore(MacroSteps.defaultFind(step), step.find, false, { onChange(step.copy(find = it)) }) { }
         }
@@ -244,6 +274,7 @@ private fun StepFields(
         is MacroStep.ReadText -> {
             app(step.pkg) { onChange(step.copy(pkg = it)) }
             field(FindLabels.target(step, step.find.by), step.target) { onChange(step.copy(target = it)) }
+            pick()
             field("Keep the text as (a name)", step.into) { onChange(step.copy(into = it)) }
             if (step.into.isNotBlank()) {
                 Text(

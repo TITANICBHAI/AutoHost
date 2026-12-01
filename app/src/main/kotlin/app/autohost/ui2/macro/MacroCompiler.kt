@@ -45,6 +45,15 @@ object MacroCompiler {
     /** How far down a list "which one" may count; a longer list is better found by its words. */
     const val MAX_NTH = 50
 
+    /** Whether [value] can be used as an element's name in the app: the full resource id or just its last part. */
+    fun isElementId(value: String): Boolean = RESOURCE_ID.matches(value.trim())
+
+    /**
+     * The selector keys a step writes to look for [value] the way [find] says. The pick-from-screen code asks for exactly these
+     * (and runs them through the flow parser and the selector engine), so a picked element and a typed one are found alike.
+     */
+    fun findKeys(value: String, find: FindOptions): JsonObject = buildJsonObject { putFind(value, find) }
+
     /** {name} or {name.more.parts}. A `$` right before it means the text is already a flow placeholder, which is left alone. */
     private val PLACEHOLDER = Regex("(?<![\$])\\{([A-Za-z_][A-Za-z0-9_]*)((?:\\.[A-Za-z0-9_]+)*)\\}")
 

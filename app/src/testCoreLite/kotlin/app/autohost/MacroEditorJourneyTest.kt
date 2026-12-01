@@ -191,6 +191,23 @@ class MacroEditorJourneyTest {
         waitForText("Part of the description is enough")
     }
 
+    @Test fun `only the steps that look for something offer to pick it from the screen`() = withEditor {
+        addStep("Open app")
+        addStep("Scroll")
+        assertFalse("opening an app or scrolling looks for nothing", shown("Pick it from the screen"))
+        addStep("Tap a button")
+        waitForText("Pick it from the screen")
+    }
+
+    @Test fun `picking from the screen asks for the app first and starts nothing without one`() = withEditor {
+        addStep("Tap a button")
+        waitForText("Pick it from the screen")
+        assertFalse("nothing is being picked yet", shown("Show what AutoHost saw"))
+        clickText("Pick it from the screen")
+        waitForText("Choose the app first.")
+        assertFalse("no app, so no waiting step", shown("Show what AutoHost saw"))
+    }
+
     @Test fun `saving an unfinished macro says what is missing in plain words`() = withEditor {
         addStep("Open app")
         clickText("Save")

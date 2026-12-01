@@ -1,0 +1,103 @@
+package app.autohost.ui2.macro
+
+import app.autohost.core.model.UiNode
+
+/** Where "Pick it from the screen" is for the step being filled in. */
+enum class PickPhase {
+    /** Nothing in progress: the button is shown, with a note under it when there is one (a refusal, or what was just picked). */
+    IDLE,
+
+    /** Another app is being watched; the person goes there, opens the screen they mean and comes back. */
+    WAITING,
+
+    /** The list of what was seen is shown, and one row is to be chosen. */
+    LISTING,
+}
+
+/**
+ * Everything the "Pick it from the screen" part of the quick macro editor shows. [step] is the position of the step being
+ * filled in (-1 when none); [rows] are what the list shows and [nodes] is the snapshot they came from, kept only so the chosen
+ * row can be turned into a way of finding it again: it is never drawn, and it is dropped as soon as the pick ends.
+ */
+data class PickState(
+    val step: Int = -1,
+    val phase: PickPhase = PickPhase.IDLE,
+    val note: String = "",
+    val rows: List<ScreenElement> = emptyList(),
+    val nodes: List<UiNode> = emptyList(),
+)
+
+/** The outcome of choosing a row: the new [state], and [picked] when the element could be recognised again (null when it could not). */
+data class PickChoice(val state: PickState, val picked: PickedElement?)
+
+/**
+ * INT-N2: the steps of picking an element from the screen, as plain functions from one [PickState] to the next so they are
+ * tested on the JVM without a phone. The only thing they touch besides the state is the [ScreenPeek] that does the looking;
+ * the editor keeps the state and writes the picked element into the step.
+ */
+object PickFlow {
+
+    /** Starts looking at [pkg] for step [index]; the answer is either a waiting state (the person goes and looks) or an idle one saying why not. */
+    fun start(peek: ScreenPeek, index: Int, pkg: String): PickState {
+        // a watch for another step ends here, whatever the new one turns out to be
+        peek.stop()
+        return when (peek.start(pkg)) {
+            PeekStart.NO_APP -> PickState(step = index, note = CHOOSE_THE_APP)
+            PeekStart.NEEDS_ACCESSIBILITY -> PickState(step = index, note = TURN_ON_ACCESSIBILITY)
+            PeekStart.OPENED -> PickState(step = index, phase = PickPhase.WAITING, note = APP_IS_OPEN)
+            PeekStart.OPEN_IT_YOURSELF -> PickState(step = index, phase = PickPhase.WAITING, note = OPEN_THE_APP_YOURSELF)
+        }
+    }
+
+    /** The person is back and asks to see what was seen: the list when there is one, else a note saying what to do. */
+    fun show(peek: ScreenPeek, state: PickState): PickState {
+        if (state.phase != PickPhase.WAITING) return state
+        if (peek.watching.isEmpty()) return state.copy(phase = PickPhase.IDLE, note = STOPPED_LOOKING)
+        val seen = peek.latest()
+        val rows = ElementPicker.rows(seen)
+        if (rows.isEmpty()) return state.copy(note = NOTHING_SEEN_YET)
+        return state.copy(phase = PickPhase.LISTING, note = "", rows = rows, nodes = seen)
+    }
+
+    /** The person tapped [row]: it becomes the pick when a way of finding it again exists, else the list stays and a note says so. */
+    fun choose(peek: ScreenPeek, state: PickState, row: ScreenElement): PickChoice {
+        if (state.phase != PickPhase.LISTING) return PickChoice(state, null)
+        val picked = ElementPicker.describe(row.node, state.nodes)
+            ?: return PickChoice(state.copy(note = CANNOT_RECOGNISE), null)
+        peek.stop()
+        return PickChoice(
+            PickState(step = state.step, note = ElementPicker.confirmation(picked)),
+            picked,
+        )
+    }
+
+    /** Stops looking and forgets everything that was seen. */
+    fun cancel(peek: ScreenPeek): PickState {
+        peek.stop()
+        return PickState()
+    }
+
+    /**
+     * The person changed step [index]. Another app ends the pick (what was seen belongs to the old one); any other change only
+     * hides the sentence that confirmed an earlier pick, since that sentence may not be true any more.
+     */
+    fun edited(peek: ScreenPeek, state: PickState, index: Int, appChanged: Boolean): PickState = when {
+        state.step != index -> state
+        appChanged -> cancel(peek)
+        state.phase == PickPhase.IDLE -> state.copy(note = "")
+        else -> state
+    }
+
+    internal const val CHOOSE_THE_APP = "Choose the app first."
+    internal const val TURN_ON_ACCESSIBILITY =
+        "AutoHost cannot read other apps until you turn on its accessibility service. Turn it on, then tap this again."
+    internal const val APP_IS_OPEN =
+        "The app is open. Go to the screen you want, give it a second, then come back to AutoHost and tap Show what AutoHost saw."
+    internal const val OPEN_THE_APP_YOURSELF =
+        "Open the app yourself and go to the screen you want, give it a second, then come back to AutoHost and tap Show what AutoHost saw."
+    internal const val STOPPED_LOOKING = "AutoHost stopped looking after a few minutes. Tap Pick it from the screen to start again."
+    internal const val NOTHING_SEEN_YET =
+        "AutoHost has not seen that app yet. Open the screen you want in it, give it a second, then come back and tap Show what AutoHost saw again."
+    internal const val CANNOT_RECOGNISE =
+        "AutoHost cannot find a steady way to recognise that one. Pick another one, or type its words yourself."
+}

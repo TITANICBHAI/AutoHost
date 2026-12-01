@@ -234,6 +234,19 @@ object MacroSteps {
     /** What a step's find options are before anyone changes them: a field label matches part of the words, the others all of them. */
     fun defaultFind(step: MacroStep): FindOptions = if (step is MacroStep.TypeText) FindOptions(part = true) else FindOptions()
 
+    /** Whether [step] looks for an element on the screen, so it can be filled in by picking that element from the screen. */
+    fun looksForElement(step: MacroStep): Boolean =
+        step is MacroStep.Tap || step is MacroStep.WaitFor || step is MacroStep.TypeText || step is MacroStep.ReadText
+
+    /** [step] with the element it looks for set to [value], found the way [find] says; a step that looks for nothing comes back unchanged. */
+    fun withTarget(step: MacroStep, value: String, find: FindOptions): MacroStep = when (step) {
+        is MacroStep.Tap -> step.copy(text = value, find = find)
+        is MacroStep.WaitFor -> step.copy(text = value, find = find)
+        is MacroStep.TypeText -> step.copy(field = value, find = find)
+        is MacroStep.ReadText -> step.copy(target = value, find = find)
+        else -> step
+    }
+
     /** The app named by the latest step that names one, so the next step can start with it filled in. */
     fun lastPackage(steps: List<MacroStep>): String =
         steps.asReversed().firstNotNullOfOrNull { s -> packageOf(s)?.takeIf { it.isNotBlank() } }.orEmpty()
