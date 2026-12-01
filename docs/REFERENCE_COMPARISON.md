@@ -2,6 +2,8 @@
 
 Evidence level per claim: **[code]** read in AutoHost's repo; **[ref-code]** seen in the reference's source; **[ref-readme]** only the reference's README says so (not re-checked in code). Everything about the references' *behaviour on a phone* is unverified: nothing here was run.
 
+**Update 2026-12-01:** OpenDroid's actions were re-counted from its source (136 action classes in 14 files, 134 distinct names; it is far more than the "~20 executor classes" in the table below) and each was mapped to AutoHost in `docs/OPENDROID_ACTIONS.md`. The macro editor now finds elements through accessibility nodes (words, description or the app's own name) and can pick them from a list of the real screen (INT-N1b, INT-N2); Q4 item 3 is therefore no longer "in progress".
+
 ## Q1 — Are we on par / better?
 **Answer.** Better on breadth, safety and test depth; behind on the "it has actually run on a phone" proof, and behind each reference on one specific axis.
 

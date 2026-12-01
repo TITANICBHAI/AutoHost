@@ -1,0 +1,82 @@
+# OPENDROID_ACTIONS — what OpenDroid's actions are, and where AutoHost stands on each (2026-12-01)
+
+OpenDroid (yashab-cyber/opendroid, Apache-2.0) says "60+ actions". This counts them from its source and maps every one to
+AutoHost. Nothing here was run on a phone: "has" means a surface exists and is covered by unit or journey tests (CI run 94).
+
+## How it was counted
+
+- Every `override val name = "…"` in `app/src/main/java/com/opendroid/ai/actions/*.kt` is one action: **136 classes, 134 distinct
+  names** (`GET_SYSTEM_INFO` and `SET_RINGER_MODE` are defined twice). Six more `name` fields in the LLM provider classes are not
+  actions and were left out. So the README's "60+" understates its own code by more than half.
+- Names only: I did not read how well each action works. Many are thin intent launchers (for example `SEARCH_AMAZON`).
+- AutoHost's side was read from `schemas/capability-specs.w1.json` (47 platform capabilities), the agent tool catalogue (20 tools),
+  the flow commands (30) and the macro editor's 12 step kinds.
+
+## What the status words mean
+
+| Word | Meaning |
+|---|---|
+| **has** | A macro step, a flow command or an agent tool does it today. |
+| **platform** | The capability exists behind the permission broker (Python and task code can call it), but there is no macro step or agent tool for it yet. This is wiring work, not new platform work. |
+| **via** | Done through an intent or the app's own screens (macro or agent driving the UI). No dedicated verb, on purpose: AGENTS.md rule 8 forbids app-specific code outside `samples/` and `testing/`. |
+| **gap** | Nothing today. |
+| **no** | Deliberately not built: moving money, storing credentials, profiling behaviour. |
+
+## Result: 134 distinct actions
+
+| has | platform | via | gap | no |
+|---|---|---|---|---|
+| 20 | 53 | 30 | 26 | 5 |
+
+## Every action, by area
+
+| Area (count) | has | platform | via | gap | no |
+|---|---|---|---|---|---|
+| Screen control (15) | CLICK_TEXT, CLICK_ID, TYPE_TEXT, TYPE_ID, SCROLL, GET_SCREEN_TEXT, PRESS_ENTER, WAIT, OPEN_APP, LOCK_SCREEN, TAKE_SCREENSHOT | CLICK_COORDINATES, CLOSE_APP, LIST_INSTALLED_APPS, CHECK_APP | | | |
+| Files (9) | | LIST_FILES, READ_FILE, WRITE_FILE, DELETE_FILE | | CREATE_DIRECTORY, COPY_FILE, MOVE_FILE, ZIP_FILES, UNZIP_FILE | |
+| Phone settings (13) | | SET_RINGER_MODE, SET_VOLUME, TOGGLE_DND, TOGGLE_FLASHLIGHT, SET_BRIGHTNESS, TOGGLE_BLUETOOTH, RESTART_DEVICE, INSTALL_APP, GET_SYSTEM_INFO, CHECK_HARDWARE, CHECK_PERMISSION | | SET_WALLPAPER, ENABLE_PRIVATE_MODE | |
+| Clipboard and browser (6) | COPY_TO_CLIPBOARD, OPEN_URL, OPEN_BROWSER | GET_CLIPBOARD, CLEAR_CLIPBOARD, CLEAR_BROWSER_DATA | | | |
+| Talking to the person (5) | ASK_USER, CONFIRM_ACTION, SHOW_WARNING, DISPLAY_INFO | PROMPT_USER_SELECTION | | | |
+| Calls, messages, mail (10) | | MAKE_CALL, SEND_SMS, READ_MESSAGES | SEND_WHATSAPP, SEND_WHATSAPP_GROUP, SEND_TELEGRAM, OPEN_TELEGRAM, MAKE_VIDEO_CALL, SEND_EMAIL | READ_EMAILS | |
+| Calendar, alarms, notes (10) | | CREATE_CALENDAR_EVENT, LIST_CALENDAR_TODAY, LIST_CALENDAR_WEEK, ADD_NOTE, READ_NOTES, CREATE_TASK, VERIFY_CONTACT | SET_ALARM, SET_TIMER, SET_REMINDER | | |
+| Agent memory (5) | | | | READ_AND_REMEMBER_SCREEN, RECALL_MEMORY, QUERY_KNOWLEDGE_GRAPH, UPDATE_PREFERENCE | SAVE_SENSITIVE_INFO |
+| Notifications (3) | | READ_NOTIFICATIONS, DISMISS_NOTIFICATION, AUTO_REPLY_TOGGLE | | | |
+| Media (11) | | SET_VOLUME_MUSIC, TAKE_PHOTO, TAKE_PHOTO_BACKGROUND | PLAY_MUSIC, PLAY_YOUTUBE | PAUSE_MUSIC, RESUME_MUSIC, NEXT_TRACK, PREV_TRACK, RECORD_VIDEO, RECORD_SCREEN | |
+| Information (13) | | WEB_SEARCH, GET_WEATHER, GET_NEWS, CHECK_STOCK, CURRENCY_CONVERT, CALCULATE, CONVERT_UNITS, DEFINE_WORD, ANALYZE_SCREENSHOT | | TRANSLATE, SUMMARIZE_URL, FACT_CHECK, GET_MORNING_BRIEFING | |
+| Macros and routines (8) | RUN_MACRO, RUN_ROUTINE | | | CREATE_MACRO, SCHEDULE_MACRO, DELETE_MACRO, LIST_MACROS | DETECT_ROUTINES, APPROVE_ROUTINE |
+| Smart home (4) | | SMART_HOME, TOGGLE_LIGHT, SET_THERMOSTAT, LOCK_DOOR | | | |
+| Food, shopping, rides, social (19) | | | ORDER_FOOD, ORDER_GROCERY, SEARCH_AMAZON, SEARCH_FLIPKART, ADD_TO_CART, BOOK_UBER, BOOK_OLA, GET_DIRECTIONS, CHECK_TRAFFIC, CHECK_FLIGHT, TRACK_DELIVERY, and the 8 SOCIAL_* actions | | |
+| Money (3) | | SPLIT_BILL | | | PAY_UPI, CHECK_BALANCE |
+
+Notes on the less obvious rows:
+
+- **platform, not has:** `TOGGLE_BLUETOOTH` and `RESTART_DEVICE` need the shell tier (`device.radio` is T3 only), `SET_BRIGHTNESS` needs the
+  one-time write-settings grant or the shell tier, `TOGGLE_DND` needs policy access. Python SDK wrappers were not checked one by one.
+- **WEB_SEARCH, GET_WEATHER, CALCULATE and the like** are a few lines of Python over `net.http` (with the user's own API choice); AutoHost
+  ships no vendor code for them. `ANALYZE_SCREENSHOT` is `vision.ocr` plus the node snapshot today; model vision is not built.
+- **SET_ALARM, SET_TIMER, SET_REMINDER** should work through `device.intent` with the clock app's intents; that was not tried.
+- **CLOSE_APP:** the flow command `stopApp` exists, but without the shell tier Android only lets an app stop background processes. Unverified.
+
+## What this says
+
+1. On raw reach OpenDroid is wider (134 against our 20 agent tools), but 30 of its actions are app-specific launchers or intents.
+   AutoHost reaches the same places by driving the app's own screens through accessibility nodes, which needs no per-app code.
+2. The biggest honest gap is not missing platform work. It is that **53 actions exist as capabilities but not as macro steps or agent tools.**
+3. The 26 real gaps are mostly small. The exceptions are the model-backed ones (4) and agent memory (4).
+
+## Gaps worth closing, ranked by value for effort
+
+1. **Wire platform capabilities into macros and the agent** (53 actions): notifications read/dismiss/wait, clipboard, open link and settings,
+   volume/DND/flashlight, and the system keys for the agent (needs the `allow_global` flag in agent grants and a policy review).
+2. **A model-backed capability** (`ai.llm` plus Python `llm.chat`): unlocks TRANSLATE, SUMMARIZE_URL, FACT_CHECK, GET_MORNING_BRIEFING and
+   screenshot understanding with a model. Needs its own ADR: off by default, bring-your-own-key, opt-in per provider.
+3. **Media keys** (4 actions): play/pause/next/previous through `AudioManager`; small and useful in routines.
+4. **Macro management from Python and the agent** (4 actions): list, read, create-from-template, delete, with the user's approval.
+5. **Shared-storage file operations** (5 actions): make folder, copy, move, zip, unzip in `files.shared`.
+6. Low value for now: wallpaper, screen and video recording, private browsing.
+7. Defer: agent memory (a privacy design is needed first). Not building: payments, balance checks, stored sensitive info, routine profiling.
+
+## Credit
+
+Action names and categories are counted from OpenDroid's source (Apache-2.0, see `reference/opendroid/LICENSE` and THIRD_PARTY_NOTICES).
+No OpenDroid code was copied for this document.
