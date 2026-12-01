@@ -76,6 +76,15 @@ class FlowParserTest {
         }
     }
 
+    @Test fun `hideKeyboard needs no selector and takes no other key`() {
+        val flow = parse("""{"schema": 1, "steps": [{"hideKeyboard": {}}, {"hideKeyboard": {"optional": true}}]}""")
+        assertEquals(listOf("hideKeyboard", "hideKeyboard"), flow.steps.map { it.command })
+        val e = assertThrows(FlowParseException::class.java) {
+            parse("""{"schema": 1, "steps": [{"hideKeyboard": {"text": "x"}}]}""")
+        }
+        assertTrue(e.message!!.contains("unknown key"))
+    }
+
     @Test fun `unknown press key fails`() {
         val e = assertThrows(FlowParseException::class.java) {
             parse("""{"schema": 1, "steps": [{"pressKey": {"key": "channel_up"}}]}""")

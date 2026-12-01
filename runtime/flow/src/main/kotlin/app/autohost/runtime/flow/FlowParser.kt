@@ -260,6 +260,12 @@ object FlowParser {
             reject(body, setOf("x1", "y1", "x2", "y2", "duration") + MODIFIER_KEYS, where)
             Extras()
         }
+        // INT-N3a: it takes no selector and no argument (the Python reference has the same rule). Without this branch it
+        // fell into the selector-shaped `else` below and every `{"hideKeyboard": {}}` was refused as "needs a selector".
+        "hideKeyboard" -> {
+            reject(body, MODIFIER_KEYS, where)
+            Extras()
+        }
         "waitUntil" -> {
             if (("visible" in body) == ("notVisible" in body)) {
                 die("$where: waitUntil needs exactly one of visible / notVisible")
