@@ -81,6 +81,26 @@ object FindLabels {
             FindBy.DESCRIPTION -> "Description of the element to read"
             FindBy.ID -> "Name in the app (id) of the element to read"
         }
+        is MacroStep.LongPress -> when (by) {
+            FindBy.WORDS -> "Text of what to press and hold"
+            FindBy.DESCRIPTION -> "Description of what to press and hold"
+            FindBy.ID -> "Name in the app (id) of what to press and hold"
+        }
+        is MacroStep.ScrollTo -> when (by) {
+            FindBy.WORDS -> "Text to scroll to"
+            FindBy.DESCRIPTION -> "Description to scroll to"
+            FindBy.ID -> "Name in the app (id) to scroll to"
+        }
+        is MacroStep.ClearField -> when (by) {
+            FindBy.WORDS -> "Field label (blank: the field you just tapped)"
+            FindBy.DESCRIPTION -> "Field description (blank: the field you just tapped)"
+            FindBy.ID -> "Field name in the app (id) (blank: the field you just tapped)"
+        }
+        is MacroStep.Check -> when (by) {
+            FindBy.WORDS -> "Text to look for"
+            FindBy.DESCRIPTION -> "Description to look for"
+            FindBy.ID -> "Name in the app (id) to look for"
+        }
         else -> ""
     }
 
@@ -100,6 +120,21 @@ object FindLabels {
             FindBy.WORDS -> "the words on the element to read"
             FindBy.DESCRIPTION -> "the description of the element to read"
             FindBy.ID -> "the name in the app (id) of the element to read"
+        }
+        is MacroStep.LongPress -> when (by) {
+            FindBy.WORDS -> "the text of what to press and hold"
+            FindBy.DESCRIPTION -> "the description of what to press and hold"
+            FindBy.ID -> "the name in the app (id) of what to press and hold"
+        }
+        is MacroStep.ScrollTo -> when (by) {
+            FindBy.WORDS -> "the text to scroll to"
+            FindBy.DESCRIPTION -> "the description to scroll to"
+            FindBy.ID -> "the name in the app (id) to scroll to"
+        }
+        is MacroStep.Check -> when (by) {
+            FindBy.WORDS -> "the text to look for"
+            FindBy.DESCRIPTION -> "the description to look for"
+            FindBy.ID -> "the name in the app (id) to look for"
         }
         else -> "what to look for"
     }
@@ -149,6 +184,42 @@ sealed interface MacroStep {
         override val label get() = "Read text from the screen"
     }
 
+    /**
+     * Press and hold the element [text] names (found the way [find] says), for a menu an app hides behind a long press. With
+     * [optional] a missing element skips the step instead of failing it. INT-N3b.
+     */
+    data class LongPress(val pkg: String, val text: String, val find: FindOptions = FindOptions(), val optional: Boolean = false) : MacroStep {
+        override val label get() = "Press and hold"
+    }
+
+    /**
+     * Scroll [direction] (one of [MacroSteps.DIRECTIONS]) until the element [text] names shows up, then go on; the phone gives
+     * up after ten swipes. With [optional] an element that never shows up skips the step instead of failing it. INT-N3b.
+     */
+    data class ScrollTo(
+        val pkg: String,
+        val text: String,
+        val direction: String = "down",
+        val find: FindOptions = FindOptions(),
+        val optional: Boolean = false,
+    ) : MacroStep { override val label get() = "Scroll until you see it" }
+
+    /** Empty the field labelled [field] (found the way [find] says); a blank [field] means the field you just tapped. INT-N3b. */
+    data class ClearField(val pkg: String, val field: String, val find: FindOptions = FindOptions(part = true)) : MacroStep {
+        override val label get() = "Clear a field"
+    }
+
+    /**
+     * Look at the screen right now: stop the macro with a message unless the element [text] names is there, or with [absent]
+     * unless it is not there. It does not wait; "Wait for text" is the step that waits. INT-N3b.
+     */
+    data class Check(val pkg: String, val text: String, val find: FindOptions = FindOptions(), val absent: Boolean = false) : MacroStep {
+        override val label get() = "Check the screen"
+    }
+
+    /** Hide the on-screen keyboard when it is showing (the phone does it with the Back key; nothing happens when it is hidden). INT-N3b. */
+    data class HideKeyboard(val pkg: String) : MacroStep { override val label get() = "Hide the keyboard" }
+
     /** Scroll the screen: [direction] is one of [MacroSteps.DIRECTIONS]. */
     data class Scroll(val pkg: String, val direction: String) : MacroStep { override val label get() = "Scroll" }
 
@@ -195,10 +266,15 @@ object MacroSteps {
     fun menu(): List<MacroStep> = listOf(
         MacroStep.OpenApp(""),
         MacroStep.WaitFor("", "", 10),
+        MacroStep.Check("", ""),
         MacroStep.Tap("", ""),
+        MacroStep.LongPress("", ""),
         MacroStep.TypeText("", "", ""),
+        MacroStep.ClearField("", ""),
         MacroStep.Scroll("", "down"),
+        MacroStep.ScrollTo("", ""),
         MacroStep.PressKey("", "back"),
+        MacroStep.HideKeyboard(""),
         MacroStep.ReadText("", "", ""),
         MacroStep.RunTask("", emptyList(), 60, ""),
         MacroStep.Finish("DONE", emptyList()),
@@ -216,6 +292,11 @@ object MacroSteps {
         is MacroStep.Scroll -> step.pkg
         is MacroStep.PressKey -> step.pkg
         is MacroStep.ReadText -> step.pkg
+        is MacroStep.LongPress -> step.pkg
+        is MacroStep.ScrollTo -> step.pkg
+        is MacroStep.ClearField -> step.pkg
+        is MacroStep.Check -> step.pkg
+        is MacroStep.HideKeyboard -> step.pkg
         is MacroStep.Notify, is MacroStep.Ask, is MacroStep.Log, is MacroStep.RunTask, is MacroStep.Finish -> null
     }
 
@@ -228,15 +309,22 @@ object MacroSteps {
         is MacroStep.Scroll -> step.copy(pkg = pkg)
         is MacroStep.PressKey -> step.copy(pkg = pkg)
         is MacroStep.ReadText -> step.copy(pkg = pkg)
+        is MacroStep.LongPress -> step.copy(pkg = pkg)
+        is MacroStep.ScrollTo -> step.copy(pkg = pkg)
+        is MacroStep.ClearField -> step.copy(pkg = pkg)
+        is MacroStep.Check -> step.copy(pkg = pkg)
+        is MacroStep.HideKeyboard -> step.copy(pkg = pkg)
         is MacroStep.Notify, is MacroStep.Ask, is MacroStep.Log, is MacroStep.RunTask, is MacroStep.Finish -> step
     }
 
     /** What a step's find options are before anyone changes them: a field label matches part of the words, the others all of them. */
-    fun defaultFind(step: MacroStep): FindOptions = if (step is MacroStep.TypeText) FindOptions(part = true) else FindOptions()
+    fun defaultFind(step: MacroStep): FindOptions =
+        if (step is MacroStep.TypeText || step is MacroStep.ClearField) FindOptions(part = true) else FindOptions()
 
     /** Whether [step] looks for an element on the screen, so it can be filled in by picking that element from the screen. */
     fun looksForElement(step: MacroStep): Boolean =
-        step is MacroStep.Tap || step is MacroStep.WaitFor || step is MacroStep.TypeText || step is MacroStep.ReadText
+        step is MacroStep.Tap || step is MacroStep.WaitFor || step is MacroStep.TypeText || step is MacroStep.ReadText ||
+            step is MacroStep.LongPress || step is MacroStep.ScrollTo || step is MacroStep.ClearField || step is MacroStep.Check
 
     /** [step] with the element it looks for set to [value], found the way [find] says; a step that looks for nothing comes back unchanged. */
     fun withTarget(step: MacroStep, value: String, find: FindOptions): MacroStep = when (step) {
@@ -244,6 +332,10 @@ object MacroSteps {
         is MacroStep.WaitFor -> step.copy(text = value, find = find)
         is MacroStep.TypeText -> step.copy(field = value, find = find)
         is MacroStep.ReadText -> step.copy(target = value, find = find)
+        is MacroStep.LongPress -> step.copy(text = value, find = find)
+        is MacroStep.ScrollTo -> step.copy(text = value, find = find)
+        is MacroStep.ClearField -> step.copy(field = value, find = find)
+        is MacroStep.Check -> step.copy(text = value, find = find)
         else -> step
     }
 

@@ -341,8 +341,14 @@ class MacroCompilerTest {
 
     @Test fun `the step menu offers every kind of step once and a new step can start with the last app`() {
         val menu = MacroSteps.menu()
-        assertEquals(12, menu.map { it.javaClass }.toSet().size)
+        assertEquals(17, menu.map { it.javaClass }.toSet().size)
         assertEquals(menu.size, menu.map { it.label }.toSet().size)
+        listOf(
+            MacroStep.LongPress("", ""), MacroStep.ScrollTo("", ""), MacroStep.ClearField("", ""), MacroStep.Check("", ""),
+            MacroStep.HideKeyboard(""),
+        ).forEach { step ->
+            assertEquals(step.label, video, MacroSteps.packageOf(MacroSteps.withPackage(step, video)))
+        }
         assertEquals("", MacroSteps.lastPackage(emptyList()))
         val used = listOf(MacroStep.OpenApp(video), MacroStep.Log("x"), MacroStep.Tap("", "x"))
         assertEquals(video, MacroSteps.lastPackage(used))
@@ -505,13 +511,117 @@ class MacroCompilerTest {
         assertEquals("Words on the element to read", FindLabels.target(MacroStep.ReadText("", "", ""), FindBy.WORDS))
         assertEquals(FindOptions(part = true), MacroSteps.defaultFind(MacroStep.TypeText("", "", "")))
         assertEquals(FindOptions(), MacroSteps.defaultFind(MacroStep.Tap("", "")))
-        val finders = listOf(MacroStep.Tap("", ""), MacroStep.WaitFor("", "", 1), MacroStep.TypeText("", "", ""), MacroStep.ReadText("", "", ""))
+        val finders = listOf(
+            MacroStep.Tap("", ""), MacroStep.WaitFor("", "", 1), MacroStep.TypeText("", "", ""), MacroStep.ReadText("", "", ""),
+            MacroStep.LongPress("", ""), MacroStep.ScrollTo("", ""), MacroStep.ClearField("", ""), MacroStep.Check("", ""),
+        )
         FindBy.entries.forEach { by ->
             finders.forEach { step ->
                 assertTrue(step.label + " / " + by, FindLabels.target(step, by).isNotBlank())
                 assertTrue(step.label + " / " + by, FindLabels.missing(step, by).isNotBlank())
             }
         }
+    }
+
+    // ---- INT-N3b: press and hold, scroll until it shows, clear a field, check the screen, hide the keyboard ----
+
+    private fun grants(c: CompiledMacro) = AhJson.json.decodeFromString(TaskManifest.serializer(), c.taskJson).needs.capabilities
+
+    @Test fun `the new screen steps compile to flow steps the real parser accepts and find their element`() {
+        val c = ok(
+            macroOf(
+                MacroStep.LongPress(video, "create"),
+                MacroStep.ScrollTo(video, "Send message", "up", FindOptions(by = FindBy.DESCRIPTION)),
+                MacroStep.ClearField(video, ""),
+                MacroStep.ClearField(video, "send_button", FindOptions(by = FindBy.ID)),
+                MacroStep.Check(video, "create"),
+                MacroStep.Check(video, "Loading", absent = true),
+                MacroStep.HideKeyboard(video),
+            ),
+        )
+        assertEquals(
+            listOf("longPressOn", "scrollUntilVisible", "eraseText", "eraseText", "assertVisible", "assertNotVisible", "hideKeyboard"),
+            FlowParser.parse(c.flowJson).steps.map { it.command },
+        )
+        assertEquals(listOf(2), found(flowStep(c, 0, "longPressOn")))
+        assertEquals("true", flowStep(c, 0, "longPressOn")["waitToSettle"]!!.jsonPrimitive.content)
+        assertEquals(listOf(4), found(flowStep(c, 1, "scrollUntilVisible")))
+        assertEquals("up", flowStep(c, 1, "scrollUntilVisible")["direction"]!!.jsonPrimitive.content)
+        val blank = flowStep(c, 2, "eraseText")["into"]!!.jsonObject
+        assertEquals("android.widget.EditText", blank["class"]!!.jsonPrimitive.content)
+        assertEquals("true", blank["focused"]!!.jsonPrimitive.content)
+        assertEquals(listOf(4), found(flowStep(c, 3, "eraseText")["into"]!!.jsonObject))
+        assertEquals(listOf(2), found(flowStep(c, 4, "assertVisible")))
+        assertEquals("Loading", flowStep(c, 5, "assertNotVisible")["text"]!!.jsonArray.single().jsonPrimitive.content)
+        assertEquals(emptySet<String>(), flowStep(c, 6, "hideKeyboard").keys)
+    }
+
+    @Test fun `press hold scroll clear and hide ask to look and act on that app only and need no flags`() {
+        val c = ok(
+            macroOf(
+                MacroStep.LongPress(video, "x"),
+                MacroStep.ScrollTo(video, "y"),
+                MacroStep.ClearField(video, ""),
+                MacroStep.HideKeyboard(video),
+            ),
+        )
+        assertEquals(listOf("device.ui.observe", "device.ui.act"), grants(c).map { it.id })
+        grants(c).forEach { cap -> assertEquals(listOf(video), cap.scope!!["packages"]!!.jsonArray.map { it.jsonPrimitive.content }) }
+        assertEquals("the phone's scroll-until makes its own swipes", false, flag(c, "allow_coordinates"))
+        assertEquals(false, flag(c, "allow_global"))
+    }
+
+    @Test fun `checking the screen only looks so it asks for no right to tap`() {
+        val c = ok(macroOf(MacroStep.Check(video, "Done"), MacroStep.Check(video, "Loading", absent = true)))
+        assertEquals(listOf("device.ui.observe"), grants(c).map { it.id })
+        assertEquals(listOf(video), grants(c).single().scope!!["packages"]!!.jsonArray.map { it.jsonPrimitive.content })
+    }
+
+    @Test fun `pressing and scrolling can be skipped when the element is missing but a check cannot`() {
+        val c = ok(
+            macroOf(
+                MacroStep.LongPress(video, "x", optional = true),
+                MacroStep.ScrollTo(video, "y", optional = true),
+                MacroStep.LongPress(video, "x"),
+                MacroStep.ScrollTo(video, "y"),
+            ),
+        )
+        assertEquals("true", flowStep(c, 0, "longPressOn")["optional"]!!.jsonPrimitive.content)
+        assertEquals("true", flowStep(c, 1, "scrollUntilVisible")["optional"]!!.jsonPrimitive.content)
+        assertNull(flowStep(c, 2, "longPressOn")["optional"])
+        assertNull(flowStep(c, 3, "scrollUntilVisible")["optional"])
+        val check = ok(macroOf(MacroStep.Check(video, "x")))
+        assertNull("a check that may fail would check nothing", flowStep(check, 0, "assertVisible")["optional"])
+    }
+
+    @Test fun `which one counts for the new steps too`() {
+        val c = ok(macroOf(MacroStep.LongPress(video, "More", FindOptions(nth = 2)), MacroStep.Check(video, "More", FindOptions(nth = 3))))
+        assertEquals(listOf(3), found(flowStep(c, 0, "longPressOn")))
+        assertEquals("there is no third one, so that check would fail", emptyList<Int>(), found(flowStep(c, 1, "assertVisible")))
+    }
+
+    @Test fun `the new steps are checked with plain messages too`() {
+        val p = MacroCompiler.validate(
+            macroOf(
+                MacroStep.LongPress("", " "),
+                MacroStep.ScrollTo(video, "x", "sideways"),
+                MacroStep.ScrollTo(video, " "),
+                MacroStep.ClearField(video, ""),
+                MacroStep.ClearField(video, "send message", FindOptions(by = FindBy.ID)),
+                MacroStep.Check(video, " ", FindOptions(by = FindBy.DESCRIPTION)),
+                MacroStep.Check(video, "x", FindOptions(nth = 0)),
+                MacroStep.HideKeyboard(""),
+            ),
+        )
+        assertTrue(p.any { it.contains("Step 1") && it.contains("needs an app") })
+        assertTrue(p.any { it.contains("Step 1") && it.contains("the text of what to press and hold") })
+        assertTrue(p.any { it.contains("Step 2") && it.contains("needs a direction") })
+        assertTrue(p.any { it.contains("Step 3") && it.contains("the text to scroll to") })
+        assertTrue("a blank field means the field you just tapped", p.none { it.contains("Step 4") })
+        assertTrue(p.any { it.contains("Step 5") && it.contains("send_button") })
+        assertTrue(p.any { it.contains("Step 6") && it.contains("the description to look for") })
+        assertTrue(p.any { it.contains("Step 7") && it.contains("which one") })
+        assertTrue(p.any { it.contains("Step 8") && it.contains("needs an app") })
     }
 
     @Test fun `the keys a macro offers are exactly the keys the flow runtime accepts and each reads as plain words`() {

@@ -9,6 +9,7 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import app.autohost.ui2.macro.MacroSteps
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Rule
 import org.junit.Test
@@ -140,11 +141,24 @@ class MacroEditorJourneyTest {
         waitUntilGone("Search")
     }
 
-    // Three tests, not one: run 40 added all eleven steps in one editor and the eleventh "+ Add step" click missed, most
+    // Several tests, not one: run 40 added all eleven steps in one editor and the eleventh "+ Add step" click missed, most
     // likely because the page had grown taller than the 3600 dp window (a click below the window hits nothing). The menu
-    // now has twelve kinds, so the last six are split in two as well.
+    // now has seventeen kinds, so they are split into groups of at most six, named here, and the last test of this block
+    // fails when a kind is added to the menu without joining a group.
+    private val firstSix = listOf("Open app", "Wait for text", "Tap a button", "Type text", "Scroll", "Press a key")
+    private val readRunFinish = listOf("Read text from the screen", "Run another task", "Finish with a result")
+    private val speaking = listOf("Show notification", "Ask me to confirm", "Write to the run log")
+    private val byTheScreen = listOf("Check the screen", "Press and hold", "Clear a field")
+    private val moreScreen = listOf("Scroll until you see it", "Hide the keyboard")
+
+    @Test fun `every kind of step the menu offers is added by one of the tests of this block`() {
+        val covered = (firstSix + readRunFinish + speaking + byTheScreen + moreScreen)
+        assertEquals(covered.size, covered.toSet().size)
+        assertEquals(MacroSteps.menu().map { it.label }.toSet(), covered.toSet())
+    }
+
     @Test fun `the first six kinds of step can be added and draw their fields`() = withEditor {
-        for (label in MacroSteps.menu().map { it.label }.take(6)) addStep(label)
+        for (label in firstSix) addStep(label)
         waitForText("App: choose an app")
         waitForText("Text to wait for")
         waitForText("Button text")
@@ -156,7 +170,7 @@ class MacroEditorJourneyTest {
     @Test fun `reading text running another task and finishing can be added and draw their fields`() = withEditor {
         clickText("+ Add a value")
         waitForText("Default value")
-        for (label in MacroSteps.menu().map { it.label }.drop(6).take(3)) addStep(label)
+        for (label in readRunFinish) addStep(label)
         waitForText("Words on the element to read")
         waitForText("Keep the text as (a name)")
         waitForText("Task to run: choose a task")
@@ -168,10 +182,35 @@ class MacroEditorJourneyTest {
     }
 
     @Test fun `the notification the confirmation and the log steps can be added and draw their fields`() = withEditor {
-        for (label in MacroSteps.menu().map { it.label }.drop(9)) addStep(label)
+        for (label in speaking) addStep(label)
         waitForText("Title")
         waitForText("Text")
         waitForText("Message")
+    }
+
+    @Test fun `checking pressing and holding and clearing look for an element and draw their fields`() = withEditor {
+        for (label in byTheScreen) addStep(label)
+        waitForText("Text to look for")
+        waitForText("The macro stops with a message if it is not on the screen right now.", substring = true)
+        waitForText("Text of what to press and hold")
+        waitForText("Field label (blank: the field you just tapped)")
+        waitForText("Pick it from the screen")
+    }
+
+    @Test fun `scrolling until you see something and hiding the keyboard draw their fields`() = withEditor {
+        for (label in moreScreen) addStep(label)
+        waitForText("Text to scroll to")
+        waitForText("Direction: Down")
+        waitForText("Does nothing when the keyboard is already hidden.")
+    }
+
+    @Test fun `a check can be turned round from its more ways to find it`() = withEditor {
+        addStep("Check the screen")
+        waitForText("Text to look for")
+        assertFalse("closed until asked for", shown("Stop if it IS on the screen instead"))
+        clickText("More ways to find it")
+        waitForText("Stop if it IS on the screen instead")
+        waitForText("Find it by: Words on it")
     }
 
     @Test fun `a step that looks for something on the screen offers more ways to find it`() = withEditor {
@@ -194,7 +233,8 @@ class MacroEditorJourneyTest {
     @Test fun `only the steps that look for something offer to pick it from the screen`() = withEditor {
         addStep("Open app")
         addStep("Scroll")
-        assertFalse("opening an app or scrolling looks for nothing", shown("Pick it from the screen"))
+        addStep("Hide the keyboard")
+        assertFalse("opening an app, scrolling or hiding the keyboard looks for nothing", shown("Pick it from the screen"))
         addStep("Tap a button")
         waitForText("Pick it from the screen")
     }

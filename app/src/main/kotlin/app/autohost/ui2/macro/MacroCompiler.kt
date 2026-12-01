@@ -141,6 +141,25 @@ object MacroCompiler {
                     if (!PACKAGE.matches(step.pkg)) problems += "$n needs an app: choose one from the list."
                     if (step.key !in MacroSteps.KEYS) problems += "$n needs a key."
                 }
+                is MacroStep.LongPress -> {
+                    if (!PACKAGE.matches(step.pkg)) problems += "$n needs an app: choose one from the list."
+                    checkFind(n, step, step.text, step.find, problems)
+                }
+                is MacroStep.ScrollTo -> {
+                    if (!PACKAGE.matches(step.pkg)) problems += "$n needs an app: choose one from the list."
+                    if (step.direction !in MacroSteps.DIRECTIONS) problems += "$n needs a direction."
+                    checkFind(n, step, step.text, step.find, problems)
+                }
+                is MacroStep.ClearField -> {
+                    if (!PACKAGE.matches(step.pkg)) problems += "$n needs an app: choose one from the list."
+                    // a blank field means "the field you just tapped", so there is nothing to find then
+                    if (step.field.isNotBlank()) checkFind(n, step, step.field, step.find, problems)
+                }
+                is MacroStep.Check -> {
+                    if (!PACKAGE.matches(step.pkg)) problems += "$n needs an app: choose one from the list."
+                    checkFind(n, step, step.text, step.find, problems)
+                }
+                is MacroStep.HideKeyboard -> if (!PACKAGE.matches(step.pkg)) problems += "$n needs an app: choose one from the list."
                 is MacroStep.RunTask -> {
                     if (!TASK_ID.matches(step.task.trim())) problems += "$n needs the task to run."
                     if (step.waitSeconds !in 1..MAX_WAIT_SECONDS) problems += "$n: wait between 1 and $MAX_WAIT_SECONDS seconds."
@@ -339,6 +358,40 @@ object MacroCompiler {
         }
         is MacroStep.Scroll -> buildJsonObject { putJsonObject("scroll") { put("direction", s.direction) } }
         is MacroStep.PressKey -> buildJsonObject { putJsonObject("pressKey") { put("key", s.key) } }
+        // INT-N3b. The phone side runs these through the accessibility nodes: long_click, scroll_until (its own swipes need no
+        // allow_coordinates), set_text with an empty text, a look at the screen for assertVisible / assertNotVisible, and
+        // hide_keyboard (the Back key, only while the keyboard shows).
+        is MacroStep.LongPress -> buildJsonObject {
+            putJsonObject("longPressOn") {
+                putFind(s.text, s.find)
+                put("waitToSettle", true)
+                if (s.optional) put("optional", true)
+            }
+        }
+        is MacroStep.ScrollTo -> buildJsonObject {
+            putJsonObject("scrollUntilVisible") {
+                putFind(s.text, s.find)
+                put("direction", s.direction)
+                if (s.optional) put("optional", true)
+            }
+        }
+        // A blank field means "the field you just tapped", the same as for typing.
+        is MacroStep.ClearField -> buildJsonObject {
+            putJsonObject("eraseText") {
+                putJsonObject("into") {
+                    if (s.field.isBlank()) {
+                        put("class", "android.widget.EditText")
+                        put("focused", true)
+                    } else {
+                        putFind(s.field, s.find)
+                    }
+                }
+            }
+        }
+        is MacroStep.Check -> buildJsonObject {
+            putJsonObject(if (s.absent) "assertNotVisible" else "assertVisible") { putFind(s.text, s.find) }
+        }
+        is MacroStep.HideKeyboard -> buildJsonObject { putJsonObject("hideKeyboard") { } }
         is MacroStep.RunTask -> buildJsonObject {
             putJsonObject("runTask") {
                 put("task", s.task.trim())
@@ -384,6 +437,11 @@ object MacroCompiler {
                 is MacroStep.Ask -> ask = true
                 is MacroStep.Log -> Unit
                 is MacroStep.TypeText -> ui += it.pkg.trim()
+                is MacroStep.LongPress -> ui += it.pkg.trim()
+                is MacroStep.ScrollTo -> ui += it.pkg.trim()
+                is MacroStep.ClearField -> ui += it.pkg.trim()
+                is MacroStep.HideKeyboard -> ui += it.pkg.trim()
+                is MacroStep.Check -> see += it.pkg.trim() // only looks, so it asks for no right to tap
                 is MacroStep.Scroll -> {
                     ui += it.pkg.trim()
                     coordinates = true

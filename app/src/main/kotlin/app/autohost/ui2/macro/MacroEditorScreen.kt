@@ -284,6 +284,49 @@ private fun StepFields(
             }
             FindMore(MacroSteps.defaultFind(step), step.find, false, { onChange(step.copy(find = it)) }) { }
         }
+        is MacroStep.LongPress -> {
+            app(step.pkg) { onChange(step.copy(pkg = it)) }
+            field(FindLabels.target(step, step.find.by), step.text) { onChange(step.copy(text = it)) }
+            pick()
+            FindMore(MacroSteps.defaultFind(step), step.find, step.optional, { onChange(step.copy(find = it)) }) {
+                Toggle("Skip this step if it is not on the screen", step.optional) { onChange(step.copy(optional = it)) }
+            }
+        }
+        is MacroStep.ScrollTo -> {
+            app(step.pkg) { onChange(step.copy(pkg = it)) }
+            field(FindLabels.target(step, step.find.by), step.text) { onChange(step.copy(text = it)) }
+            pick()
+            Choice("Direction", step.direction, MacroSteps.DIRECTIONS.map { it to titleCase(it) }) { onChange(step.copy(direction = it)) }
+            FindMore(MacroSteps.defaultFind(step), step.find, step.optional, { onChange(step.copy(find = it)) }) {
+                Toggle("Carry on if it never shows up", step.optional) { onChange(step.copy(optional = it)) }
+            }
+        }
+        is MacroStep.ClearField -> {
+            app(step.pkg) { onChange(step.copy(pkg = it)) }
+            field(FindLabels.target(step, step.find.by), step.field) { onChange(step.copy(field = it)) }
+            pick()
+            FindMore(MacroSteps.defaultFind(step), step.find, false, { onChange(step.copy(find = it)) }) { }
+        }
+        is MacroStep.Check -> {
+            app(step.pkg) { onChange(step.copy(pkg = it)) }
+            field(FindLabels.target(step, step.find.by), step.text) { onChange(step.copy(text = it)) }
+            pick()
+            Text(
+                if (step.absent) {
+                    "The macro stops with a message if it is on the screen right now."
+                } else {
+                    "The macro stops with a message if it is not on the screen right now. To wait for it, use Wait for text."
+                },
+                style = MaterialTheme.typography.bodySmall,
+            )
+            FindMore(MacroSteps.defaultFind(step), step.find, step.absent, { onChange(step.copy(find = it)) }) {
+                Toggle("Stop if it IS on the screen instead", step.absent) { onChange(step.copy(absent = it)) }
+            }
+        }
+        is MacroStep.HideKeyboard -> {
+            app(step.pkg) { onChange(step.copy(pkg = it)) }
+            Text("Does nothing when the keyboard is already hidden.", style = MaterialTheme.typography.bodySmall)
+        }
         is MacroStep.RunTask -> {
             TaskPickerButton("Task to run", step.task, tasks) { onChange(step.copy(task = it)) }
             Text("Values to hand over", style = MaterialTheme.typography.labelLarge)

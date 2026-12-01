@@ -14,10 +14,17 @@ class MacroStepsTargetTest {
 
     @Test fun `exactly the steps that look for an element offer to pick it`() {
         val offering = MacroSteps.menu().filter { MacroSteps.looksForElement(it) }.map { it.label }
-        assertEquals(listOf("Wait for text", "Tap a button", "Type text", "Read text from the screen"), offering)
+        assertEquals(
+            listOf(
+                "Wait for text", "Check the screen", "Tap a button", "Press and hold", "Type text", "Clear a field",
+                "Scroll until you see it", "Read text from the screen",
+            ),
+            offering,
+        )
         assertFalse(MacroSteps.looksForElement(MacroStep.OpenApp(app)))
         assertFalse(MacroSteps.looksForElement(MacroStep.Scroll(app, "down")))
         assertFalse(MacroSteps.looksForElement(MacroStep.PressKey(app, "back")))
+        assertFalse(MacroSteps.looksForElement(MacroStep.HideKeyboard(app)))
     }
 
     @Test fun `a picked element becomes what the step looks for`() {
@@ -28,6 +35,29 @@ class MacroStepsTargetTest {
         )
         assertEquals(MacroStep.TypeText(app, "title", "hello", picked), MacroSteps.withTarget(MacroStep.TypeText(app, "", "hello"), "title", picked))
         assertEquals(MacroStep.ReadText(app, "caption", "idea", picked), MacroSteps.withTarget(MacroStep.ReadText(app, "", "idea"), "caption", picked))
+    }
+
+    @Test fun `a picked element also fills in the steps that press hold scroll clear and check`() {
+        assertEquals(MacroStep.LongPress(app, "menu", picked), MacroSteps.withTarget(MacroStep.LongPress(app, ""), "menu", picked))
+        assertEquals(
+            MacroStep.ScrollTo(app, "publish", "up", picked, optional = true),
+            MacroSteps.withTarget(MacroStep.ScrollTo(app, "", "up", optional = true), "publish", picked),
+        )
+        assertEquals(MacroStep.ClearField(app, "title", picked), MacroSteps.withTarget(MacroStep.ClearField(app, ""), "title", picked))
+        assertEquals(
+            MacroStep.Check(app, "done", picked, absent = true),
+            MacroSteps.withTarget(MacroStep.Check(app, "", absent = true), "done", picked),
+        )
+        val hide = MacroStep.HideKeyboard(app)
+        assertSame(hide, MacroSteps.withTarget(hide, "done", picked))
+    }
+
+    @Test fun `a field to clear matches part of the words by default like a field to type in`() {
+        assertEquals(FindOptions(part = true), MacroSteps.defaultFind(MacroStep.ClearField("", "")))
+        assertEquals(FindOptions(part = true), MacroSteps.defaultFind(MacroStep.TypeText("", "", "")))
+        assertEquals(FindOptions(), MacroSteps.defaultFind(MacroStep.LongPress("", "")))
+        assertEquals(FindOptions(), MacroSteps.defaultFind(MacroStep.Check("", "")))
+        assertEquals(FindOptions(), MacroSteps.defaultFind(MacroStep.ScrollTo("", "")))
     }
 
     @Test fun `the rest of the step is left as the person set it`() {
