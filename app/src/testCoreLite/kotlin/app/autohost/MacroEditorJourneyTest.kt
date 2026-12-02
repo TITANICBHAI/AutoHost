@@ -150,9 +150,10 @@ class MacroEditorJourneyTest {
     private val speaking = listOf("Show notification", "Ask me to confirm", "Write to the run log")
     private val byTheScreen = listOf("Check the screen", "Press and hold", "Clear a field")
     private val moreScreen = listOf("Scroll until you see it", "Hide the keyboard")
+    private val links = listOf("Open a web link")
 
     @Test fun `every kind of step the menu offers is added by one of the tests of this block`() {
-        val covered = (firstSix + readRunFinish + speaking + byTheScreen + moreScreen)
+        val covered = (firstSix + readRunFinish + speaking + byTheScreen + moreScreen + links)
         assertEquals(covered.size, covered.toSet().size)
         assertEquals(MacroSteps.menu().map { it.label }.toSet(), covered.toSet())
     }
@@ -202,6 +203,25 @@ class MacroEditorJourneyTest {
         waitForText("Text to scroll to")
         waitForText("Direction: Down")
         waitForText("Does nothing when the keyboard is already hidden.")
+    }
+
+    @Test fun `opening a web link draws its fields and does not offer to pick from the screen`() = withEditor {
+        for (label in links) addStep(label)
+        waitForText("Web address (starts with https://)")
+        waitForText("App to open it in (optional): Let the phone choose")
+        waitForText("AutoHost does not wait for the page to load.", substring = true)
+        assertFalse("a link looks for nothing on the screen", shown("Pick it from the screen"))
+        assertFalse("no package names for ordinary people", shown("package", substring = true))
+    }
+
+    @Test fun `the app a link opens in is optional and its list can clear the choice`() = withEditor {
+        addStep("Open a web link")
+        waitForText("App to open it in (optional): Let the phone choose")
+        clickText("App to open it in (optional): Let the phone choose")
+        waitForText("Search")
+        waitForText("Let the phone choose")
+        clickText("Let the phone choose")
+        waitUntilGone("Search")
     }
 
     @Test fun `a check can be turned round from its more ways to find it`() = withEditor {

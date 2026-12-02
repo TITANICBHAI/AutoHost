@@ -341,7 +341,7 @@ class MacroCompilerTest {
 
     @Test fun `the step menu offers every kind of step once and a new step can start with the last app`() {
         val menu = MacroSteps.menu()
-        assertEquals(17, menu.map { it.javaClass }.toSet().size)
+        assertEquals(18, menu.map { it.javaClass }.toSet().size)
         assertEquals(menu.size, menu.map { it.label }.toSet().size)
         listOf(
             MacroStep.LongPress("", ""), MacroStep.ScrollTo("", ""), MacroStep.ClearField("", ""), MacroStep.Check("", ""),
@@ -355,6 +355,9 @@ class MacroCompilerTest {
         assertEquals(video, MacroSteps.packageOf(MacroSteps.withPackage(MacroStep.Scroll("", "down"), video)))
         assertEquals(video, MacroSteps.packageOf(MacroSteps.withPackage(MacroStep.ReadText("", "", ""), video)))
         assertNull(MacroSteps.packageOf(MacroSteps.withPackage(MacroStep.Log("x"), video)))
+        // INT-N4b: a link's app means "open it in this app", so a new link does not start with the app the last step used
+        assertEquals("", MacroSteps.packageOf(MacroSteps.withPackage(MacroStep.OpenLink(""), video)))
+        assertEquals(video, MacroSteps.lastPackage(listOf(MacroStep.OpenLink("https://example.com/", video), MacroStep.Log("x"))))
     }
 
     // ---- INT-N1b: steps find their element through the accessibility nodes the phone already describes ----
@@ -634,6 +637,83 @@ class MacroCompilerTest {
             assertEquals(key, key != "back", flag(c, "allow_global"))
         }
         assertEquals("Open the power menu", MacroSteps.keyLabel("power_dialog"))
+    }
+
+    // ---- INT-N4b: open a web link ----
+
+    private val youtube = "com.google.android.youtube"
+
+    private fun neededApps(c: CompiledMacro) =
+        json(c.taskJson)["needs"]!!.jsonObject["apps"]!!.jsonArray.map { it.jsonObject["package"]!!.jsonPrimitive.content }
+
+    @Test fun `a web link compiles to openLink with its address and its app and the real flow parser accepts it`() {
+        val c = ok(
+            macroOf(
+                MacroStep.OpenLink("https://studio.youtube.com/"),
+                MacroStep.OpenLink("https://www.youtube.com/shorts/abc", youtube),
+            ),
+        )
+        assertEquals(listOf("openLink", "openLink"), FlowParser.parse(c.flowJson).steps.map { it.command })
+        assertEquals(setOf("url"), flowStep(c, 0, "openLink").keys)
+        assertEquals("https://studio.youtube.com/", flowStep(c, 0, "openLink")["url"]!!.jsonPrimitive.content)
+        assertEquals(setOf("url", "package"), flowStep(c, 1, "openLink").keys)
+        assertEquals(youtube, flowStep(c, 1, "openLink")["package"]!!.jsonPrimitive.content)
+    }
+
+    @Test fun `a link with no app asks to open links with no app listed and a link aimed at an app lists that app`() {
+        val plain = ok(macroOf(MacroStep.OpenLink("https://example.com/a")))
+        assertEquals(listOf("device.intent"), grants(plain).map { it.id })
+        assertEquals(emptySet<String>(), grants(plain).single().scope!!.keys)
+        assertEquals(emptyList<String>(), neededApps(plain))
+
+        val aimed = ok(
+            macroOf(
+                MacroStep.OpenLink("https://a.example/", youtube),
+                MacroStep.OpenLink("https://b.example/"),
+                MacroStep.OpenLink("https://c.example/", youtube),
+            ),
+        )
+        assertEquals(listOf("device.intent"), grants(aimed).map { it.id })
+        assertEquals(listOf(youtube), grants(aimed).single().scope!!["packages"]!!.jsonArray.map { it.jsonPrimitive.content })
+        assertEquals(listOf(youtube), neededApps(aimed))
+    }
+
+    @Test fun `opening a link needs the screen on and unlocked but no accessibility rights and no exclusive screen`() {
+        val execution = json(ok(macroOf(MacroStep.OpenLink("https://example.com/"))).taskJson)["execution"]!!.jsonObject
+        assertEquals("true", execution["needs_unlocked_screen"]!!.jsonPrimitive.content)
+        assertEquals("false", execution["ui_exclusive"]!!.jsonPrimitive.content)
+        val quiet = json(ok(macroOf(MacroStep.Log("x"))).taskJson)["execution"]!!.jsonObject
+        assertEquals("a macro that never touches the screen does not need it", "false", quiet["needs_unlocked_screen"]!!.jsonPrimitive.content)
+    }
+
+    @Test fun `a value can be part of the address when the macro knows it and an unknown one is refused`() {
+        val known = macroOf(MacroStep.OpenLink("https://example.com/watch?v={clip}"), inputs = listOf(NamedValue("clip", "abc")))
+        assertEquals("https://example.com/watch?v=\${clip}", flowStep(ok(known), 0, "openLink")["url"]!!.jsonPrimitive.content)
+        val unknown = MacroCompiler.validate(macroOf(MacroStep.OpenLink("https://example.com/{nope}")))
+        assertTrue(unknown.any { it.contains("{nope}") && it.contains("not an input or a saved value") })
+        val fromAnswer = macroOf(MacroStep.RunTask(tool, emptyList(), 60, "r"), MacroStep.OpenLink("{r.data.url}"))
+        assertTrue("an address that is a value is checked by the phone when the step runs", MacroCompiler.validate(fromAnswer).isEmpty())
+        assertEquals("\${env.r.data.url}", flowStep(ok(fromAnswer), 1, "openLink")["url"]!!.jsonPrimitive.content)
+    }
+
+    @Test fun `a web link is checked with plain messages`() {
+        val p = MacroCompiler.validate(
+            macroOf(
+                MacroStep.OpenLink(" "),
+                MacroStep.OpenLink("example.com/a"),
+                MacroStep.OpenLink("ftp://example.com/a"),
+                MacroStep.OpenLink("https://example.com/a b"),
+                MacroStep.OpenLink("https://example.com/", "chrome"),
+                MacroStep.OpenLink("HTTPS://Example.com/Fine", youtube),
+            ),
+        )
+        assertTrue(p.any { it.contains("Step 1") && it.contains("needs the web address") })
+        assertTrue(p.any { it.contains("Step 2") && it.contains("must start with https://") })
+        assertTrue(p.any { it.contains("Step 3") && it.contains("must start with https://") })
+        assertTrue(p.any { it.contains("Step 4") && it.contains("no spaces") })
+        assertTrue(p.any { it.contains("Step 5") && it.contains("needs an app from the list, or no app at all") })
+        assertTrue("an upper-case scheme with an app is fine", p.none { it.contains("Step 6") })
+        p.forEach { assertTrue(it, !it.contains("package") && !it.contains("intent")) }
     }
 
     private fun repoRoot(): java.io.File {

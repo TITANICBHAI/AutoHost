@@ -45,6 +45,9 @@ object MacroCompiler {
     /** How far down a list "which one" may count; a longer list is better found by its words. */
     const val MAX_NTH = 50
 
+    /** A web address: http or https, then something without spaces. The phone opens no other kind (IntentPolicy.checkUrl). */
+    private val WEB_ADDRESS = Regex("^https?://\\S+$", RegexOption.IGNORE_CASE)
+
     /** Whether [value] can be used as an element's name in the app: the full resource id or just its last part. */
     fun isElementId(value: String): Boolean = RESOURCE_ID.matches(value.trim())
 
@@ -97,6 +100,18 @@ object MacroCompiler {
                     checkText(n, step.title + " " + step.text, known, problems)
                 }
                 is MacroStep.OpenApp -> if (!PACKAGE.matches(step.pkg)) problems += "$n needs an app: choose one from the list."
+                is MacroStep.OpenLink -> {
+                    val address = step.url.trim()
+                    if (address.isEmpty()) {
+                        problems += "$n needs the web address."
+                    } else if (!address.startsWith("{") && !WEB_ADDRESS.matches(address)) {
+                        // a leading {name} means the address comes from a value, which the phone checks when the step runs
+                        problems += "$n: the web address must start with https:// or http:// and have no spaces."
+                    }
+                    checkText(n, step.url, known, problems)
+                    // the app is optional: blank means "let the phone choose", but a named one must be a real app
+                    if (step.pkg.isNotBlank() && !PACKAGE.matches(step.pkg)) problems += "$n needs an app from the list, or no app at all."
+                }
                 is MacroStep.Tap -> {
                     if (!PACKAGE.matches(step.pkg)) problems += "$n needs an app: choose one from the list."
                     checkFind(n, step, step.text, step.find, problems)
@@ -313,6 +328,13 @@ object MacroCompiler {
             putJsonObject("notify") { put("title", expand(s.title.trim(), known)); put("text", expand(s.text.trim(), known)) }
         }
         is MacroStep.OpenApp -> buildJsonObject { putJsonObject("launchApp") { put("package", s.pkg.trim()) } }
+        // INT-N4b. The runtime sends the address through device.intent (INT-N4a); with an app named it asks that app to show it.
+        is MacroStep.OpenLink -> buildJsonObject {
+            putJsonObject("openLink") {
+                put("url", expand(s.url.trim(), known))
+                if (s.pkg.isNotBlank()) put("package", s.pkg.trim())
+            }
+        }
         is MacroStep.Tap -> buildJsonObject {
             putJsonObject("tapOn") {
                 putFind(s.text, s.find)
@@ -418,6 +440,8 @@ object MacroCompiler {
         val launch = linkedSetOf<String>()
         val ui = linkedSetOf<String>()
         val see = linkedSetOf<String>() // apps a step only reads (no tapping), so those need no act grant
+        val links = linkedSetOf<String>() // apps a web link is aimed at: the intent grant lists them (IntentPolicy.checkActivity)
+        var openLink = false
         val tasks = linkedSetOf<String>()
         var notify = false
         var ask = false
@@ -431,6 +455,10 @@ object MacroCompiler {
             when (it) {
                 is MacroStep.Notify -> notify = true
                 is MacroStep.OpenApp -> launch += it.pkg.trim()
+                is MacroStep.OpenLink -> {
+                    openLink = true
+                    if (it.pkg.isNotBlank()) links += it.pkg.trim()
+                }
                 is MacroStep.Tap -> ui += it.pkg.trim()
                 is MacroStep.WaitFor -> ui += it.pkg.trim()
                 is MacroStep.ReadText -> see += it.pkg.trim()
@@ -479,6 +507,8 @@ object MacroCompiler {
             putJsonObject("needs") {
                 putJsonArray("capabilities") {
                     if (launch.isNotEmpty()) add(buildJsonObject { put("id", "device.app.launch"); put("scope", packages(launch)) })
+                    // A link with no app needs no scope (the phone opens any http or https address); a link aimed at an app needs it listed.
+                    if (openLink) add(buildJsonObject { put("id", "device.intent"); put("scope", if (links.isEmpty()) buildJsonObject { } else packages(links)) })
                     if (usesScreen) add(buildJsonObject { put("id", "device.ui.observe"); put("scope", packages(ui + see)) })
                     if (usesUi) add(buildJsonObject { put("id", "device.ui.act"); put("scope", actScope(ui)) })
                     if (notify) add(buildJsonObject { put("id", "notify.post"); put("scope", buildJsonObject { }) })
@@ -493,7 +523,7 @@ object MacroCompiler {
                     }
                 }
                 putJsonArray("optional") { }
-                putJsonArray("apps") { (launch + ui + see).forEach { add(buildJsonObject { put("package", it) }) } }
+                putJsonArray("apps") { (launch + ui + see + links).forEach { add(buildJsonObject { put("package", it) }) } }
             }
             putJsonObject("triggers") {
                 put("manual", true)
@@ -502,7 +532,7 @@ object MacroCompiler {
             }
             putJsonObject("execution") {
                 put("ui_exclusive", usesScreen)
-                put("needs_unlocked_screen", usesScreen || launch.isNotEmpty())
+                put("needs_unlocked_screen", usesScreen || launch.isNotEmpty() || openLink)
                 put("pausable", true)
                 put("timeout_minutes", timeoutMinutes)
                 put("idle_timeout_seconds", idleSeconds)

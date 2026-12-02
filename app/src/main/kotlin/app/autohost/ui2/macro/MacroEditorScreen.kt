@@ -233,6 +233,16 @@ private fun StepFields(
             field("Text", step.text) { onChange(step.copy(text = it)) }
         }
         is MacroStep.OpenApp -> app(step.pkg) { onChange(step.copy(pkg = it)) }
+        is MacroStep.OpenLink -> {
+            field("Web address (starts with https://)", step.url) { onChange(step.copy(url = it)) }
+            AppPickerButton(
+                label = "App to open it in (optional)", pkg = step.pkg, apps = apps, hide = ownPackage, noneLabel = "Let the phone choose",
+            ) { onChange(step.copy(pkg = it)) }
+            Text(
+                "AutoHost does not wait for the page to load. Follow this step with Wait for text.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
         is MacroStep.Tap -> {
             app(step.pkg) { onChange(step.copy(pkg = it)) }
             field(FindLabels.target(step, step.find.by), step.text) { onChange(step.copy(text = it)) }

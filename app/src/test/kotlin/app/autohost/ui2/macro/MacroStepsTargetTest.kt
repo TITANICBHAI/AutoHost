@@ -25,6 +25,7 @@ class MacroStepsTargetTest {
         assertFalse(MacroSteps.looksForElement(MacroStep.Scroll(app, "down")))
         assertFalse(MacroSteps.looksForElement(MacroStep.PressKey(app, "back")))
         assertFalse(MacroSteps.looksForElement(MacroStep.HideKeyboard(app)))
+        assertFalse(MacroSteps.looksForElement(MacroStep.OpenLink("https://example.com/", app)))
     }
 
     @Test fun `a picked element becomes what the step looks for`() {
@@ -74,5 +75,7 @@ class MacroStepsTargetTest {
         assertSame(scroll, MacroSteps.withTarget(scroll, "create", picked))
         val log = MacroStep.Log("hello")
         assertSame(log, MacroSteps.withTarget(log, "create", picked))
+        val link = MacroStep.OpenLink("https://example.com/", app)
+        assertSame(link, MacroSteps.withTarget(link, "create", picked))
     }
 }

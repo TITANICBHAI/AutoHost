@@ -56,6 +56,9 @@ Notes on the less obvious rows:
   ships no vendor code for them. `ANALYZE_SCREENSHOT` is `vision.ocr` plus the node snapshot today; model vision is not built.
 - **SET_ALARM, SET_TIMER, SET_REMINDER** should work through `device.intent` with the clock app's intents; that was not tried.
 - **CLOSE_APP:** the flow command `stopApp` exists, but without the shell tier Android only lets an app stop background processes. Unverified.
+- **OPEN_URL:** this row said **has** when it was written, and that was wrong. The flow command `openLink` sent the address to `device.app launch`,
+  which reads only a package name (a link with an app opened that app's home screen, a link without one failed). It is **has** since INT-N4a
+  (the flow command now uses `device.intent`) and INT-N4b (the macro step *Open a web link*); ADR-103. Not run on a phone.
 
 ## What this says
 

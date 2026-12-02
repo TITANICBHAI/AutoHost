@@ -147,6 +147,12 @@ sealed interface MacroStep {
     data class Notify(val title: String, val text: String) : MacroStep { override val label get() = "Show notification" }
     data class OpenApp(val pkg: String) : MacroStep { override val label get() = "Open app" }
 
+    /**
+     * Open the web address [url] (it can use {name} values) in the app that normally opens it, or in [pkg] when one is named. It
+     * does not wait for the page to load; "Wait for text" does that. INT-N4b.
+     */
+    data class OpenLink(val url: String, val pkg: String = "") : MacroStep { override val label get() = "Open a web link" }
+
     /** Tap the element [text] names (found the way [find] says). With [optional] a missing element skips the step instead of failing it. */
     data class Tap(val pkg: String, val text: String, val find: FindOptions = FindOptions(), val optional: Boolean = false) : MacroStep {
         override val label get() = "Tap a button"
@@ -265,6 +271,7 @@ object MacroSteps {
     /** The steps the editor offers, in menu order, each with its starting values. */
     fun menu(): List<MacroStep> = listOf(
         MacroStep.OpenApp(""),
+        MacroStep.OpenLink(""),
         MacroStep.WaitFor("", "", 10),
         MacroStep.Check("", ""),
         MacroStep.Tap("", ""),
@@ -286,6 +293,7 @@ object MacroSteps {
     /** The app a step names, or null when the step does not name one. */
     fun packageOf(step: MacroStep): String? = when (step) {
         is MacroStep.OpenApp -> step.pkg
+        is MacroStep.OpenLink -> step.pkg
         is MacroStep.Tap -> step.pkg
         is MacroStep.WaitFor -> step.pkg
         is MacroStep.TypeText -> step.pkg
@@ -300,7 +308,10 @@ object MacroSteps {
         is MacroStep.Notify, is MacroStep.Ask, is MacroStep.Log, is MacroStep.RunTask, is MacroStep.Finish -> null
     }
 
-    /** [step] with its app set to [pkg]; steps that name no app come back unchanged. */
+    /**
+     * [step] with its app set to [pkg]; steps that name no app come back unchanged. A web link comes back unchanged too: its app
+     * is optional and means "open it in this app", so a new link must not start with the app the last step used.
+     */
     fun withPackage(step: MacroStep, pkg: String): MacroStep = when (step) {
         is MacroStep.OpenApp -> step.copy(pkg = pkg)
         is MacroStep.Tap -> step.copy(pkg = pkg)
@@ -314,7 +325,7 @@ object MacroSteps {
         is MacroStep.ClearField -> step.copy(pkg = pkg)
         is MacroStep.Check -> step.copy(pkg = pkg)
         is MacroStep.HideKeyboard -> step.copy(pkg = pkg)
-        is MacroStep.Notify, is MacroStep.Ask, is MacroStep.Log, is MacroStep.RunTask, is MacroStep.Finish -> step
+        is MacroStep.OpenLink, is MacroStep.Notify, is MacroStep.Ask, is MacroStep.Log, is MacroStep.RunTask, is MacroStep.Finish -> step
     }
 
     /** What a step's find options are before anyone changes them: a field label matches part of the words, the others all of them. */
