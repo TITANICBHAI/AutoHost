@@ -242,6 +242,7 @@ class FlowInterpreterGoldenTest {
             return when (capability) {
                 "device.ui" -> deviceUi(method, args)
                 "device.app" -> deviceApp(method, args)
+                "device.intent" -> deviceIntent(method, args)
                 "device.screenshot" -> {
                     if (!screenshotEnabled) {
                         throw VectorError("CAPABILITY_UNAVAILABLE", "screenshots are not available on this device")
@@ -376,6 +377,22 @@ class FlowInterpreterGoldenTest {
             }
             val consumable = setOf("home", "recents", "enter", "notifications", "quick_settings", "lock")
             return buildJsonObject { put("ok", key in consumable) }
+        }
+
+        /** INT-N4a: the same model as the Python simulator's `_device_intent` (http and https only; start_activity is accepted). */
+        private fun deviceIntent(method: String, args: JsonObject): JsonObject {
+            return when (method) {
+                "open_url" -> {
+                    val url = args.getValue("url").jsonPrimitive.content
+                    val scheme = url.substringBefore("://", "")
+                    if (scheme != "http" && scheme != "https") {
+                        throw VectorError("SCOPE_VIOLATION", "only http/https URLs are allowed")
+                    }
+                    buildJsonObject { put("dispatched", true); put("verified", false) }
+                }
+                "start_activity" -> buildJsonObject { put("dispatched", true); put("verified", false) }
+                else -> throw VectorError("INVALID_ARGS", "device.intent.$method is not simulated")
+            }
         }
 
         private fun deviceApp(method: String, args: JsonObject): JsonObject {

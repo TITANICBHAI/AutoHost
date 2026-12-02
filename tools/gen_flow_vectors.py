@@ -204,6 +204,16 @@ run_case("open_link_with_package", {
     "schema": 1, "steps": [{"openLink": {"url": "https://example.com/p", "package": "com.example.app"}}],
 }, PRESS_DEVICE)
 
+# INT-N4a: a link goes through device.intent (open_url, or start_activity when an app is named), not device.app launch.
+run_case("open_link_without_package", {
+    "schema": 1, "steps": [{"openLink": {"url": "https://example.com/p"}}],
+}, PRESS_DEVICE)
+
+# The phone only opens http and https addresses (IntentPolicy.checkUrl); anything else fails the step with its code.
+run_case("open_link_refuses_a_non_web_address", {
+    "schema": 1, "steps": [{"openLink": {"url": "file:///sdcard/x.html"}}],
+}, PRESS_DEVICE)
+
 run_case("press_key_back_pops_screen", {
     "schema": 1, "steps": [
         {"launchApp": {"package": "com.example.nav"}},

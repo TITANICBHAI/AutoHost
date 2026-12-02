@@ -466,4 +466,54 @@ class FlowRuntimeProviderTest {
         assertEquals("INVALID_ARGS", text(outcome, "reason"))
         assertEquals(listOf("first"), callsTo(binder, "tasks.run").map { text(it, "task") })
     }
+
+    // --- INT-N4a: openLink goes through device.intent, because device.app launch has no way to take an address ---
+
+    private fun openLinkFlow(body: String) = """{"schema":1,"steps":[{"openLink":$body}]}"""
+
+    private fun callNames(binder: FakeBinder) = binder.calls.map { it.first + "." + it.second }
+
+    @Test
+    fun `a link with no app is opened with open_url and never touches device app`() {
+        val (binder, outcome) = runOnce(openLinkFlow("""{"url":"https://studio.youtube.com/"}"""))
+        assertEquals("SUCCEEDED", text(outcome, "status"))
+        assertEquals(listOf("device.intent.open_url"), callNames(binder))
+        assertEquals(buildJsonObject { put("url", "https://studio.youtube.com/") }, binder.calls.single().third)
+    }
+
+    @Test
+    fun `a link with an app asks that app to show it`() {
+        val flow = openLinkFlow("""{"url":"https://www.youtube.com/shorts/abc","package":"com.google.android.youtube"}""")
+        val (binder, outcome) = runOnce(flow)
+        assertEquals("SUCCEEDED", text(outcome, "status"))
+        assertEquals(listOf("device.intent.start_activity"), callNames(binder))
+        assertEquals(
+            buildJsonObject {
+                put("action", "android.intent.action.VIEW")
+                put("component", "com.google.android.youtube")
+                put("data", "https://www.youtube.com/shorts/abc")
+            },
+            binder.calls.single().third,
+        )
+    }
+
+    @Test
+    fun `a value can be part of the address`() {
+        val flow = """{"schema":1,"env":{"clip":"abc"},"steps":[
+            {"openLink":{"url":"https://example.com/watch?v=${'$'}{clip}"}}]}"""
+        val (binder, outcome) = runOnce(flow)
+        assertEquals("SUCCEEDED", text(outcome, "status"))
+        assertEquals(buildJsonObject { put("url", "https://example.com/watch?v=abc") }, binder.calls.single().third)
+    }
+
+    @Test
+    fun `an address the phone refuses fails the step with the phone's own code`() {
+        val (binder, outcome) = runOnce(openLinkFlow("""{"url":"file:///sdcard/x.html"}""")) {
+            refusals["device.intent.open_url"] =
+                """{"ok":false,"error":{"code":"SCOPE_VIOLATION","message":"only http/https URLs are allowed","retryable":false}}"""
+        }
+        assertEquals("FAILED", text(outcome, "status"))
+        assertEquals("SCOPE_VIOLATION", text(outcome, "reason"))
+        assertEquals(listOf("device.intent.open_url"), callNames(binder))
+    }
 }

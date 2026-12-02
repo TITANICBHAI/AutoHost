@@ -72,7 +72,7 @@ Semantics the vectors pin down:
   Boolean keys fold into one state term; below/above/leftOf/rightOf/childOf/containsChild and
   containsDescendants become relation terms; `index` folds every other criterion into a single
   index-relation term (the n-th match of the rest, document order — mirrors SelectorEngine).
-- commands map onto wave-1 broker methods (device.app, device.ui, device.screenshot.capture,
+- commands map onto wave-1 broker methods (device.app, device.intent, device.ui, device.screenshot.capture,
   device.ime.clipboard_set, notify.post.post, ui.prompt.ask). `scroll` synthesises a centre
   swipe from Exec.viewport (default 1080x2400, 300 ms).
 """
@@ -1160,11 +1160,17 @@ def _x_stop_app(step: dict, scope: Scope, ex: Exec, state: dict, label: str) -> 
 
 
 def _x_open_link(step: dict, scope: Scope, ex: Exec, state: dict, label: str) -> None:
+    # INT-N4a: a link goes through device.intent. It used to call device.app launch with a `uri`, but that method
+    # reads only `package`, so a link naming an app opened the app's home screen and a link without one failed with
+    # INVALID_ARGS. Without an app: open_url (http and https only). With an app: a VIEW start_activity aimed at that
+    # package, which the grant must list under `packages`. Neither waits for the page to appear.
     url = _arg_str(step, "url", scope, label)
-    args: dict[str, Any] = {"uri": url}
-    if "package" in step["body"]:
-        args["package"] = _arg_str(step, "package", scope, label)
-    _call(ex, "device.app", "launch", args, label)
+    if "package" not in step["body"]:
+        _call(ex, "device.intent", "open_url", {"url": url}, label)
+        return
+    package = _arg_str(step, "package", scope, label)
+    _call(ex, "device.intent", "start_activity",
+          {"action": "android.intent.action.VIEW", "component": package, "data": url}, label)
 
 
 def _x_tap_on(step: dict, scope: Scope, ex: Exec, state: dict, label: str) -> None:

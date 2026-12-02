@@ -312,15 +312,164 @@
         },
         "calls": [
           [
-            "device.app",
-            "launch",
+            "device.intent",
+            "start_activity",
             {
-              "uri": "https://example.com/p",
-              "package": "com.example.app"
+              "action": "android.intent.action.VIEW",
+              "component": "com.example.app",
+              "data": "https://example.com/p"
             }
           ]
         ],
         "events": []
+      },
+      "device": {
+        "screens": {
+          "home": {
+            "package": "com.example.app",
+            "nodes": [
+              {
+                "cls": "android.widget.TextView",
+                "id": "fx_title",
+                "text": "Example app"
+              },
+              {
+                "cls": "android.widget.Button",
+                "clickable": true,
+                "id": "fx_btn_continue",
+                "text": "Continue"
+              }
+            ],
+            "on_click": {
+              "fx_btn_continue": "done"
+            }
+          },
+          "done": {
+            "package": "com.example.app",
+            "nodes": [
+              {
+                "cls": "android.widget.TextView",
+                "id": "fx_done",
+                "text": "Done"
+              }
+            ]
+          }
+        },
+        "launch_map": {
+          "com.example.app": "home"
+        }
+      }
+    },
+    {
+      "kind": "run",
+      "name": "open_link_without_package",
+      "flow": {
+        "schema": 1,
+        "steps": [
+          {
+            "openLink": {
+              "url": "https://example.com/p"
+            }
+          }
+        ]
+      },
+      "expected": {
+        "outcome": {
+          "status": "SUCCEEDED",
+          "result": {
+            "code": "OK",
+            "data": {}
+          }
+        },
+        "calls": [
+          [
+            "device.intent",
+            "open_url",
+            {
+              "url": "https://example.com/p"
+            }
+          ]
+        ],
+        "events": []
+      },
+      "device": {
+        "screens": {
+          "home": {
+            "package": "com.example.app",
+            "nodes": [
+              {
+                "cls": "android.widget.TextView",
+                "id": "fx_title",
+                "text": "Example app"
+              },
+              {
+                "cls": "android.widget.Button",
+                "clickable": true,
+                "id": "fx_btn_continue",
+                "text": "Continue"
+              }
+            ],
+            "on_click": {
+              "fx_btn_continue": "done"
+            }
+          },
+          "done": {
+            "package": "com.example.app",
+            "nodes": [
+              {
+                "cls": "android.widget.TextView",
+                "id": "fx_done",
+                "text": "Done"
+              }
+            ]
+          }
+        },
+        "launch_map": {
+          "com.example.app": "home"
+        }
+      }
+    },
+    {
+      "kind": "run",
+      "name": "open_link_refuses_a_non_web_address",
+      "flow": {
+        "schema": 1,
+        "steps": [
+          {
+            "openLink": {
+              "url": "file:///sdcard/x.html"
+            }
+          }
+        ]
+      },
+      "expected": {
+        "outcome": {
+          "status": "FAILED",
+          "reason": "SCOPE_VIOLATION",
+          "message": "only http/https URLs are allowed"
+        },
+        "calls": [
+          [
+            "device.intent",
+            "open_url",
+            {
+              "url": "file:///sdcard/x.html"
+            }
+          ]
+        ],
+        "events": [
+          {
+            "type": "evidence",
+            "data": {
+              "step": "openLink",
+              "command": "openLink",
+              "code": "SCOPE_VIOLATION",
+              "retryable": false,
+              "message": "only http/https URLs are allowed",
+              "selector": null
+            }
+          }
+        ]
       },
       "device": {
         "screens": {

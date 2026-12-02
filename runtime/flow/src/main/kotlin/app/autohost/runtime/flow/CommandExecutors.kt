@@ -125,13 +125,26 @@ internal object CommandExecutors {
         FlowInterpreter.call(ex, "device.app", "stop", buildJsonObject { put("package", pkg) }, label)
     }
 
+    /**
+     * INT-N4a: a link goes through `device.intent`. It used to call `device.app launch` with a `uri`, but that method
+     * reads only `package`: a link that named an app silently opened the app's home screen, and a link without one
+     * failed with INVALID_ARGS ("launch needs a 'package' argument"). Without an app: `open_url` (http and https only;
+     * the system picks the app). With an app: a VIEW `start_activity` aimed at that package, which the grant must list
+     * under `packages`. Neither waits for the page to appear; follow the step with a wait for something on it.
+     */
     private suspend fun openLink(step: app.autohost.core.model.FlowStep, scope: FlowScope, ex: FlowExec, state: RunState, label: String) {
         val url = argString(step, "url", scope, label)
-        val args = buildJsonObject {
-            put("uri", url)
-            if (body(step)["package"] != null) put("package", argString(step, "package", scope, label))
+        if (body(step)["package"] == null) {
+            FlowInterpreter.call(ex, "device.intent", "open_url", buildJsonObject { put("url", url) }, label)
+            return
         }
-        FlowInterpreter.call(ex, "device.app", "launch", args, label)
+        val pkg = argString(step, "package", scope, label)
+        val args = buildJsonObject {
+            put("action", "android.intent.action.VIEW")
+            put("component", pkg)
+            put("data", url)
+        }
+        FlowInterpreter.call(ex, "device.intent", "start_activity", args, label)
     }
 
     // --- ui act -----------------------------------------------------------------------------
