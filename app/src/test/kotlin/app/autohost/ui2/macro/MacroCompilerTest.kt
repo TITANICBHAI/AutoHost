@@ -341,11 +341,11 @@ class MacroCompilerTest {
 
     @Test fun `the step menu offers every kind of step once and a new step can start with the last app`() {
         val menu = MacroSteps.menu()
-        assertEquals(18, menu.map { it.javaClass }.toSet().size)
+        assertEquals(19, menu.map { it.javaClass }.toSet().size)
         assertEquals(menu.size, menu.map { it.label }.toSet().size)
         listOf(
             MacroStep.LongPress("", ""), MacroStep.ScrollTo("", ""), MacroStep.ClearField("", ""), MacroStep.Check("", ""),
-            MacroStep.HideKeyboard(""),
+            MacroStep.HideKeyboard(""), MacroStep.WaitNotification(""),
         ).forEach { step ->
             assertEquals(step.label, video, MacroSteps.packageOf(MacroSteps.withPackage(step, video)))
         }
@@ -714,6 +714,82 @@ class MacroCompilerTest {
         assertTrue(p.any { it.contains("Step 5") && it.contains("needs an app from the list, or no app at all") })
         assertTrue("an upper-case scheme with an app is fine", p.none { it.contains("Step 6") })
         p.forEach { assertTrue(it, !it.contains("package") && !it.contains("intent")) }
+    }
+
+    // ---- INT-N6c: wait for a notification ----
+
+    private val gemini = "com.google.android.apps.bard"
+
+    @Test fun `waiting for a notification compiles to waitForNotification with the app the words and the time and the real parser accepts it`() {
+        val c = ok(
+            macroOf(
+                MacroStep.OpenApp(gemini),
+                MacroStep.WaitNotification(gemini, "ready", 900),
+                MacroStep.WaitNotification(gemini),
+            ),
+        )
+        assertEquals(listOf("launchApp", "waitForNotification", "waitForNotification"), FlowParser.parse(c.flowJson).steps.map { it.command })
+        assertEquals(setOf("package", "contains", "timeout"), flowStep(c, 1, "waitForNotification").keys)
+        assertEquals(gemini, flowStep(c, 1, "waitForNotification")["package"]!!.jsonPrimitive.content)
+        assertEquals("ready", flowStep(c, 1, "waitForNotification")["contains"]!!.jsonPrimitive.content)
+        assertEquals(900, flowStep(c, 1, "waitForNotification")["timeout"]!!.jsonPrimitive.content.toInt())
+        // no words: the key is left out; and there is never an `into`, so nothing a notification says is kept
+        assertEquals(setOf("package", "timeout"), flowStep(c, 2, "waitForNotification").keys)
+        assertEquals(300, flowStep(c, 2, "waitForNotification")["timeout"]!!.jsonPrimitive.content.toInt())
+    }
+
+    @Test fun `waiting for a notification asks to read the notifications of the apps it names and nothing else`() {
+        val c = ok(
+            macroOf(
+                MacroStep.WaitNotification(gemini, "ready"),
+                MacroStep.WaitNotification(youtube),
+                MacroStep.WaitNotification(gemini, "done"),
+            ),
+        )
+        assertEquals(listOf("device.notifications"), grants(c).map { it.id })
+        assertEquals(listOf(gemini, youtube), grants(c).single().scope!!["packages"]!!.jsonArray.map { it.jsonPrimitive.content })
+        assertEquals(listOf(gemini, youtube), neededApps(c))
+        assertEquals("false", json(c.taskJson)["execution"]!!.jsonObject["ui_exclusive"]!!.jsonPrimitive.content)
+    }
+
+    @Test fun `a macro that types in an app and then waits for its notification asks for each right once`() {
+        val c = ok(macroOf(MacroStep.OpenApp(gemini), MacroStep.TypeText(gemini, "", "hello"), MacroStep.WaitNotification(gemini, "ready")))
+        assertEquals(listOf("device.app.launch", "device.ui.observe", "device.ui.act", "device.notifications"), grants(c).map { it.id })
+        assertEquals(listOf(gemini), neededApps(c))
+    }
+
+    @Test fun `a notification wait lengthens the run limit by the wait but not the idle limit`() {
+        val hour = ok(macroOf(MacroStep.WaitNotification(gemini, "", 3600)))
+        assertEquals(65, execution(hour, "timeout_minutes"))
+        assertEquals(120, execution(hour, "idle_timeout_seconds"))
+        val both = ok(macroOf(MacroStep.RunTask(tool, emptyList(), 120, ""), MacroStep.WaitNotification(gemini, "", 600)))
+        assertEquals(17, execution(both, "timeout_minutes"))
+        assertEquals(240, execution(both, "idle_timeout_seconds"))
+    }
+
+    @Test fun `the words can come from a value the macro knows and an unknown one is refused`() {
+        val known = macroOf(MacroStep.WaitNotification(gemini, "{topic} is ready"), inputs = listOf(NamedValue("topic", "cats")))
+        assertEquals("\${topic} is ready", flowStep(ok(known), 0, "waitForNotification")["contains"]!!.jsonPrimitive.content)
+        val unknown = MacroCompiler.validate(macroOf(MacroStep.WaitNotification(gemini, "{nope}")))
+        assertTrue(unknown.any { it.contains("{nope}") && it.contains("not an input or a saved value") })
+    }
+
+    @Test fun `a notification wait is checked with plain messages`() {
+        val p = MacroCompiler.validate(
+            macroOf(
+                MacroStep.WaitNotification("", "ready", 60),
+                MacroStep.WaitNotification("gemini", "ready", 60),
+                MacroStep.WaitNotification(gemini, "ready", 0),
+                MacroStep.WaitNotification(gemini, "ready", 3601),
+                MacroStep.WaitNotification(gemini, "", 3600),
+            ),
+        )
+        assertTrue(p.any { it.contains("Step 1") && it.contains("needs an app: choose one from the list") })
+        assertTrue(p.any { it.contains("Step 2") && it.contains("needs an app: choose one from the list") })
+        assertTrue(p.any { it.contains("Step 3") && it.contains("between 1 and 3600 seconds") })
+        assertTrue(p.any { it.contains("Step 4") && it.contains("between 1 and 3600 seconds") })
+        assertTrue("an hour with no words is fine", p.none { it.contains("Step 5") })
+        p.forEach { assertTrue(it, !it.contains("package") && !it.contains("regex")) }
     }
 
     private fun repoRoot(): java.io.File {

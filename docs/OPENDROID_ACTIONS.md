@@ -10,7 +10,7 @@ AutoHost. Nothing here was run on a phone: "has" means a surface exists and is c
   actions and were left out. So the README's "60+" understates its own code by more than half.
 - Names only: I did not read how well each action works. Many are thin intent launchers (for example `SEARCH_AMAZON`).
 - AutoHost's side was read from `schemas/capability-specs.w1.json` (47 platform capabilities), the agent tool catalogue (20 tools),
-  the flow commands (30) and the macro editor's 12 step kinds.
+  the flow commands (30; 31 since INT-N6b) and the macro editor's 12 step kinds (this line was not updated as steps were added: the editor offers 19 since INT-N6c).
 
 ## What the status words mean
 
@@ -59,6 +59,10 @@ Notes on the less obvious rows:
 - **OPEN_URL:** this row said **has** when it was written, and that was wrong. The flow command `openLink` sent the address to `device.app launch`,
   which reads only a package name (a link with an app opened that app's home screen, a link without one failed). It is **has** since INT-N4a
   (the flow command now uses `device.intent`) and INT-N4b (the macro step *Open a web link*); ADR-103. Not run on a phone.
+- **READ_NOTIFICATIONS** stays **platform**: a script reads notifications through `device.notifications`. What macros got in INT-N6c is a different
+  thing: the step *Wait for a notification* (flow command `waitForNotification`, ADR-104) waits until one named app posts a notification that is
+  newer than what it already had, optionally one that mentions some words. It is a signal only; the text is not kept, on purpose.
+  Not run on a phone.
 
 ## What this says
 
@@ -69,7 +73,7 @@ Notes on the less obvious rows:
 
 ## Gaps worth closing, ranked by value for effort
 
-1. **Wire platform capabilities into macros and the agent** (53 actions): notifications read/dismiss/wait, clipboard, open link and settings,
+1. **Wire platform capabilities into macros and the agent** (53 actions): notifications read/dismiss (waiting for one is done: INT-N6c), clipboard, open link and settings,
    volume/DND/flashlight, and the system keys for the agent (needs the `allow_global` flag in agent grants and a policy review).
 2. **A model-backed capability** (`ai.llm` plus Python `llm.chat`): unlocks TRANSLATE, SUMMARIZE_URL, FACT_CHECK, GET_MORNING_BRIEFING and
    screenshot understanding with a model. Needs its own ADR: off by default, bring-your-own-key, opt-in per provider.

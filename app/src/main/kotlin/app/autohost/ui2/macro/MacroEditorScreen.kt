@@ -261,6 +261,17 @@ private fun StepFields(
                 Toggle("Carry on if the time runs out", step.optional) { onChange(step.copy(optional = it)) }
             }
         }
+        // INT-N6c: a signal only. The phone waits for a notification newer than any the app already showed (ADR-104).
+        is MacroStep.WaitNotification -> {
+            app(step.pkg) { onChange(step.copy(pkg = it)) }
+            field("Words in it (optional)", step.words) { onChange(step.copy(words = it)) }
+            field("Wait up to (seconds, 1-3600)", step.seconds.toString()) { onChange(step.copy(seconds = it.toIntOrNull() ?: 0)) }
+            Text(
+                "Put this right after the step that makes the app send it. A notification the app already showed does not " +
+                    "count, and what it says is not kept. Needs \"Allow notification access\" to be on in the setup list.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
         is MacroStep.Ask -> {
             field("Title", step.title) { onChange(step.copy(title = it)) }
             field("Message", step.message) { onChange(step.copy(message = it)) }

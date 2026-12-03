@@ -36,6 +36,12 @@ object MacroCompiler {
     /** The longest a task started by a macro may be waited for: the host never waits longer than ten minutes. */
     const val MAX_WAIT_SECONDS = 600
 
+    /**
+     * The longest a macro may wait for a notification: an hour. The phone side waits in slices of a minute, so no single call
+     * is that long, but the run's own time limit grows by the wait (see [taskJson]).
+     */
+    const val MAX_NOTIFICATION_WAIT_SECONDS = 3600
+
     /** The task manifest allows 1 to 1440 minutes (schemas/task.schema.json). */
     private const val MAX_TIMEOUT_MINUTES = 1440
 
@@ -120,6 +126,13 @@ object MacroCompiler {
                     if (!PACKAGE.matches(step.pkg)) problems += "$n needs an app: choose one from the list."
                     checkFind(n, step, step.text, step.find, problems)
                     if (step.seconds !in 1..120) problems += "$n: wait between 1 and 120 seconds."
+                }
+                is MacroStep.WaitNotification -> {
+                    if (!PACKAGE.matches(step.pkg)) problems += "$n needs an app: choose one from the list."
+                    if (step.seconds !in 1..MAX_NOTIFICATION_WAIT_SECONDS) {
+                        problems += "$n: wait between 1 and $MAX_NOTIFICATION_WAIT_SECONDS seconds."
+                    }
+                    checkText(n, step.words, known, problems)
                 }
                 is MacroStep.ReadText -> {
                     if (!PACKAGE.matches(step.pkg)) problems += "$n needs an app: choose one from the list."
@@ -349,6 +362,15 @@ object MacroCompiler {
                 if (s.optional) put("optional", true)
             }
         }
+        // INT-N6c. A signal only: there is no `into`, so nothing a notification says reaches the macro's values. The runtime
+        // waits for a notification newer than any the app already showed (ADR-104), so the step goes right after what causes it.
+        is MacroStep.WaitNotification -> buildJsonObject {
+            putJsonObject("waitForNotification") {
+                put("package", s.pkg.trim())
+                if (s.words.isNotBlank()) put("contains", expand(s.words.trim(), known))
+                put("timeout", s.seconds)
+            }
+        }
         // copyTextFrom needs exactly one element, so the index is always written: the first match unless told otherwise.
         is MacroStep.ReadText -> buildJsonObject {
             putJsonObject("copyTextFrom") {
@@ -446,6 +468,8 @@ object MacroCompiler {
         var notify = false
         var ask = false
         var waitTotal = 0
+        val watched = linkedSetOf<String>() // apps a step waits for a notification from: the notifications grant lists them
+        var notificationWait = 0
         // The phone side refuses swipe gestures without allow_coordinates and every key except Back without allow_global
         // (CallContext.scopeFlag reads an absent flag as false for a grant that lists packages), and the flow runtime
         // scrolls with swipes. Without these flags a Scroll or a Home/Enter step failed on a phone. Asked for only when used.
@@ -461,6 +485,10 @@ object MacroCompiler {
                 }
                 is MacroStep.Tap -> ui += it.pkg.trim()
                 is MacroStep.WaitFor -> ui += it.pkg.trim()
+                is MacroStep.WaitNotification -> {
+                    watched += it.pkg.trim()
+                    notificationWait += it.seconds
+                }
                 is MacroStep.ReadText -> see += it.pkg.trim()
                 is MacroStep.Ask -> ask = true
                 is MacroStep.Log -> Unit
@@ -494,7 +522,8 @@ object MacroCompiler {
         val usesUi = ui.isNotEmpty()
         val usesScreen = usesUi || see.isNotEmpty()
         // A runTask step waits inside one broker call and the idle watchdog counts calls, so the limits grow by the waits.
-        val timeoutMinutes = (5 + (waitTotal + 59) / 60).coerceAtMost(MAX_TIMEOUT_MINUTES)
+        // A notification wait is made of calls of at most a minute each, so only the run's total time limit grows by it.
+        val timeoutMinutes = (5 + (waitTotal + notificationWait + 59) / 60).coerceAtMost(MAX_TIMEOUT_MINUTES)
         val idleSeconds = 120 + waitTotal
         return buildJsonObject {
             put("schema", 1)
@@ -511,6 +540,8 @@ object MacroCompiler {
                     if (openLink) add(buildJsonObject { put("id", "device.intent"); put("scope", if (links.isEmpty()) buildJsonObject { } else packages(links)) })
                     if (usesScreen) add(buildJsonObject { put("id", "device.ui.observe"); put("scope", packages(ui + see)) })
                     if (usesUi) add(buildJsonObject { put("id", "device.ui.act"); put("scope", actScope(ui)) })
+                    // INT-N6c: a notification wait looks only at the apps it names, and only to know that one arrived.
+                    if (watched.isNotEmpty()) add(buildJsonObject { put("id", "device.notifications"); put("scope", packages(watched)) })
                     if (notify) add(buildJsonObject { put("id", "notify.post"); put("scope", buildJsonObject { }) })
                     if (ask) add(buildJsonObject { put("id", "ui.prompt"); put("scope", buildJsonObject { }) })
                     if (tasks.isNotEmpty()) {
@@ -523,7 +554,7 @@ object MacroCompiler {
                     }
                 }
                 putJsonArray("optional") { }
-                putJsonArray("apps") { (launch + ui + see + links).forEach { add(buildJsonObject { put("package", it) }) } }
+                putJsonArray("apps") { (launch + ui + see + links + watched).forEach { add(buildJsonObject { put("package", it) }) } }
             }
             putJsonObject("triggers") {
                 put("manual", true)

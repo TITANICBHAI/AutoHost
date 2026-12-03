@@ -171,6 +171,15 @@ sealed interface MacroStep {
         val optional: Boolean = false,
     ) : MacroStep { override val label get() = "Wait for text" }
 
+    /**
+     * Wait up to [seconds] for the app [pkg] to post a notification (one that mentions [words] when some are given), then go on.
+     * Only a notification that arrives after the step begins counts, so put it right after the step that makes the app post
+     * it. It is a signal: what the notification says is neither kept nor handed to later steps. INT-N6c.
+     */
+    data class WaitNotification(val pkg: String, val words: String = "", val seconds: Int = 300) : MacroStep {
+        override val label get() = "Wait for a notification"
+    }
+
     data class Ask(val title: String, val message: String) : MacroStep { override val label get() = "Ask me to confirm" }
     data class Log(val message: String) : MacroStep { override val label get() = "Write to the run log" }
 
@@ -273,6 +282,7 @@ object MacroSteps {
         MacroStep.OpenApp(""),
         MacroStep.OpenLink(""),
         MacroStep.WaitFor("", "", 10),
+        MacroStep.WaitNotification(""),
         MacroStep.Check("", ""),
         MacroStep.Tap("", ""),
         MacroStep.LongPress("", ""),
@@ -305,6 +315,7 @@ object MacroSteps {
         is MacroStep.ClearField -> step.pkg
         is MacroStep.Check -> step.pkg
         is MacroStep.HideKeyboard -> step.pkg
+        is MacroStep.WaitNotification -> step.pkg
         is MacroStep.Notify, is MacroStep.Ask, is MacroStep.Log, is MacroStep.RunTask, is MacroStep.Finish -> null
     }
 
@@ -325,6 +336,7 @@ object MacroSteps {
         is MacroStep.ClearField -> step.copy(pkg = pkg)
         is MacroStep.Check -> step.copy(pkg = pkg)
         is MacroStep.HideKeyboard -> step.copy(pkg = pkg)
+        is MacroStep.WaitNotification -> step.copy(pkg = pkg)
         is MacroStep.OpenLink, is MacroStep.Notify, is MacroStep.Ask, is MacroStep.Log, is MacroStep.RunTask, is MacroStep.Finish -> step
     }
 
