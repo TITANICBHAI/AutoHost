@@ -447,7 +447,7 @@ CATALOG = [
         "timeoutMs": 120000
       },
       {
-        "description": "Verify the foreground package after launch; blocked background starts are silent.",
+        "description": "Verify the foreground package after launch; blocked background starts are silent. Opens the app's main screen only: activity, uri and user are refused with INVALID_ARGS (a link or a particular screen is device.intent open_url or start_activity).",
         "errors": [
           "SCOPE_VIOLATION",
           "NOT_FOUND"

@@ -1224,6 +1224,15 @@ class FakeDevice:
             raise SimError("TIMEOUT", f"{pkg} did not reach the foreground", retryable=True)
         if method == "launch":
             pkg = a["package"]
+            unsupported = [k for k in ("activity", "uri", "user") if a.get(k) is not None]
+            if unsupported:
+                # INT-N5a: mirrors the phone, whose launch only opens the main screen (a link is device.intent's job).
+                raise SimError(
+                    "INVALID_ARGS",
+                    "launch only opens an app's main screen; " + ", ".join(f"'{k}'" for k in unsupported)
+                    + " is not supported here. To open a link or a particular screen use the intents capability"
+                    " (open_url or start_activity).",
+                )
             if pkg not in self.launch_map or pkg not in self.installed:
                 raise SimError("NOT_FOUND", f"{pkg} is not installed")
             self._goto(self.launch_map[pkg], reset=True)

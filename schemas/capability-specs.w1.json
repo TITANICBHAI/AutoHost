@@ -483,7 +483,7 @@
         },
         {
           "name": "launch",
-          "description": "Verify the foreground package after launch; blocked background starts are silent.",
+          "description": "Verify the foreground package after launch; blocked background starts are silent. Opens the app's main screen only: activity, uri and user are refused with INVALID_ARGS (a link or a particular screen is device.intent open_url or start_activity).",
           "params": {
             "package": "string",
             "activity": "string?",
