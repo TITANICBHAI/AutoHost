@@ -84,7 +84,8 @@
           "setResult",
           "nextRun",
           "ask",
-          "defineVariables"
+          "defineVariables",
+          "waitForNotification"
         ]
       },
       "description": "Exactly one command per step. Common modifiers inside the command object: optional, label, timeout, when, waitToSettle, retryTapIfNoChange.",
@@ -211,6 +212,20 @@
             "properties": {
               "runTask": {
                 "$ref": "#/$defs/runTaskBody"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "waitForNotification"
+            ]
+          },
+          "then": {
+            "properties": {
+              "waitForNotification": {
+                "$ref": "#/$defs/waitForNotificationBody"
               }
             }
           }
@@ -813,6 +828,37 @@
           }
         },
         "into": {
+          "type": "string",
+          "minLength": 1
+        },
+        "optional": {
+          "type": "boolean"
+        },
+        "label": {
+          "type": "string"
+        },
+        "timeout": {
+          "type": "number",
+          "minimum": 0
+        },
+        "when": {
+          "$ref": "#/$defs/when"
+        }
+      }
+    },
+    "waitForNotificationBody": {
+      "type": "object",
+      "description": "Wait until the named app posts a notification that is newer than anything it already had in the shade when the step began, optionally one that mentions the given words (plain text, any case; not a pattern). Needs notification access and a device.notifications permission for that app. A signal only: nothing the notification says is kept. timeout is the total wait in seconds (default 10); the host waits in slices of at most 60 seconds.",
+      "additionalProperties": false,
+      "required": [
+        "package"
+      ],
+      "properties": {
+        "package": {
+          "type": "string",
+          "minLength": 1
+        },
+        "contains": {
           "type": "string",
           "minLength": 1
         },

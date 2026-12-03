@@ -149,6 +149,14 @@ class FlowInterpreterGoldenTest {
         private var swipes = 0
         private val textOverlay = mutableMapOf<String, String>()
         private val notifications = mutableListOf<JsonObject>()
+
+        /** INT-N6b: what the simulator's device.notifications sees: already in the shade, and arriving while a wait polls. */
+        private val systemNotifications: MutableList<JsonObject> =
+            ((device["system_notifications"] as? JsonArray) ?: JsonArray(emptyList())).map { it.jsonObject }.toMutableList()
+        private val pendingArrivals: MutableList<Pair<Long, JsonObject>> =
+            ((device["notification_arrivals"] as? JsonArray) ?: JsonArray(emptyList())).map { arrival ->
+                arrival.jsonObject.getValue("after_ms").jsonPrimitive.content.toLong() to arrival.jsonObject
+            }.toMutableList()
         private val screenshots = mutableListOf<JsonObject>()
         private var clipboard: String? = null
         var nowMs = 0L
@@ -243,6 +251,7 @@ class FlowInterpreterGoldenTest {
                 "device.ui" -> deviceUi(method, args)
                 "device.app" -> deviceApp(method, args)
                 "device.intent" -> deviceIntent(method, args)
+                "device.notifications" -> deviceNotifications(method, args)
                 "device.screenshot" -> {
                     if (!screenshotEnabled) {
                         throw VectorError("CAPABILITY_UNAVAILABLE", "screenshots are not available on this device")
@@ -392,6 +401,55 @@ class FlowInterpreterGoldenTest {
                 }
                 "start_activity" -> buildJsonObject { put("dispatched", true); put("verified", false) }
                 else -> throw VectorError("INVALID_ARGS", "device.intent.$method is not simulated")
+            }
+        }
+
+        private fun deliverDueNotifications() {
+            val due = pendingArrivals.filter { it.first <= nowMs }
+            pendingArrivals.removeAll(due)
+            for ((_, arrival) in due) {
+                val id = arrival.getValue("id").jsonPrimitive.content
+                systemNotifications.removeAll { it.getValue("id").jsonPrimitive.content == id }
+                systemNotifications.add(arrival)
+            }
+        }
+
+        /** INT-N6b: the same model as the Python simulator's `_device_notifications` for list and wait_for. */
+        private fun deviceNotifications(method: String, args: JsonObject): JsonObject {
+            val pkg = (args["package"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+            fun field(n: JsonObject, key: String): String =
+                (n[key] as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty()
+            return when (method) {
+                "list" -> {
+                    val rows = systemNotifications.filter { pkg == null || field(it, "package") == pkg }
+                    buildJsonObject {
+                        put("count", rows.size)
+                        put("notifications", JsonArray(rows))
+                    }
+                }
+                "wait_for" -> {
+                    val words = (args["contains"] as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim()
+                        ?.lowercase()?.takeIf { it.isNotEmpty() }
+                    val since = (args["since_ms"] as? JsonPrimitive)?.content?.toLongOrNull()
+                    val timeout = (args["timeout_ms"] as? JsonPrimitive)?.content?.toLongOrNull() ?: 10_000L
+                    var waited = 0L
+                    while (true) {
+                        deliverDueNotifications()
+                        val hit = systemNotifications.firstOrNull { n ->
+                            val posted = (n["posted_at_ms"] as? JsonPrimitive)?.content?.toLongOrNull() ?: 0L
+                            (pkg == null || field(n, "package") == pkg) &&
+                                (since == null || posted >= since) &&
+                                (words == null || listOf("title", "text", "subtext", "big_text").any { field(n, it).lowercase().contains(words) })
+                        }
+                        if (hit != null) return buildJsonObject { put("found", true); put("notification", hit) }
+                        if (waited >= timeout) break
+                        val slice = minOf(250L, timeout - waited)
+                        sleep(slice)
+                        waited += slice
+                    }
+                    throw VectorError("TIMEOUT", "no matching notification within the timeout")
+                }
+                else -> throw VectorError("INVALID_ARGS", "device.notifications.$method is not simulated")
             }
         }
 

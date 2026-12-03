@@ -23,6 +23,10 @@ Case model (data-only; the Kotlin test rebuilds the same harness from this file)
         "installed": ["<package>"],        # defaults to the launch_map keys
         "screenshot": true,
         "prompt_answers": {"<title>": "<answer>"},   # missing title = nobody answers
+        "system_notifications": [{"id": "n1", "package": "...", "title": "...", "text": "...",
+                                  "posted_at_ms": 1000}],      # already in the shade (INT-N6b)
+        "notification_arrivals": [{"after_ms": 30000, "id": "n2", "package": "...", "title": "...",
+                                   "posted_at_ms": 40000}],    # posted while a wait polls (virtual time)
         "fail_first": {"device.ui.click": [{"code": "TIMEOUT", "message": "busy",
                                             "retryable": true}]}
       },
@@ -87,6 +91,12 @@ def run_case(name: str, flow: dict, device: dict, *, config=None, profile=None, 
         screenshot=device.get("screenshot", True),
         installed=device.get("installed"),
     )
+    for seeded in device.get("system_notifications", []):
+        dev.inject_notification(seeded["id"], seeded["package"], seeded.get("title", ""), seeded.get("text", ""),
+                                posted_at_ms=seeded.get("posted_at_ms"))
+    for arrival in device.get("notification_arrivals", []):
+        dev.schedule_notification(arrival["after_ms"], arrival["id"], arrival["package"], arrival.get("title", ""),
+                                  arrival.get("text", ""), posted_at_ms=arrival.get("posted_at_ms"))
     broker = SimBroker(dev, device.get("fail_first"))
     events: list[dict] = []
     ex = Exec(broker, emit=events.append, check=lambda: None, sleep=broker_sleep(broker),
@@ -473,6 +483,53 @@ parse_error_case("parse_error_run_task_nested_input", {
 
 parse_error_case("parse_error_run_task_unknown_key", {
     "schema": 1, "steps": [{"runTask": {"task": "t", "profile": "p"}}],
+})
+
+# ---------------------------------------------------------------------------
+# I. waitForNotification (INT-N6b): the step first lists the app's notifications to learn the newest arrival time,
+#    then waits in slices of at most 60 s for one newer than that (optionally mentioning some words).
+# ---------------------------------------------------------------------------
+GEM = "com.example.gem"
+
+# "Video ready" from yesterday is already there (posted at 1000); today's arrives 30 s into the wait (posted at 40000).
+run_case("wait_for_notification_ignores_an_old_one_and_catches_a_new_one", {
+    "schema": 1, "steps": [{"waitForNotification": {"package": GEM, "contains": "ready", "timeout": 120}}],
+}, {**PRESS_DEVICE,
+    "system_notifications": [{"id": "old", "package": GEM, "title": "Video ready", "posted_at_ms": 1000}],
+    "notification_arrivals": [{"after_ms": 30000, "id": "new", "package": GEM, "title": "Video ready",
+                               "posted_at_ms": 40000}]})
+
+# Nothing from the app is there at the start, so there is no cutoff to send and no words to match.
+run_case("wait_for_notification_with_nothing_there_sets_no_cutoff", {
+    "schema": 1, "steps": [{"waitForNotification": {"package": GEM, "timeout": 20}}],
+}, {**PRESS_DEVICE,
+    "notification_arrivals": [{"after_ms": 5000, "id": "n", "package": GEM, "title": "Hello", "posted_at_ms": 5000}]})
+
+# 150 s is three slices (60 + 60 + 30); each one that ends without a match is a TIMEOUT the step swallows until the last.
+run_case("wait_for_notification_times_out_in_slices", {
+    "schema": 1, "steps": [{"waitForNotification": {"package": GEM, "timeout": 150}}],
+}, PRESS_DEVICE)
+
+# Another app's notification never counts: the wait is scoped to the named app.
+run_case("wait_for_notification_ignores_another_apps_notification", {
+    "schema": 1, "steps": [{"waitForNotification": {"package": GEM, "timeout": 10}}],
+}, {**PRESS_DEVICE,
+    "notification_arrivals": [{"after_ms": 2000, "id": "x", "package": "com.example.other", "title": "Hi",
+                               "posted_at_ms": 2000}]})
+
+# Any other error than TIMEOUT ends the step at once (here: notification access is off, so even the first call fails).
+run_case("wait_for_notification_stops_when_notification_access_is_off", {
+    "schema": 1, "steps": [{"waitForNotification": {"package": GEM, "timeout": 30}}],
+}, {**PRESS_DEVICE,
+    "fail_first": {"device.notifications.list": [{"code": "NEEDS_SETUP", "message": "notification access is off"}]}})
+
+parse_error_case("parse_error_wait_for_notification_missing_app", {
+    "schema": 1, "steps": [{"waitForNotification": {"contains": "ready"}}],
+})
+
+# There is deliberately no `into`: the step is a signal, it does not copy what a notification says.
+parse_error_case("parse_error_wait_for_notification_keeps_nothing", {
+    "schema": 1, "steps": [{"waitForNotification": {"package": GEM, "into": "text"}}],
 })
 
 

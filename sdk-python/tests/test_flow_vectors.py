@@ -86,6 +86,14 @@ class FlowVectorContract(unittest.TestCase):
             screenshot=device.get("screenshot", True),
             installed=device.get("installed"),
         )
+        # INT-N6b: notifications already in the shade, and ones that arrive while a wait polls (virtual time).
+        for seeded in device.get("system_notifications", []):
+            dev.inject_notification(seeded["id"], seeded["package"], seeded.get("title", ""), seeded.get("text", ""),
+                                    posted_at_ms=seeded.get("posted_at_ms"))
+        for arrival in device.get("notification_arrivals", []):
+            dev.schedule_notification(arrival["after_ms"], arrival["id"], arrival["package"],
+                                      arrival.get("title", ""), arrival.get("text", ""),
+                                      posted_at_ms=arrival.get("posted_at_ms"))
         broker = SimBroker(dev, device.get("fail_first"))
         events: list[dict] = []
         ex = Exec(broker, emit=events.append, check=lambda: None,

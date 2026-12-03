@@ -88,6 +88,18 @@ class NotificationsTests(unittest.TestCase):
         with self.assertRaises(errors.Timeout):
             notifications.wait_for(package="com.gem", contains="video", timeout_ms=50)
 
+    # INT-N6b: the simulator's wait polls in virtual time, so a notification can arrive while it waits.
+    def test_wait_for_sees_a_notification_that_arrives_while_it_waits(self):
+        self.device.schedule_notification(30_000, "n1", "com.gem", title="Video ready")
+        found = notifications.wait_for(package="com.gem", contains="ready", timeout_ms=60_000)
+        self.assertEqual("n1", found["notification"]["id"])
+        self.assertGreaterEqual(self.device.clock.slept, 30.0)
+
+    def test_wait_for_gives_up_when_the_arrival_is_later_than_the_wait(self):
+        self.device.schedule_notification(90_000, "n1", "com.gem", title="Video ready")
+        with self.assertRaises(errors.Timeout):
+            notifications.wait_for(package="com.gem", contains="ready", timeout_ms=60_000)
+
     def test_a_notification_injected_now_counts_as_posted_now(self):
         started_ms = int(self.device.clock.now().timestamp() * 1000)
         self.device.inject_notification("n1", "com.gem", title="Video ready")

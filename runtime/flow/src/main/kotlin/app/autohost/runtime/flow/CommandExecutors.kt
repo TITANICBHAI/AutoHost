@@ -1,10 +1,12 @@
 package app.autohost.runtime.flow
 
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 
 /**
@@ -23,6 +25,9 @@ internal object CommandExecutors {
     /** INT-A: how long a runTask step waits for the other task when the step has no `timeout`. */
     private const val TASK_WAIT_MS = 60_000L
 
+    /** INT-N6b: one broker wait for a notification is at most this long, so a pause or a cancel is noticed between slices. */
+    private const val NOTIFICATION_WAIT_SLICE_MS = 60_000L
+
     private val registry: Map<String, CommandExecutor> = mapOf(
         "launchApp" to ::launchApp,
         "stopApp" to ::stopApp,
@@ -39,6 +44,7 @@ internal object CommandExecutors {
         "waitFor" to ::waitFor,
         "waitUntil" to ::waitUntil,
         "waitForAnimationToEnd" to ::waitForAnimationToEnd,
+        "waitForNotification" to ::waitForNotification,
         "assertVisible" to ::assertVisible,
         "assertNotVisible" to ::assertNotVisible,
         "copyTextFrom" to ::copyTextFrom,
@@ -275,6 +281,42 @@ internal object CommandExecutors {
         if (out["settled"]?.let { JsonValues.bool(it) } != true) {
             throw FlowFailure("TIMEOUT", "animation did not settle in time", retryable = true, label = label)
         }
+    }
+
+    /**
+     * INT-N6b: waits until the named app posts a notification (optionally one that mentions some words) that is newer
+     * than anything the app already had in the shade when the step began. Without that, a "Your video is ready" left over
+     * from yesterday would end the wait at once. The starting point is read from the device (the newest arrival time among
+     * the app's current notifications), so the runner needs no clock of its own. One broker wait lasts at most
+     * [NOTIFICATION_WAIT_SLICE_MS], so a pause or a cancel is noticed between slices; the step's `timeout` (default 10
+     * seconds) is the total. The step is a signal only: nothing the notification says is kept.
+     */
+    private suspend fun waitForNotification(step: app.autohost.core.model.FlowStep, scope: FlowScope, ex: FlowExec, state: RunState, label: String) {
+        val pkg = argString(step, "package", scope, label)
+        val words = argString(step, "contains", scope, label, required = false, allowEmpty = true).trim().ifEmpty { null }
+        val existing = FlowInterpreter.call(ex, "device.notifications", "list", buildJsonObject { put("package", pkg) }, label)
+        val newest = (existing["notifications"] as? JsonArray)
+            ?.mapNotNull { ((it as? JsonObject)?.get("posted_at_ms") as? JsonPrimitive)?.longOrNull }
+            ?.maxOrNull()
+        var remaining = FlowInterpreter.timeoutMs(step)
+        while (true) {
+            val slice = minOf(remaining, NOTIFICATION_WAIT_SLICE_MS)
+            try {
+                FlowInterpreter.call(ex, "device.notifications", "wait_for", buildJsonObject {
+                    put("package", pkg)
+                    if (words != null) put("contains", words)
+                    if (newest != null) put("since_ms", newest + 1)
+                    put("timeout_ms", slice)
+                }, label)
+                return
+            } catch (failure: FlowFailure) {
+                if (failure.code != "TIMEOUT") throw failure
+            }
+            remaining -= slice
+            if (remaining <= 0) break
+            ex.checkCancel()
+        }
+        throw FlowFailure("TIMEOUT", "no matching notification arrived in time", retryable = true, label = label)
     }
 
     private suspend fun assertVisible(step: app.autohost.core.model.FlowStep, scope: FlowScope, ex: FlowExec, state: RunState, label: String) {

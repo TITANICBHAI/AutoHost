@@ -4148,6 +4148,515 @@
       "expected": {
         "error": "flow invalid: steps[0]: unknown key(s) ['profile']"
       }
+    },
+    {
+      "kind": "run",
+      "name": "wait_for_notification_ignores_an_old_one_and_catches_a_new_one",
+      "flow": {
+        "schema": 1,
+        "steps": [
+          {
+            "waitForNotification": {
+              "package": "com.example.gem",
+              "contains": "ready",
+              "timeout": 120
+            }
+          }
+        ]
+      },
+      "expected": {
+        "outcome": {
+          "status": "SUCCEEDED",
+          "result": {
+            "code": "OK",
+            "data": {}
+          }
+        },
+        "calls": [
+          [
+            "device.notifications",
+            "list",
+            {
+              "package": "com.example.gem"
+            }
+          ],
+          [
+            "device.notifications",
+            "wait_for",
+            {
+              "package": "com.example.gem",
+              "contains": "ready",
+              "since_ms": 1001,
+              "timeout_ms": 60000
+            }
+          ]
+        ],
+        "events": []
+      },
+      "device": {
+        "screens": {
+          "home": {
+            "package": "com.example.app",
+            "nodes": [
+              {
+                "cls": "android.widget.TextView",
+                "id": "fx_title",
+                "text": "Example app"
+              },
+              {
+                "cls": "android.widget.Button",
+                "clickable": true,
+                "id": "fx_btn_continue",
+                "text": "Continue"
+              }
+            ],
+            "on_click": {
+              "fx_btn_continue": "done"
+            }
+          },
+          "done": {
+            "package": "com.example.app",
+            "nodes": [
+              {
+                "cls": "android.widget.TextView",
+                "id": "fx_done",
+                "text": "Done"
+              }
+            ]
+          }
+        },
+        "launch_map": {
+          "com.example.app": "home"
+        },
+        "system_notifications": [
+          {
+            "id": "old",
+            "package": "com.example.gem",
+            "title": "Video ready",
+            "posted_at_ms": 1000
+          }
+        ],
+        "notification_arrivals": [
+          {
+            "after_ms": 30000,
+            "id": "new",
+            "package": "com.example.gem",
+            "title": "Video ready",
+            "posted_at_ms": 40000
+          }
+        ]
+      }
+    },
+    {
+      "kind": "run",
+      "name": "wait_for_notification_with_nothing_there_sets_no_cutoff",
+      "flow": {
+        "schema": 1,
+        "steps": [
+          {
+            "waitForNotification": {
+              "package": "com.example.gem",
+              "timeout": 20
+            }
+          }
+        ]
+      },
+      "expected": {
+        "outcome": {
+          "status": "SUCCEEDED",
+          "result": {
+            "code": "OK",
+            "data": {}
+          }
+        },
+        "calls": [
+          [
+            "device.notifications",
+            "list",
+            {
+              "package": "com.example.gem"
+            }
+          ],
+          [
+            "device.notifications",
+            "wait_for",
+            {
+              "package": "com.example.gem",
+              "timeout_ms": 20000
+            }
+          ]
+        ],
+        "events": []
+      },
+      "device": {
+        "screens": {
+          "home": {
+            "package": "com.example.app",
+            "nodes": [
+              {
+                "cls": "android.widget.TextView",
+                "id": "fx_title",
+                "text": "Example app"
+              },
+              {
+                "cls": "android.widget.Button",
+                "clickable": true,
+                "id": "fx_btn_continue",
+                "text": "Continue"
+              }
+            ],
+            "on_click": {
+              "fx_btn_continue": "done"
+            }
+          },
+          "done": {
+            "package": "com.example.app",
+            "nodes": [
+              {
+                "cls": "android.widget.TextView",
+                "id": "fx_done",
+                "text": "Done"
+              }
+            ]
+          }
+        },
+        "launch_map": {
+          "com.example.app": "home"
+        },
+        "notification_arrivals": [
+          {
+            "after_ms": 5000,
+            "id": "n",
+            "package": "com.example.gem",
+            "title": "Hello",
+            "posted_at_ms": 5000
+          }
+        ]
+      }
+    },
+    {
+      "kind": "run",
+      "name": "wait_for_notification_times_out_in_slices",
+      "flow": {
+        "schema": 1,
+        "steps": [
+          {
+            "waitForNotification": {
+              "package": "com.example.gem",
+              "timeout": 150
+            }
+          }
+        ]
+      },
+      "expected": {
+        "outcome": {
+          "status": "FAILED",
+          "reason": "TIMEOUT",
+          "message": "no matching notification arrived in time"
+        },
+        "calls": [
+          [
+            "device.notifications",
+            "list",
+            {
+              "package": "com.example.gem"
+            }
+          ],
+          [
+            "device.notifications",
+            "wait_for",
+            {
+              "package": "com.example.gem",
+              "timeout_ms": 60000
+            }
+          ],
+          [
+            "device.notifications",
+            "wait_for",
+            {
+              "package": "com.example.gem",
+              "timeout_ms": 60000
+            }
+          ],
+          [
+            "device.notifications",
+            "wait_for",
+            {
+              "package": "com.example.gem",
+              "timeout_ms": 30000
+            }
+          ]
+        ],
+        "events": [
+          {
+            "type": "evidence",
+            "data": {
+              "step": "waitForNotification",
+              "command": "waitForNotification",
+              "code": "TIMEOUT",
+              "retryable": true,
+              "message": "no matching notification arrived in time",
+              "selector": null
+            }
+          }
+        ]
+      },
+      "device": {
+        "screens": {
+          "home": {
+            "package": "com.example.app",
+            "nodes": [
+              {
+                "cls": "android.widget.TextView",
+                "id": "fx_title",
+                "text": "Example app"
+              },
+              {
+                "cls": "android.widget.Button",
+                "clickable": true,
+                "id": "fx_btn_continue",
+                "text": "Continue"
+              }
+            ],
+            "on_click": {
+              "fx_btn_continue": "done"
+            }
+          },
+          "done": {
+            "package": "com.example.app",
+            "nodes": [
+              {
+                "cls": "android.widget.TextView",
+                "id": "fx_done",
+                "text": "Done"
+              }
+            ]
+          }
+        },
+        "launch_map": {
+          "com.example.app": "home"
+        }
+      }
+    },
+    {
+      "kind": "run",
+      "name": "wait_for_notification_ignores_another_apps_notification",
+      "flow": {
+        "schema": 1,
+        "steps": [
+          {
+            "waitForNotification": {
+              "package": "com.example.gem",
+              "timeout": 10
+            }
+          }
+        ]
+      },
+      "expected": {
+        "outcome": {
+          "status": "FAILED",
+          "reason": "TIMEOUT",
+          "message": "no matching notification arrived in time"
+        },
+        "calls": [
+          [
+            "device.notifications",
+            "list",
+            {
+              "package": "com.example.gem"
+            }
+          ],
+          [
+            "device.notifications",
+            "wait_for",
+            {
+              "package": "com.example.gem",
+              "timeout_ms": 10000
+            }
+          ]
+        ],
+        "events": [
+          {
+            "type": "evidence",
+            "data": {
+              "step": "waitForNotification",
+              "command": "waitForNotification",
+              "code": "TIMEOUT",
+              "retryable": true,
+              "message": "no matching notification arrived in time",
+              "selector": null
+            }
+          }
+        ]
+      },
+      "device": {
+        "screens": {
+          "home": {
+            "package": "com.example.app",
+            "nodes": [
+              {
+                "cls": "android.widget.TextView",
+                "id": "fx_title",
+                "text": "Example app"
+              },
+              {
+                "cls": "android.widget.Button",
+                "clickable": true,
+                "id": "fx_btn_continue",
+                "text": "Continue"
+              }
+            ],
+            "on_click": {
+              "fx_btn_continue": "done"
+            }
+          },
+          "done": {
+            "package": "com.example.app",
+            "nodes": [
+              {
+                "cls": "android.widget.TextView",
+                "id": "fx_done",
+                "text": "Done"
+              }
+            ]
+          }
+        },
+        "launch_map": {
+          "com.example.app": "home"
+        },
+        "notification_arrivals": [
+          {
+            "after_ms": 2000,
+            "id": "x",
+            "package": "com.example.other",
+            "title": "Hi",
+            "posted_at_ms": 2000
+          }
+        ]
+      }
+    },
+    {
+      "kind": "run",
+      "name": "wait_for_notification_stops_when_notification_access_is_off",
+      "flow": {
+        "schema": 1,
+        "steps": [
+          {
+            "waitForNotification": {
+              "package": "com.example.gem",
+              "timeout": 30
+            }
+          }
+        ]
+      },
+      "expected": {
+        "outcome": {
+          "status": "FAILED",
+          "reason": "NEEDS_SETUP",
+          "message": "notification access is off"
+        },
+        "calls": [
+          [
+            "device.notifications",
+            "list",
+            {
+              "package": "com.example.gem"
+            }
+          ]
+        ],
+        "events": [
+          {
+            "type": "evidence",
+            "data": {
+              "step": "waitForNotification",
+              "command": "waitForNotification",
+              "code": "NEEDS_SETUP",
+              "retryable": false,
+              "message": "notification access is off",
+              "selector": null
+            }
+          }
+        ]
+      },
+      "device": {
+        "screens": {
+          "home": {
+            "package": "com.example.app",
+            "nodes": [
+              {
+                "cls": "android.widget.TextView",
+                "id": "fx_title",
+                "text": "Example app"
+              },
+              {
+                "cls": "android.widget.Button",
+                "clickable": true,
+                "id": "fx_btn_continue",
+                "text": "Continue"
+              }
+            ],
+            "on_click": {
+              "fx_btn_continue": "done"
+            }
+          },
+          "done": {
+            "package": "com.example.app",
+            "nodes": [
+              {
+                "cls": "android.widget.TextView",
+                "id": "fx_done",
+                "text": "Done"
+              }
+            ]
+          }
+        },
+        "launch_map": {
+          "com.example.app": "home"
+        },
+        "fail_first": {
+          "device.notifications.list": [
+            {
+              "code": "NEEDS_SETUP",
+              "message": "notification access is off"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "kind": "parse_error",
+      "name": "parse_error_wait_for_notification_missing_app",
+      "flow": {
+        "schema": 1,
+        "steps": [
+          {
+            "waitForNotification": {
+              "contains": "ready"
+            }
+          }
+        ]
+      },
+      "expected": {
+        "error": "flow invalid: steps[0]: package must be a non-empty string, got nothing"
+      }
+    },
+    {
+      "kind": "parse_error",
+      "name": "parse_error_wait_for_notification_keeps_nothing",
+      "flow": {
+        "schema": 1,
+        "steps": [
+          {
+            "waitForNotification": {
+              "package": "com.example.gem",
+              "into": "text"
+            }
+          }
+        ]
+      },
+      "expected": {
+        "error": "flow invalid: steps[0]: unknown key(s) ['into']"
+      }
     }
   ]
 }

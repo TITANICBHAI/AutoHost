@@ -27,7 +27,7 @@ object FlowParser {
         "pressKey", "scroll", "scrollUntilVisible", "swipe", "hideKeyboard", "waitFor", "waitUntil",
         "waitForAnimationToEnd", "assertVisible", "assertNotVisible", "copyTextFrom", "setClipboard",
         "takeScreenshot", "notify", "runFlow", "runTask", "repeat", "retry", "log", "setResult", "nextRun",
-        "ask", "defineVariables",
+        "ask", "defineVariables", "waitForNotification",
     )
     val SELECTOR_KEYS: Set<String> = setOf(
         "text", "id", "desc", "class", "package", "index", "enabled", "checked", "selected",
@@ -278,6 +278,14 @@ object FlowParser {
         }
         "waitForAnimationToEnd" -> {
             reject(body, setOf("timeout") + MODIFIER_KEYS, where)
+            Extras()
+        }
+        // INT-N6b: waits for a notification from one app, optionally containing some words (plain text, not a pattern).
+        // There is deliberately no `into`: the step is a signal, it does not copy what the notification says.
+        "waitForNotification" -> {
+            requireStr(body, "package", where)
+            if (body["contains"] != null) requireStr(body, "contains", where)
+            reject(body, setOf("package", "contains") + MODIFIER_KEYS, where)
             Extras()
         }
         "copyTextFrom" -> {

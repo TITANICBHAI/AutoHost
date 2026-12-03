@@ -87,7 +87,7 @@ COMMANDS = frozenset({
     "pressKey", "scroll", "scrollUntilVisible", "swipe", "hideKeyboard", "waitFor", "waitUntil",
     "waitForAnimationToEnd", "assertVisible", "assertNotVisible", "copyTextFrom", "setClipboard",
     "takeScreenshot", "notify", "runFlow", "runTask", "repeat", "retry", "log", "setResult", "nextRun",
-    "ask", "defineVariables",
+    "ask", "defineVariables", "waitForNotification",
 })
 
 SELECTOR_KEYS = frozenset({
@@ -111,6 +111,7 @@ ASK_KINDS = frozenset({"confirm", "text", "choice"})
 
 DEFAULT_TIMEOUT_S = 10.0
 TASK_WAIT_S = 60.0  # INT-A: how long runTask waits for the other task when the step has no timeout
+NOTIFICATION_WAIT_SLICE_MS = 60_000  # INT-N6b: one broker wait for a notification, so pause/cancel are seen between slices
 MAX_WHILE_ITERATIONS = 10_000
 MAX_FLOW_DEPTH = 8
 RETRY_BACKOFF_MS_DEFAULT = 500
@@ -319,6 +320,14 @@ def _v_open_link(body: dict, step: dict, where: str) -> None:
     _reject(body, {"url", "package"} | MODIFIER_KEYS, where)
 
 
+def _v_wait_for_notification(body: dict, step: dict, where: str) -> None:
+    # INT-N6b: no `into` on purpose: the step is a signal, it does not copy what the notification says.
+    _require_str(body, "package", where)
+    if body.get("contains") is not None:
+        _require_str(body, "contains", where)
+    _reject(body, {"package", "contains"} | MODIFIER_KEYS, where)
+
+
 def _v_input_text(body: dict, step: dict, where: str) -> None:
     if "into" not in body:
         _die(f"{where}: inputText needs an `into` selector (the broker acts on explicit targets)")
@@ -515,6 +524,7 @@ _VALIDATORS = {
     "waitFor": _validate_selector_command(SELECTOR_KEYS | MODIFIER_KEYS),
     "waitUntil": _v_wait_until,
     "waitForAnimationToEnd": _v_wait_animation,
+    "waitForNotification": _v_wait_for_notification,
     "assertVisible": _validate_selector_command(SELECTOR_KEYS | MODIFIER_KEYS),
     "assertNotVisible": _validate_selector_command(SELECTOR_KEYS | MODIFIER_KEYS),
     "copyTextFrom": _v_copy_text,
@@ -1276,6 +1286,43 @@ def _x_wait_animation(step: dict, scope: Scope, ex: Exec, state: dict, label: st
         raise StepFailure("TIMEOUT", "animation did not settle in time", retryable=True, label=label)
 
 
+def _x_wait_for_notification(step: dict, scope: Scope, ex: Exec, state: dict, label: str) -> None:
+    """INT-N6b: waits for a notification from one app (optionally mentioning some words) that is newer than anything
+    the app already had in the shade when the step began; without that, a "Your video is ready" left over from
+    yesterday would end the wait at once. The starting point comes from the device (the newest arrival time among the
+    app's current notifications), so the reference needs no clock. One broker wait lasts at most
+    NOTIFICATION_WAIT_SLICE_MS; the step's `timeout` (default 10 s) is the total. A signal only: nothing the
+    notification says is kept."""
+    package = _arg_str(step, "package", scope, label)
+    words = _arg_str(step, "contains", scope, label, required=False, allow_empty=True)
+    words = words.strip() or None if words is not None else None
+    existing = _call(ex, "device.notifications", "list", {"package": package}, label)
+    stamps = [n["posted_at_ms"] for n in (existing.get("notifications") or [])
+              if isinstance(n, dict) and isinstance(n.get("posted_at_ms"), int)
+              and not isinstance(n.get("posted_at_ms"), bool)]
+    newest = max(stamps) if stamps else None
+    remaining = _timeout_ms(step)
+    while True:
+        slice_ms = min(remaining, NOTIFICATION_WAIT_SLICE_MS)
+        args: dict[str, Any] = {"package": package}
+        if words is not None:
+            args["contains"] = words
+        if newest is not None:
+            args["since_ms"] = newest + 1
+        args["timeout_ms"] = slice_ms
+        try:
+            _call(ex, "device.notifications", "wait_for", args, label)
+            return
+        except StepFailure as exc:
+            if exc.code != "TIMEOUT":
+                raise
+        remaining -= slice_ms
+        if remaining <= 0:
+            break
+        ex.check()
+    raise StepFailure("TIMEOUT", "no matching notification arrived in time", retryable=True, label=label)
+
+
 def _x_assert_visible(step: dict, scope: Scope, ex: Exec, state: dict, label: str) -> None:
     wire = _selector_wire(step, scope, label)
     if not _find(ex, wire, 1, label):
@@ -1509,6 +1556,7 @@ _EXECUTORS = {
     "waitFor": _x_wait_for,
     "waitUntil": _x_wait_until,
     "waitForAnimationToEnd": _x_wait_animation,
+    "waitForNotification": _x_wait_for_notification,
     "assertVisible": _x_assert_visible,
     "assertNotVisible": _x_assert_not_visible,
     "copyTextFrom": _x_copy_text_from,

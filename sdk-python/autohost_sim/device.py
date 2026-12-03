@@ -95,6 +95,7 @@ class FakeDevice:
         self.registered_secrets: list[str] = []  # X-12: mirrors the host's secret registry
         # P8 part 1: notifications buffer, hub event ring, focus flag, dispatched intents.
         self.system_notifications: list[dict] = []
+        self.pending_notifications: list[tuple[datetime, dict]] = []  # INT-N6b: see schedule_notification
         self.hub_events: list[dict] = []
         self.clipboard_focused = True
         self.intents_dispatched: list[dict] = []
@@ -278,6 +279,25 @@ class FakeDevice:
         self.system_notifications = [n for n in self.system_notifications if n["id"] != id]
         self.system_notifications.append(notif)
         return notif
+
+    def schedule_notification(self, after_ms: int, id: str, pkg: str, title: str = "", text: str = "",
+                              posted_at_ms: int | None = None, **extra: Any) -> None:
+        """INT-N6b: a notification that arrives `after_ms` of virtual time from now. It lands while a
+        device.notifications wait_for polls (that wait advances the virtual clock), like an app posting it mid-wait."""
+        due = self.clock.now() + timedelta(milliseconds=after_ms)
+        self.pending_notifications.append((due, dict(id=id, pkg=pkg, title=title, text=text,
+                                                     posted_at_ms=posted_at_ms, **extra)))
+
+    def _deliver_due_notifications(self) -> None:
+        now = self.clock.now()
+        due = [item for item in self.pending_notifications if item[0] <= now]
+        if not due:
+            return
+        self.pending_notifications = [item for item in self.pending_notifications if item[0] > now]
+        for due_at, fields in due:
+            if fields.get("posted_at_ms") is None:
+                fields = dict(fields, posted_at_ms=int(due_at.timestamp() * 1000))
+            self.inject_notification(**fields)
 
     def emit_event(self, kind: str, payload: dict | None = None, pkg: str | None = None) -> None:
         """Pushes one event into the hub ring (mirrors the real EventHub dispatch path)."""
@@ -1691,20 +1711,31 @@ class FakeDevice:
             words = a.get("contains")
             words = words.strip().lower() if isinstance(words, str) and words.strip() else None
             since = a.get("since_ms")
-            for n in self.system_notifications:
-                if pkg is not None and n["package"] != pkg:
-                    continue
-                # INT-N6a: mirrors the phone: only what was posted or updated at/after since_ms, and plain words (any
-                # case) anywhere in the title, text, sub-text or expanded text.
-                if since is not None and n.get("posted_at_ms", 0) < since:
-                    continue
-                if words is not None and not any(words in str(n.get(k, "")).lower() for k in ("title", "text", "subtext", "big_text")):
-                    continue
-                if title is not None and not _re.search(title, n.get("title", "")):
-                    continue
-                if text is not None and not _re.search(text, n.get("text", "")):
-                    continue
-                return {"found": True, "notification": n}
+            timeout_ms = a.get("timeout_ms")
+            timeout_ms = 10_000 if not isinstance(timeout_ms, int) or isinstance(timeout_ms, bool) else max(0, timeout_ms)
+            waited = 0
+            while True:
+                # INT-N6b: arrivals scheduled with schedule_notification land while the wait polls, in virtual time.
+                self._deliver_due_notifications()
+                for n in self.system_notifications:
+                    if pkg is not None and n["package"] != pkg:
+                        continue
+                    # INT-N6a: mirrors the phone: only what was posted or updated at/after since_ms, and plain words
+                    # (any case) anywhere in the title, text, sub-text or expanded text.
+                    if since is not None and n.get("posted_at_ms", 0) < since:
+                        continue
+                    if words is not None and not any(words in str(n.get(k, "")).lower() for k in ("title", "text", "subtext", "big_text")):
+                        continue
+                    if title is not None and not _re.search(title, n.get("title", "")):
+                        continue
+                    if text is not None and not _re.search(text, n.get("text", "")):
+                        continue
+                    return {"found": True, "notification": n}
+                if waited >= timeout_ms:
+                    break
+                step_ms = min(250, timeout_ms - waited)
+                self.clock.sleep(step_ms / 1000.0)
+                waited += step_ms
             raise SimError("TIMEOUT", "no matching notification within the timeout")
         raise SimError("INVALID_ARGS", f"unknown device.notifications method {method}")
 

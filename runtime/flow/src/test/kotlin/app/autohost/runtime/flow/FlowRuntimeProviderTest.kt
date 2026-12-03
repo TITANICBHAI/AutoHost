@@ -13,6 +13,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
@@ -515,5 +516,100 @@ class FlowRuntimeProviderTest {
         assertEquals("FAILED", text(outcome, "status"))
         assertEquals("SCOPE_VIOLATION", text(outcome, "reason"))
         assertEquals(listOf("device.intent.open_url"), callNames(binder))
+    }
+
+    // --- INT-N6b: waitForNotification waits for a notification newer than what the app already had in the shade ---
+
+    private val gem = "com.google.android.apps.bard"
+
+    private fun notificationFlow(body: String, env: String = "{}") =
+        """{"schema":1,"env":$env,"steps":[{"waitForNotification":$body}]}"""
+
+    /** What `device.notifications list` answers: one notification for each arrival time given. */
+    private fun shade(vararg postedAt: Long) = buildJsonObject {
+        put("count", postedAt.size)
+        put(
+            "notifications",
+            buildJsonArray {
+                postedAt.forEachIndexed { i, at -> add(buildJsonObject { put("id", "n$i"); put("posted_at_ms", at) }) }
+            },
+        )
+    }
+
+    private val timeoutRefusal =
+        """{"ok":false,"error":{"code":"TIMEOUT","message":"no matching notification within the timeout","retryable":true}}"""
+
+    private fun waits(binder: FakeBinder) = binder.calls.filter { it.second == "wait_for" }.map { it.third }
+
+    @Test
+    fun `waiting for a notification starts after the newest one the app already had`() {
+        val (binder, outcome) = runOnce(notificationFlow("""{"package":"$gem","contains":"ready","timeout":120}""")) {
+            answers["device.notifications.list"] = shade(1000, 2500)
+        }
+        assertEquals("SUCCEEDED", text(outcome, "status"))
+        assertEquals(listOf("device.notifications.list", "device.notifications.wait_for"), callNames(binder))
+        assertEquals(buildJsonObject { put("package", gem) }, binder.calls[0].third)
+        assertEquals(
+            buildJsonObject {
+                put("package", gem)
+                put("contains", "ready")
+                put("since_ms", 2501)
+                put("timeout_ms", 60_000)
+            },
+            binder.calls[1].third,
+        )
+    }
+
+    @Test
+    fun `with nothing from the app in the shade there is no cutoff and no words`() {
+        val (binder, outcome) = runOnce(notificationFlow("""{"package":"$gem","timeout":20}""")) {
+            answers["device.notifications.list"] = shade()
+        }
+        assertEquals("SUCCEEDED", text(outcome, "status"))
+        assertEquals(buildJsonObject { put("package", gem); put("timeout_ms", 20_000) }, binder.calls[1].third)
+    }
+
+    @Test
+    fun `a list answer with no notifications in it counts as an empty shade and the wait defaults to ten seconds`() {
+        val (binder, outcome) = runOnce(notificationFlow("""{"package":"$gem"}"""))
+        assertEquals("SUCCEEDED", text(outcome, "status"))
+        assertEquals(buildJsonObject { put("package", gem); put("timeout_ms", 10_000) }, binder.calls[1].third)
+    }
+
+    @Test
+    fun `a wait longer than a minute is made of slices and ends in a timeout when none brings a notification`() {
+        val (binder, outcome) = runOnce(notificationFlow("""{"package":"$gem","timeout":150}""")) {
+            refusals["device.notifications.wait_for"] = timeoutRefusal
+        }
+        assertEquals("FAILED", text(outcome, "status"))
+        assertEquals("TIMEOUT", text(outcome, "reason"))
+        assertEquals(listOf("60000", "60000", "30000"), waits(binder).map { text(it, "timeout_ms") })
+    }
+
+    @Test
+    fun `any error other than a timeout ends the wait at once`() {
+        val (binder, outcome) = runOnce(notificationFlow("""{"package":"$gem","timeout":150}""")) {
+            refusals["device.notifications.wait_for"] =
+                """{"ok":false,"error":{"code":"NEEDS_SETUP","message":"notification access is off","retryable":false}}"""
+        }
+        assertEquals("FAILED", text(outcome, "status"))
+        assertEquals("NEEDS_SETUP", text(outcome, "reason"))
+        assertEquals(1, waits(binder).size)
+    }
+
+    @Test
+    fun `the words can come from a value`() {
+        val flow = notificationFlow("""{"package":"$gem","contains":"${'$'}{what}","timeout":30}""", """{"what":"ready"}""")
+        val (binder, outcome) = runOnce(flow)
+        assertEquals("SUCCEEDED", text(outcome, "status"))
+        assertEquals("ready", text(binder.calls[1].third, "contains"))
+    }
+
+    @Test
+    fun `a blank value sends no words at all`() {
+        val flow = notificationFlow("""{"package":"$gem","contains":"${'$'}{what}","timeout":30}""", """{"what":""}""")
+        val (binder, outcome) = runOnce(flow)
+        assertEquals("SUCCEEDED", text(outcome, "status"))
+        assertNull(binder.calls[1].third["contains"])
     }
 }
