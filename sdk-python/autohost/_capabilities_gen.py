@@ -1087,7 +1087,7 @@ CATALOG = [
         "timeoutMs": 15000
       },
       {
-        "description": "Block until a matching notification appears (P8-01).",
+        "description": "Block until a matching notification appears (P8-01). contains is plain words (any case) looked for in the title, text and expanded text. since_ms (epoch milliseconds) ignores notifications posted or updated before it, so one left in the shade from earlier cannot satisfy the wait.",
         "errors": [
           "PERMISSION_DENIED",
           "SCOPE_VIOLATION",
@@ -1099,7 +1099,9 @@ CATALOG = [
         ],
         "name": "wait_for",
         "params": {
+          "contains": "string?",
           "package": "string?",
+          "since_ms": "int?",
           "text_regex": "string?",
           "timeout_ms": "int?",
           "title_regex": "string?"

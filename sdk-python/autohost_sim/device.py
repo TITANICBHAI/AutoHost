@@ -268,10 +268,13 @@ class FakeDevice:
 
     # ---- P8 test helpers ----------------------------------------------------
     def inject_notification(self, id: str, pkg: str, title: str = "", text: str = "",
-                            actions: list[str] | None = None, ongoing: bool = False) -> dict:
+                            actions: list[str] | None = None, ongoing: bool = False,
+                            posted_at_ms: int | None = None) -> dict:
         notif = {"id": id, "package": pkg, "title": title, "text": text,
                  "actions": [{"index": i, "label": label} for i, label in enumerate(actions or [])],
-                 "ongoing": ongoing}
+                 "ongoing": ongoing,
+                 # INT-N6a: epoch ms of the (last) post, like the phone's posted_at_ms; defaults to the virtual clock.
+                 "posted_at_ms": int(self.clock.now().timestamp() * 1000) if posted_at_ms is None else posted_at_ms}
         self.system_notifications = [n for n in self.system_notifications if n["id"] != id]
         self.system_notifications.append(notif)
         return notif
@@ -1685,8 +1688,17 @@ class FakeDevice:
             pkg = a.get("package")
             title = a.get("title_regex")
             text = a.get("text_regex")
+            words = a.get("contains")
+            words = words.strip().lower() if isinstance(words, str) and words.strip() else None
+            since = a.get("since_ms")
             for n in self.system_notifications:
                 if pkg is not None and n["package"] != pkg:
+                    continue
+                # INT-N6a: mirrors the phone: only what was posted or updated at/after since_ms, and plain words (any
+                # case) anywhere in the title, text, sub-text or expanded text.
+                if since is not None and n.get("posted_at_ms", 0) < since:
+                    continue
+                if words is not None and not any(words in str(n.get(k, "")).lower() for k in ("title", "text", "subtext", "big_text")):
                     continue
                 if title is not None and not _re.search(title, n.get("title", "")):
                     continue

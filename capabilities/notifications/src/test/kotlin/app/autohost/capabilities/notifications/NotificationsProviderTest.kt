@@ -6,6 +6,7 @@ import app.autohost.core.model.Availability
 import app.autohost.core.model.Envelope
 import app.autohost.core.model.ErrorCode
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
@@ -60,11 +61,21 @@ class NotificationsProviderTest {
         NotificationBridge.resetForTest(items.toList())
     }
 
-    private fun item(key: String, pkg: String, title: String = "Hello", text: String = "World") =
+    private fun item(
+        key: String,
+        pkg: String,
+        title: String = "Hello",
+        text: String = "World",
+        postedAtMs: Long = 1,
+        bigText: String = "",
+    ) =
         NotificationBridge.Active(
-            key = key, pkg = pkg, title = title, text = text, subtext = "", bigText = "",
-            postedAtMs = 1, ongoing = false, actions = listOf(NotificationBridge.Action(0, "Open")),
+            key = key, pkg = pkg, title = title, text = text, subtext = "", bigText = bigText,
+            postedAtMs = postedAtMs, ongoing = false, actions = listOf(NotificationBridge.Action(0, "Open")),
         )
+
+    private fun waitFor(provider: NotificationsProvider, args: JsonObject): Envelope =
+        runBlocking { provider.invoke(ctx(), "wait_for", args) }
 
     @Test
     fun `availability is honest about the listener connection`() {
@@ -137,5 +148,60 @@ class NotificationsProviderTest {
         )
         assertEquals(true, ((result.result as JsonObject)["found"])?.jsonPrimitive?.content?.toBoolean())
         assertNull(result.error)
+    }
+
+    // --- INT-N6a: plain words and "only what arrived after" --------------------------------------------------------
+
+    @Test
+    fun `wait_for matches plain words in the title the text or the expanded text in any case`() {
+        seed(item("a", "com.gem", title = "Your VIDEO is ready", text = "Tap to watch", bigText = "Created from your script"))
+        val provider = NotificationsProvider(clock, access = { true })
+        for (words in listOf("video is ready", "TAP TO", "from your script")) {
+            val result = waitFor(provider, buildJsonObject { put("timeout_ms", 1000); put("contains", words) })
+            assertTrue("'$words' should match", result.ok)
+            assertEquals("a", (result.result as JsonObject)["notification"]!!.jsonObject["id"]?.jsonPrimitive?.content)
+        }
+    }
+
+    @Test
+    fun `wait_for treats the words as text, not as a pattern`() {
+        seed(item("a", "com.gem", title = "Video (1) ready"))
+        val provider = NotificationsProvider(clock, access = { true })
+        assertTrue(waitFor(provider, buildJsonObject { put("timeout_ms", 1000); put("contains", "(1)") }).ok)
+        val none = waitFor(provider, buildJsonObject { put("timeout_ms", 400); put("contains", "Video.*ready") })
+        assertEquals(ErrorCode.TIMEOUT.name, none.error?.code)
+    }
+
+    @Test
+    fun `wait_for with since_ms ignores a notification that was already there`() {
+        val provider = NotificationsProvider(clock, access = { true })
+        seed(item("old", "com.gem", title = "Video ready", postedAtMs = 1_000))
+        val stale = waitFor(provider, buildJsonObject { put("timeout_ms", 400); put("contains", "ready"); put("since_ms", 2_000) })
+        assertFalse("yesterday's notification must not satisfy today's wait", stale.ok)
+        assertEquals(ErrorCode.TIMEOUT.name, stale.error?.code)
+
+        seed(item("old", "com.gem", title = "Video ready", postedAtMs = 1_000), item("new", "com.gem", title = "Video ready", postedAtMs = 2_000))
+        val fresh = waitFor(provider, buildJsonObject { put("timeout_ms", 1000); put("contains", "ready"); put("since_ms", 2_000) })
+        assertTrue("a notification posted at the moment the wait began counts", fresh.ok)
+        assertEquals("new", (fresh.result as JsonObject)["notification"]!!.jsonObject["id"]?.jsonPrimitive?.content)
+    }
+
+    @Test
+    fun `wait_for with words and an app never returns another app's notification`() {
+        seed(item("x", "com.other", title = "Video ready"), item("y", "com.gem", title = "Weekly news"))
+        val provider = NotificationsProvider(clock, access = { true })
+        val result = waitFor(
+            provider,
+            buildJsonObject { put("timeout_ms", 400); put("package", "com.gem"); put("contains", "video") },
+        )
+        assertEquals(ErrorCode.TIMEOUT.name, result.error?.code)
+    }
+
+    @Test
+    fun `wait_for with blank or null words does not filter`() {
+        seed(item("a", "com.gem", title = "Anything"))
+        val provider = NotificationsProvider(clock, access = { true })
+        assertTrue(waitFor(provider, buildJsonObject { put("timeout_ms", 1000); put("contains", "  ") }).ok)
+        assertTrue(waitFor(provider, buildJsonObject { put("timeout_ms", 1000); put("contains", JsonNull) }).ok)
     }
 }

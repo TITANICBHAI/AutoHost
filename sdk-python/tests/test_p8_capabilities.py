@@ -67,11 +67,43 @@ class NotificationsTests(unittest.TestCase):
         with self.assertRaises(errors.Timeout):
             notifications.wait_for(title_regex="nope", timeout_ms=50)
 
+    # INT-N6a: plain words and "only what arrived after" (mirrors the phone's wait_for).
+    def test_wait_for_plain_words_match_title_or_text_in_any_case(self):
+        self.device.inject_notification("n1", "com.gem", title="Your VIDEO is ready", text="Tap to watch")
+        self.assertTrue(notifications.wait_for(contains="video is ready", timeout_ms=100)["found"])
+        self.assertTrue(notifications.wait_for(contains="TAP TO", timeout_ms=100)["found"])
+        with self.assertRaises(errors.Timeout):
+            notifications.wait_for(contains="Your.*ready", timeout_ms=50)  # words, not a pattern
+
+    def test_wait_for_since_ignores_a_notification_that_was_already_there(self):
+        self.device.inject_notification("old", "com.gem", title="Video ready", posted_at_ms=1_000)
+        with self.assertRaises(errors.Timeout):
+            notifications.wait_for(package="com.gem", contains="ready", since_ms=2_000, timeout_ms=50)
+        self.device.inject_notification("new", "com.gem", title="Video ready", posted_at_ms=2_000)
+        found = notifications.wait_for(package="com.gem", contains="ready", since_ms=2_000, timeout_ms=50)
+        self.assertEqual("new", found["notification"]["id"])
+
+    def test_wait_for_words_stay_inside_the_named_app(self):
+        self.device.inject_notification("x", "com.other", title="Video ready")
+        with self.assertRaises(errors.Timeout):
+            notifications.wait_for(package="com.gem", contains="video", timeout_ms=50)
+
+    def test_a_notification_injected_now_counts_as_posted_now(self):
+        started_ms = int(self.device.clock.now().timestamp() * 1000)
+        self.device.inject_notification("n1", "com.gem", title="Video ready")
+        self.assertTrue(notifications.wait_for(contains="ready", since_ms=started_ms, timeout_ms=50)["found"])
+
     def test_sdk_validates_args(self):
         with self.assertRaises(errors.InvalidArgs):
             notifications.read("")
         with self.assertRaises(errors.InvalidArgs):
             notifications.wait_for(timeout_ms=-1)
+        with self.assertRaises(errors.InvalidArgs):
+            notifications.wait_for(since_ms=-5)
+        with self.assertRaises(errors.InvalidArgs):
+            notifications.wait_for(since_ms=True)
+        with self.assertRaises(errors.InvalidArgs):
+            notifications.wait_for(contains=5)
 
 
 class ClipboardTests(unittest.TestCase):

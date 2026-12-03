@@ -1109,12 +1109,14 @@
         },
         {
           "name": "wait_for",
-          "description": "Block until a matching notification appears (P8-01).",
+          "description": "Block until a matching notification appears (P8-01). contains is plain words (any case) looked for in the title, text and expanded text. since_ms (epoch milliseconds) ignores notifications posted or updated before it, so one left in the shade from earlier cannot satisfy the wait.",
           "params": {
             "package": "string?",
             "title_regex": "string?",
             "text_regex": "string?",
-            "timeout_ms": "int?"
+            "timeout_ms": "int?",
+            "contains": "string?",
+            "since_ms": "int?"
           },
           "returns": "{found:bool, notification:NotifInfo?}",
           "errors": [

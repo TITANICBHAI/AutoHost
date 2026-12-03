@@ -60,11 +60,25 @@ def wait_for(
     title_regex: str | None = None,
     text_regex: str | None = None,
     timeout_ms: int = 10_000,
+    contains: str | None = None,
+    since_ms: int | None = None,
 ) -> dict:
+    """Blocks until a matching notification appears (raises Timeout if none does).
+
+    `contains` is plain words (any case) looked for in the title, text and expanded text; it is not a pattern.
+    `since_ms` (epoch milliseconds) ignores notifications posted or updated before it, so one that has sat in the
+    shade since earlier cannot satisfy the wait: pass `int(time.time() * 1000)` taken just before the action that
+    should cause the notification.
+    """
     args = _str({}, "package", package)
     _str(args, "title_regex", title_regex)
     _str(args, "text_regex", text_regex)
+    _str(args, "contains", contains)
     if not isinstance(timeout_ms, int) or timeout_ms < 0:
         raise InvalidArgs("timeout_ms must be a non-negative int")
     args["timeout_ms"] = timeout_ms
+    if since_ms is not None:
+        if isinstance(since_ms, bool) or not isinstance(since_ms, int) or since_ms < 0:
+            raise InvalidArgs("since_ms must be a non-negative int (epoch milliseconds)")
+        args["since_ms"] = since_ms
     return current().call("device.notifications", "wait_for", args)
