@@ -1417,7 +1417,9 @@ class AppGraph(val application: Application) {
         appScope.launch { shellRearmReminder.onBoot("app_start") }
         // P8-01/P8-05/P8-06: process context for the notification bridge, clipboard and intents.
         app.autohost.capabilities.clipboard.AndroidClipboard.init(application)
-        app.autohost.capabilities.intents.AndroidIntents.init(application)
+        // INT-N4c: activities (links, settings pages) start from the accessibility service's context while it is connected,
+        // the way `device.app launch` starts apps; the application context is the fallback (see AndroidIntents).
+        app.autohost.capabilities.intents.AndroidIntents.init(application) { A11yBridge.service.value }
         // P8-09: TTS warms up asynchronously; honesty preserved (calls before ready are refused).
         androidAudio.initTts()
         registerActivityFocusTracker()
