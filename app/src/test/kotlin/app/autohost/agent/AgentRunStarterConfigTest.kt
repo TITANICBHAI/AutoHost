@@ -50,4 +50,25 @@ class AgentRunStarterConfigTest {
         assertEquals(listOf("com.example.video"), read.packages)
         assertEquals("work", read.provider)
     }
+
+    // --- INT-AK1: Home / Recents / Enter, only when the person allowed them for this one request ---
+
+    @Test fun `system keys are off in what the starter writes unless the person allowed them`() {
+        val config = written(emptyList())
+        assertFalse(agentPart(config).containsKey("system_keys"))
+        assertFalse(AgentConfig.from(config).systemKeys)
+    }
+
+    @Test fun `system keys the person allowed are written and read back as on`() {
+        val config = AgentRunStarter.configFor(
+            "Search for it", listOf("com.example.video"), "work", none, emptyList(), systemKeys = true,
+        )
+        assertTrue(agentPart(config).containsKey("system_keys"))
+        assertTrue(AgentConfig.from(config).systemKeys)
+        // and nothing else about the run changed
+        val read = AgentConfig.from(config)
+        assertEquals("Search for it", read.goal)
+        assertEquals(listOf("com.example.video"), read.packages)
+        assertEquals("work", read.provider)
+    }
 }

@@ -20,6 +20,7 @@ class ToolCatalogTest {
         val expected = setOf(
             "ui_snapshot", "ui_find", "ui_wait_for", "ui_wait_for_settle",
             "ui_click", "ui_long_click", "ui_set_text", "ui_scroll_until", "ui_press", "ui_hide_keyboard",
+            "ui_system_key",
             "app_launch", "app_foreground", "app_query", "app_wait_foreground",
             "run_task", "task_status",
             "ask_user", "finish", "todo_write", "wait",
@@ -124,5 +125,52 @@ class ToolCatalogTest {
         val key = catalog.find("ui_press")!!.args["key"]!!.jsonObject
         val allowed = key["enum"]!!.jsonArray.map { it.jsonPrimitive.content }
         assertEquals(listOf("back"), allowed)
+    }
+
+    // --- INT-AK1: the system keys ----------------------------------------------------------------
+
+    @Test
+    fun `given ui_system_key when inspected then it offers home, recents and enter and nothing else`() {
+        assertEquals(setOf("ui_system_key"), ToolPolicy.SYSTEM_KEY_TOOLS)
+        val tool = catalog.find("ui_system_key")!!
+        assertEquals("device.ui", tool.capability)
+        assertEquals("press", tool.method)
+        assertEquals("device.ui.act", tool.permission)
+        assertEquals(setOf("key"), tool.args.keys)
+        val allowed = tool.args["key"]!!.jsonObject["enum"]!!.jsonArray.map { it.jsonPrimitive.content }
+        assertEquals(listOf("home", "recents", "enter"), allowed)
+        // the keys that stay out of the agent's reach: Back has its own tool, and the rest could not be read back or do too much
+        for (left in listOf("back", "lock", "power_dialog", "notifications", "quick_settings")) {
+            assertFalse("$left must not be a system key for the agent", left in allowed)
+        }
+        // the model is told the same three keys
+        val shown = catalog.specs().first { it.name == "ui_system_key" }.parameters["properties"]!!
+            .jsonObject["key"]!!.jsonObject["enum"]!!.jsonArray.map { it.jsonPrimitive.content }
+        assertEquals(allowed, shown)
+    }
+
+    @Test
+    fun `given a run that was not allowed system keys when its tools are chosen then ui_system_key is not among them`() {
+        val plain = catalog.forRun(savedTasks = false, systemKeys = false)
+        assertEquals(catalog.names() - ToolPolicy.TASK_TOOLS - ToolPolicy.SYSTEM_KEY_TOOLS, plain.names())
+        assertNull(plain.find("ui_system_key"))
+        assertEquals(plain.names().size, plain.specs().size)
+        assertEquals(plain.names().size, plain.wireSpecs().size)
+    }
+
+    @Test
+    fun `given each mix of saved tasks and system keys when the tools are chosen then each is shown only to a run that was given it`() {
+        val keysOnly = catalog.forRun(savedTasks = false, systemKeys = true)
+        assertNotNull(keysOnly.find("ui_system_key"))
+        assertNull(keysOnly.find("run_task"))
+        assertNull(keysOnly.find("task_status"))
+
+        val tasksOnly = catalog.forRun(savedTasks = true, systemKeys = false)
+        assertNull(tasksOnly.find("ui_system_key"))
+        assertNotNull(tasksOnly.find("run_task"))
+        assertNotNull(tasksOnly.find("task_status"))
+
+        assertEquals(catalog.names(), catalog.forRun(savedTasks = true, systemKeys = true).names())
+        assertTrue("the original is untouched", "ui_system_key" in catalog.names())
     }
 }

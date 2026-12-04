@@ -26,6 +26,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.ui.text.style.TextAlign
@@ -98,6 +99,9 @@ fun AgentChatHost(
     var refusal by remember { mutableStateOf<Refusal?>(null) }
     var starting by remember { mutableStateOf(false) }
     var setupOpen by remember { mutableStateOf(false) }
+    // INT-AK1: Home / Recents / Enter for the NEXT message only. Never saved with the chat and put back to off after every
+    // start, so the permission cannot linger unseen behind the closed setup panel (the summary line also names it while on)
+    var systemKeys by remember { mutableStateOf(false) }
     var tick by remember { mutableStateOf(0) }
     val scope = rememberCoroutineScope()
     val apps = rememberInstalledApps(graph)
@@ -143,6 +147,7 @@ fun AgentChatHost(
         val chosenApps = packages
         val chosenTasks = taskIds
         val model = chosenProfile
+        val allowKeys = systemKeys
         // only saved tasks that exist right now are handed over; the agent is never told about a deleted one
         val ticked = AgentChat.allowedTasks(chosenTasks, taskChoices)
         val devTasks = graph.devTasks.tasks.value
@@ -153,7 +158,7 @@ fun AgentChatHost(
                 // each macro's value names are read from its own file: off the main thread, and not at all when no task is ticked
                 val allowed: List<AgentRunStarter.AllowedTask> =
                     if (ticked.isEmpty()) emptyList() else withContext(graph.dispatchers.io) { TaskValueNames.allowed(ticked, devTasks) }
-                graph.agentRunStarter.start(text, chosenApps, model, JsonObject(emptyMap()), allowed)
+                graph.agentRunStarter.start(text, chosenApps, model, JsonObject(emptyMap()), allowed, allowKeys)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -166,6 +171,7 @@ fun AgentChatHost(
                         .withSetup(chosenApps, model, chosenTasks)
                     store.save(transcript)
                     goal = ""
+                    systemKeys = false // INT-AK1: it covered that one message only
                 }
                 is AhResult.Err -> refusal = Refusal(
                     ReasonCopy.text(started.error.reason) ?: START_FAILED,
@@ -216,6 +222,8 @@ fun AgentChatHost(
             onRemoveApp = { pkg -> packages = packages - pkg },
             onAddTask = { id -> if (id.isNotBlank() && id !in taskIds && taskIds.size < AgentChat.MAX_TASKS) taskIds = taskIds + id },
             onRemoveTask = { id -> taskIds = taskIds - id },
+            systemKeys = systemKeys,
+            onSystemKeys = { systemKeys = it },
             onPickProfile = { profileId = it },
             onOpenAiSettings = onOpenAiSettings,
         )
@@ -241,6 +249,9 @@ const val REFUSAL_TAG = "chat-refusal"
 
 /** Lets a journey test find the button under the "could not start" line. */
 const val REFUSAL_FIX_TAG = "chat-refusal-fix"
+
+/** INT-AK1: lets a journey test find the switch that allows Home, Recents and Enter for the next message. */
+const val SYSTEM_KEYS_TAG = "chat-system-keys"
 
 /** Why the last message could not start a run, in the catalog's words, and the button that would fix it (if any). */
 private data class Refusal(val text: String, val fix: ChatFix?)
@@ -369,6 +380,8 @@ private fun SetupStrip(
     onRemoveApp: (String) -> Unit,
     onAddTask: (String) -> Unit,
     onRemoveTask: (String) -> Unit,
+    systemKeys: Boolean,
+    onSystemKeys: (Boolean) -> Unit,
     onPickProfile: (String) -> Unit,
     onOpenAiSettings: () -> Unit,
 ) {
@@ -391,6 +404,7 @@ private fun SetupStrip(
                     appNames = packages.map { PickerModel.appLabel(apps, it) ?: "an app" },
                     taskNames = taskIds.map { PickerModel.taskName(taskChoices, it) ?: "a task" },
                     modelName = modelName,
+                    systemKeys = systemKeys,
                 ),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -437,6 +451,18 @@ private fun SetupStrip(
                     } else if (notYetAllowed.isNotEmpty()) {
                         TaskPickerButton(label = "", taskId = "", tasks = notYetAllowed, blankText = "+ Add a task", onPick = onAddTask)
                     }
+                }
+                // INT-AK1: off unless the person turns it on, and only for the next message
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Home, Recents and Enter", style = MaterialTheme.typography.labelLarge)
+                        Text(
+                            "Let the agent press these for your next message. Off unless you turn it on.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(checked = systemKeys, onCheckedChange = onSystemKeys, modifier = Modifier.testTag(SYSTEM_KEYS_TAG))
                 }
                 if (profiles.size > 1) {
                     Text("AI model", style = MaterialTheme.typography.labelLarge)

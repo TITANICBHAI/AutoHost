@@ -39,9 +39,20 @@ object AgentManifests {
         packages: List<String>,
         maxWallClockS: Long = DEFAULT_BUDGETS.maxWallClockS,
         tasks: List<String> = emptyList(),
+        systemKeys: Boolean = false,
     ): TaskManifest {
         val scope = buildJsonObject {
             put("packages", kotlinx.serialization.json.JsonArray(packages.map { JsonPrimitive(it) }))
+        }
+        // INT-AK1: Home / Recents / Enter need the spec's `allow_global` flag on the ACT grant (the phone refuses every key but
+        // Back without it). Only a request the person allowed system keys for carries it, and only on that one grant.
+        val actScope = if (systemKeys) {
+            buildJsonObject {
+                put("packages", kotlinx.serialization.json.JsonArray(packages.map { JsonPrimitive(it) }))
+                put("allow_global", true)
+            }
+        } else {
+            scope
         }
         val taskNeeds: List<CapabilityNeed> = if (tasks.isEmpty()) {
             emptyList()
@@ -64,7 +75,7 @@ object AgentManifests {
             needs = Needs(
                 capabilities = listOf(
                     CapabilityNeed("device.ui.observe", scope),
-                    CapabilityNeed("device.ui.act", scope),
+                    CapabilityNeed("device.ui.act", actScope),
                     CapabilityNeed("device.app.query", scope),
                     CapabilityNeed("device.app.launch", scope),
                     // ui.prompt is NOT implicit — it must be listed (§4.1); `{}` per the spec table
@@ -142,6 +153,8 @@ data class AgentConfig(
     val taskNames: Map<String, String> = emptyMap(),
     /** INT-E4: the value names each allowed task says it takes (id to names); the model may hand over only these. */
     val taskInputs: Map<String, List<String>> = emptyMap(),
+    /** INT-AK1: the person allowed Home / Recents / Enter for this request (`agent.system_keys`; absent or anything but true = off). */
+    val systemKeys: Boolean = false,
 ) {
     companion object {
         fun from(config: JsonObject): AgentConfig {
@@ -189,6 +202,7 @@ data class AgentConfig(
                     }
                     ?.toMap()
                     ?: emptyMap(),
+                systemKeys = str("system_keys")?.toBooleanStrictOrNull() ?: false,
             )
         }
 

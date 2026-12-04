@@ -238,4 +238,41 @@ class AgentManifestsTest {
         assertFalse(listed, listed.contains("\n"))
         assertTrue(listed, listed.length < 160)
     }
+
+    // --- INT-AK1: system keys (Home / Recents / Enter) -----------------------------------------------
+
+    @Test
+    fun `a run not allowed system keys carries no allow_global on any grant`() {
+        for (need in manifest.needs.capabilities) assertFalse(need.id, need.scope!!.containsKey("allow_global"))
+        val explicit = AgentManifests.synthesize(listOf("com.android.settings"), 600, emptyList(), systemKeys = false)
+        for (need in explicit.needs.capabilities) assertFalse(need.id, need.scope!!.containsKey("allow_global"))
+    }
+
+    @Test
+    fun `system keys put allow_global on the act grant and nowhere else`() {
+        val m = AgentManifests.synthesize(listOf("com.android.settings"), 600, listOf("daily.upload"), systemKeys = true)
+        val flagged = m.needs.capabilities.filter { it.scope!!.containsKey("allow_global") }.map { it.id }
+        assertEquals(listOf("device.ui.act"), flagged)
+        val act = m.needs.capabilities.single { it.id == "device.ui.act" }.scope!!
+        assertEquals("true", (act["allow_global"] as kotlinx.serialization.json.JsonPrimitive).content)
+        // no other flag came with it (coordinates stay off), and every device grant keeps the same package scope
+        assertFalse(act.containsKey("allow_coordinates"))
+        for (need in m.needs.capabilities.filter { it.id.startsWith("device.") }) {
+            val pkgs = (need.scope!!["packages"] as kotlinx.serialization.json.JsonArray)
+                .map { (it as kotlinx.serialization.json.JsonPrimitive).content }
+            assertEquals(listOf("com.android.settings"), pkgs)
+        }
+        assertEquals(6, m.needs.capabilities.size)
+    }
+
+    @Test
+    fun `config agent reads the system keys switch and anything but true is off`() {
+        fun read(json: String) = AgentConfig.from(Json.parseToJsonElement(json) as JsonObject).systemKeys
+        assertTrue(read("""{"agent":{"goal":"x","packages":["p"],"system_keys":true}}"""))
+        assertFalse(read("""{"agent":{"goal":"x","packages":["p"]}}"""))
+        assertFalse(read("""{"agent":{"goal":"x","packages":["p"],"system_keys":false}}"""))
+        assertFalse(read("""{"agent":{"goal":"x","packages":["p"],"system_keys":"yes"}}"""))
+        assertFalse(read("""{"agent":{"goal":"x","packages":["p"],"system_keys":1}}"""))
+        assertFalse(read("{}"))
+    }
 }

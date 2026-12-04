@@ -35,6 +35,11 @@ ALLOWLIST: dict[str, dict] = {
     "ui_set_text":      {"capability": "device.ui", "method": "set_text", "permission": "device.ui.act", "args": {"id?": {}, "selector?": {}, "text": {}, "verify?": {}}},
     "ui_scroll_until":  {"capability": "device.ui", "method": "scroll_until", "permission": "device.ui.act", "args": {"selector": {}, "direction": {"enum": ["up", "down"]}, "max_swipes?": {"max": 10}}},
     "ui_press":         {"capability": "device.ui", "method": "press", "permission": "device.ui.act", "args": {"key": {"enum": ["back"]}}},
+    # INT-AK1: the system keys. A run is shown this tool ONLY when the person switched system keys on for that request
+    # (the app hides it otherwise, the policy refuses it, and the phone-side grant lacks allow_global). Home, Recents and
+    # Enter only: not lock, not the power menu, not the notification shade or quick settings (a run reads only its own
+    # apps, so it could not read what those show).
+    "ui_system_key":    {"capability": "device.ui", "method": "press", "permission": "device.ui.act", "args": {"key": {"enum": ["home", "recents", "enter"]}}},
     "ui_hide_keyboard": {"capability": "device.ui", "method": "hide_keyboard", "permission": "device.ui.act", "args": {}},
     "app_launch":       {"capability": "device.app", "method": "launch", "permission": "device.app.launch", "args": {"package": {"enum_of": "run_packages"}}},
     "app_foreground":   {"capability": "device.app", "method": "foreground", "permission": "device.app.query", "args": {}},
@@ -69,6 +74,7 @@ DESCRIPTIONS: dict[str, str] = {
     "ui_set_text": "Type text into an editable element: id is its [n] number on the screen, or selector is the words it shows (never use this for passwords).",
     "ui_scroll_until": "Scroll in a direction until an element whose text or description contains the selector (the words it shows) is visible.",
     "ui_press": "Press a device key. Only 'back' is available.",
+    "ui_system_key": "Press a phone key that ui_press does not cover: 'home' (the home screen: you then see none of this run's apps until you open one again with app_launch), 'recents' (the list of recent apps) or 'enter' (the keyboard's action key: search, send, go or done, on the field that has the keyboard).",
     "ui_hide_keyboard": "Dismiss the on-screen keyboard if it is showing.",
     "app_launch": "Launch one of this run's target apps by package name.",
     "app_foreground": "Report which app is in the foreground (scope-filtered).",

@@ -121,11 +121,16 @@ object AgentChat {
     fun allowedTasks(ticked: List<String>, existing: List<TaskChoice>): List<TaskChoice> =
         ticked.distinct().mapNotNull { id -> existing.firstOrNull { it.taskId == id } }.take(MAX_TASKS)
 
-    /** "Apps: YouTube, Gemini · Tasks: Daily clip · Model: Work key": names only, never a package or an id. */
-    fun summaryLine(appNames: List<String>, taskNames: List<String>, modelName: String?): String {
+    /**
+     * "Apps: YouTube, Gemini · Tasks: Daily clip · Model: Work key": names only, never a package or an id. INT-AK1: when the
+     * person has allowed Home, Recents and Enter for the next message the line says so, so the choice is never hidden
+     * behind the closed setup panel.
+     */
+    fun summaryLine(appNames: List<String>, taskNames: List<String>, modelName: String?, systemKeys: Boolean = false): String {
         val parts = mutableListOf(if (appNames.isEmpty()) "No apps picked yet" else "Apps: " + appNames.joinToString(", "))
         if (taskNames.isNotEmpty()) parts += "Tasks: " + taskNames.joinToString(", ")
         if (!modelName.isNullOrBlank()) parts += "Model: $modelName"
+        if (systemKeys) parts += "May press Home, Recents, Enter"
         return parts.joinToString(" · ")
     }
 
@@ -270,6 +275,7 @@ object ToolPhrases {
         "ui_scroll_until" to "Scrolling to find something",
         "ui_set_text" to "Typing text",
         "ui_snapshot" to "Reading the screen",
+        "ui_system_key" to "Pressing a phone key",
         "ui_wait_for" to "Waiting for something to appear",
         "ui_wait_for_settle" to "Waiting for the screen to settle",
         "wait" to "Waiting a moment",

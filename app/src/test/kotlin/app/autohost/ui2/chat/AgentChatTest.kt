@@ -400,6 +400,19 @@ class AgentChatTest {
         assertEquals("Apps: Gemini · Tasks: Daily clip", AgentChat.summaryLine(listOf("Gemini"), listOf("Daily clip"), "  "))
     }
 
+    @Test fun `the setup line says when Home, Recents and Enter are on for the next message, and says nothing when they are off`() {
+        assertEquals(
+            "Apps: Gemini · Model: P1 · May press Home, Recents, Enter",
+            AgentChat.summaryLine(listOf("Gemini"), emptyList(), "P1", systemKeys = true),
+        )
+        assertEquals(
+            "No apps picked yet · May press Home, Recents, Enter",
+            AgentChat.summaryLine(emptyList(), emptyList(), null, systemKeys = true),
+        )
+        assertEquals("Apps: Gemini", AgentChat.summaryLine(listOf("Gemini"), emptyList(), null, systemKeys = false))
+        assertEquals("Apps: Gemini", AgentChat.summaryLine(listOf("Gemini"), emptyList(), null))
+    }
+
     private fun repoFile(relative: String): File {
         var dir: File? = File(System.getProperty("user.dir")).absoluteFile
         while (dir != null) {

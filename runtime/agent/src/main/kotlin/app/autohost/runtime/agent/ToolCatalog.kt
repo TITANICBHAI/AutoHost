@@ -39,6 +39,18 @@ class ToolCatalog private constructor(private val tools: Map<String, Tool>) {
     fun without(names: Set<String>): ToolCatalog = ToolCatalog(tools.filterKeys { it !in names })
 
     /**
+     * INT-AK1: the tools ONE run's model is shown: the catalog minus what that run was not given. No saved tasks means no
+     * `run_task` / `task_status` (INT-E1, INT-E3c); system keys not allowed means no `ui_system_key`. A hidden tool does not
+     * exist for the model, so a call to it fails as an unknown tool.
+     */
+    fun forRun(savedTasks: Boolean, systemKeys: Boolean): ToolCatalog {
+        var hidden = emptySet<String>()
+        if (!savedTasks) hidden = hidden + ToolPolicy.TASK_TOOLS
+        if (!systemKeys) hidden = hidden + ToolPolicy.SYSTEM_KEY_TOOLS
+        return without(hidden)
+    }
+
+    /**
      * The typed tool list for `ChatRequest.tools` (P13-10's loop builds the request from this). INT-A1: each tool's
      * `parameters` is a real object schema ([ToolSchema]); before, the catalog's own whitelist form was sent as it stood.
      */

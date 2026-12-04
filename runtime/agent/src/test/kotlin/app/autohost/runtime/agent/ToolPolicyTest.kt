@@ -327,4 +327,94 @@ class ToolPolicyTest {
         assertTrue(decision is ToolPolicy.Decision.Deny)
         assertEquals("INVALID_ARGS", (decision as ToolPolicy.Decision.Deny).code)
     }
+
+    // --- INT-AK1: ui_system_key (Home / Recents / Enter, only for a request the person allowed them for) ---
+
+    private fun keysCtx(packages: Set<String> = this.packages) = ToolPolicy.Context(packages, sensitivity, systemKeys = true)
+
+    private fun keyInput(key: String, foregroundPkg: String? = "com.normal.test", sessionAllowed: Set<String> = emptySet()) =
+        input("ui_system_key", argsJson = """{"key":"$key"}""", foregroundPkg = foregroundPkg, sessionAllowed = sessionAllowed)
+
+    @Test
+    fun `given a request that was not allowed system keys when any system key is checked then denied`() {
+        assertEquals(false, ToolPolicy.Context(packages, sensitivity).systemKeys)
+        for (key in listOf("home", "recents", "enter")) {
+            val decision = ToolPolicy.check(keyInput(key), ctx())
+            assertTrue("$key: $decision", decision is ToolPolicy.Decision.Deny)
+            assertEquals("CAPABILITY_NOT_GRANTED", (decision as ToolPolicy.Decision.Deny).reason)
+        }
+    }
+
+    @Test
+    fun `given system keys allowed when home or recents is checked then allowed, even over a blocked app (an escape, like back)`() {
+        for (key in listOf("home", "recents")) {
+            assertEquals(key, ToolPolicy.Decision.Allow, ToolPolicy.check(keyInput(key), keysCtx()))
+            assertEquals(key, ToolPolicy.Decision.Allow, ToolPolicy.check(keyInput(key, foregroundPkg = "com.bank.test"), keysCtx()))
+            assertEquals(key, ToolPolicy.Decision.Allow, ToolPolicy.check(keyInput(key, foregroundPkg = null), keysCtx()))
+        }
+    }
+
+    @Test
+    fun `given system keys allowed when enter is checked in a normal app of the run then allowed`() {
+        assertEquals(ToolPolicy.Decision.Allow, ToolPolicy.check(keyInput("enter"), keysCtx()))
+    }
+
+    @Test
+    fun `given system keys allowed when enter is checked in an unknown app then it asks, and the run list skips that ask for that app only`() {
+        val asked = ToolPolicy.check(keyInput("enter", foregroundPkg = "com.unknown.test"), keysCtx())
+        assertTrue(asked is ToolPolicy.Decision.Ask)
+        val listed = ToolPolicy.check(
+            keyInput("enter", foregroundPkg = "com.unknown.test", sessionAllowed = setOf("com.unknown.test")),
+            keysCtx(),
+        )
+        assertEquals(ToolPolicy.Decision.Allow, listed)
+        val other = ToolPolicy.check(
+            keyInput("enter", foregroundPkg = "com.unknown.test", sessionAllowed = setOf("com.normal.test")),
+            keysCtx(),
+        )
+        assertTrue(other is ToolPolicy.Decision.Ask)
+    }
+
+    @Test
+    fun `given system keys allowed when enter is checked over a blocked app then denied, and the run list does not help`() {
+        val decision = ToolPolicy.check(
+            keyInput("enter", foregroundPkg = "com.bank.test", sessionAllowed = setOf("com.bank.test")),
+            keysCtx(),
+        )
+        assertTrue(decision is ToolPolicy.Decision.Deny)
+        assertEquals("OBSERVATION_BLOCKED", (decision as ToolPolicy.Decision.Deny).reason)
+    }
+
+    @Test
+    fun `given system keys allowed when enter is checked outside the run's apps or with no known app then denied`() {
+        // the phone does not check which app the focused field is in for this key, so the policy does
+        val outside = ToolPolicy.check(keyInput("enter", foregroundPkg = "com.other.app"), keysCtx())
+        assertTrue(outside is ToolPolicy.Decision.Deny)
+        assertEquals("CAPABILITY_NOT_GRANTED", (outside as ToolPolicy.Decision.Deny).reason)
+        assertTrue(ToolPolicy.check(keyInput("enter", foregroundPkg = null), keysCtx()) is ToolPolicy.Decision.Deny)
+        // after Home the launcher is in front, and it is not one of the run's apps either
+        assertTrue(ToolPolicy.check(keyInput("enter", foregroundPkg = "com.android.launcher"), keysCtx()) is ToolPolicy.Decision.Deny)
+    }
+
+    @Test
+    fun `given system keys allowed when a key that is not a system key is checked then denied as invalid`() {
+        for (key in listOf("back", "lock", "power_dialog", "notifications", "quick_settings", "volume_up", "")) {
+            val decision = ToolPolicy.check(keyInput(key), keysCtx())
+            assertTrue("$key: $decision", decision is ToolPolicy.Decision.Deny)
+            assertEquals("INVALID_ARGS", (decision as ToolPolicy.Decision.Deny).code)
+        }
+    }
+
+    @Test
+    fun `given system keys allowed when ui_press is checked then it is still back only`() {
+        val home = ToolPolicy.check(
+            input("ui_press", argsJson = """{"key":"home"}""", foregroundPkg = "com.normal.test"),
+            keysCtx(),
+        )
+        assertTrue(home is ToolPolicy.Decision.Deny)
+        assertEquals(
+            ToolPolicy.Decision.Allow,
+            ToolPolicy.check(input("ui_press", argsJson = """{"key":"back"}""", foregroundPkg = "com.normal.test"), keysCtx()),
+        )
+    }
 }

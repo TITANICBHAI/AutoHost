@@ -26,6 +26,7 @@ import app.autohost.ui2.chat.ChatTranscript
 import app.autohost.ui2.chat.ChatTranscriptStore
 import app.autohost.ui2.chat.REFUSAL_FIX_TAG
 import app.autohost.ui2.chat.REFUSAL_TAG
+import app.autohost.ui2.chat.SYSTEM_KEYS_TAG
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -367,6 +368,33 @@ class AgentChatJourneyTest {
         assertFalse("a person with no saved tasks sees no empty tasks section", shown("Saved tasks the agent may start"))
         clickText("Done")
         waitUntilGone("Apps the agent may use")
+    }
+
+    // ---- INT-AK1: Home, Recents and Enter, for the next message only ---------------------------------------------------------
+
+    @Test fun `the system keys switch starts off, is named in the setup line while on, and turns off again`() = withChat(
+        seed = {
+            app.graph.aiProfileStore.save(listOf(profile))
+            runBlocking { app.graph.refreshAiFacts(enabled = true, profiles = listOf(profile), cleartextLoopback = false) }
+            saveChat(ChatTranscript(packages = listOf(app.packageName), profileId = "p1"))
+        },
+    ) {
+        waitForText("Model: P1", substring = true)
+        assertFalse("off until the person says so", shown("May press Home", substring = true))
+        clickText("Change")
+        waitForText("Home, Recents and Enter")
+        assertFalse("still off when the panel opens", shown("May press Home", substring = true))
+        assertFalse("no key names from the tool list for ordinary people", shown("ui_system_key", substring = true))
+        at("turn the switch on") {
+            compose.onNode(hasTestTag(SYSTEM_KEYS_TAG)).performSemanticsAction(SemanticsActions.OnClick)
+        }
+        waitForText("May press Home, Recents, Enter", substring = true)
+        at("turn the switch off") {
+            compose.onNode(hasTestTag(SYSTEM_KEYS_TAG)).performSemanticsAction(SemanticsActions.OnClick)
+        }
+        at("the setup line stops naming the keys") {
+            compose.waitUntil(timeoutMillis = 40_000) { !shown("May press Home", substring = true) }
+        }
     }
 
     // ---- INT-E2: the saved tasks the agent may start ---------------------------------------------------------------------

@@ -24,7 +24,6 @@ import app.autohost.runtime.agent.ObservationFilter
 import app.autohost.runtime.agent.RunBudget
 import app.autohost.runtime.agent.ToolCatalog
 import app.autohost.runtime.agent.ToolPipeline
-import app.autohost.runtime.agent.ToolPolicy
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.withContext
@@ -82,10 +81,9 @@ class AgentLoopFactory(
             gateway.chat(agentConfig.provider ?: "", request, budget.remainingWallClockMs())
         }
 
-        // INT-E1: with no saved tasks allowed, the model is not even shown run_task (INT-E3c: nor task_status)
-        val catalog = ToolCatalog.load().let { loaded ->
-            if (agentConfig.tasks.isEmpty()) loaded.without(ToolPolicy.TASK_TOOLS) else loaded
-        }
+        // INT-E1: with no saved tasks allowed, the model is not even shown run_task (INT-E3c: nor task_status).
+        // INT-AK1: and with system keys not allowed for this request, it is not shown ui_system_key either
+        val catalog = ToolCatalog.load().forRun(savedTasks = agentConfig.tasks.isNotEmpty(), systemKeys = agentConfig.systemKeys)
         val pipeline = ToolPipeline(
             catalog = catalog,
             transport = transport,
@@ -95,6 +93,7 @@ class AgentLoopFactory(
             taskNames = agentConfig.taskNames,
             taskInputs = agentConfig.taskInputs.mapValues { it.value.toSet() },
             taskRuns = taskRuns,
+            systemKeys = agentConfig.systemKeys,
             sensitivity = sensitivity,
             foregroundSource = { foregroundOf(transport) },
             revalidator = { _, target ->

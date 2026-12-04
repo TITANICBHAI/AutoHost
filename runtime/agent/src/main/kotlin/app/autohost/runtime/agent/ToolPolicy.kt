@@ -21,6 +21,8 @@ import kotlinx.serialization.json.JsonObject
  *  3. non-act tools (observe/query/launch): a BLOCKED destination denies; otherwise Allow
  *     (the observation floor already filtered reads; `app_launch` allows for `p ∈ P` per §6)
  *  4. `ui_press` allows `back` only (the escape rule — the agent must not be trapped)
+ *  4b. `ui_system_key` (INT-AK1): denied unless the person allowed system keys for this request; Home and Recents then
+ *      allow (escapes, like Back), Enter works only inside one of the run's apps and asks in an unknown app
  *  5. an id-resolved target outside the run's packages P → Deny CAPABILITY_NOT_GRANTED
  *  6. effective sensitivity = stricter of (foreground, target) — BLOCKED → Deny
  *     OBSERVATION_BLOCKED
@@ -45,6 +47,12 @@ object ToolPolicy {
     /** INT-E3c: the tools that only make sense with saved tasks; a run with none allowed is not shown them. */
     val TASK_TOOLS: Set<String> = setOf(RUN_TASK, TASK_STATUS)
 
+    /** INT-AK1: the tool that presses Home, Recents or Enter. Only a request the person allowed system keys for is shown it, or may use it. */
+    const val SYSTEM_KEY = "ui_system_key"
+
+    /** INT-AK1: the tools a run that was not allowed system keys is not shown. */
+    val SYSTEM_KEY_TOOLS: Set<String> = setOf(SYSTEM_KEY)
+
     /**
      * The session allow-list entry for one saved task. A package name never contains a colon, so a task entry
      * and an app entry can never be the same string.
@@ -65,6 +73,7 @@ object ToolPolicy {
     data class Context(
         val packages: Set<String>,       // the run's granted packages P
         val sensitivity: AppSensitivity,
+        val systemKeys: Boolean = false, // INT-AK1: the person allowed Home / Recents / Enter for this request (default off)
     )
 
     sealed interface Decision {
@@ -116,6 +125,8 @@ object ToolPolicy {
             }
             return Decision.Allow
         }
+        // 4b. INT-AK1: the system keys
+        if (input.tool.name == SYSTEM_KEY) return checkSystemKey(input, context)
         // 5. the target must be inside the run's packages (the id-carrying defence in §5.2 (4))
         if (input.targetPkg != null && input.targetPkg !in context.packages) {
             return Decision.Deny(
@@ -153,6 +164,43 @@ object ToolPolicy {
             }
         }
         return Decision.Allow
+    }
+
+    /**
+     * INT-AK1: Home, Recents and Enter, for a run the person allowed system keys for. The catalog hides the tool from every
+     * other run, the phone refuses the keys without `allow_global`, and this refuses it a third time in case a call
+     * arrives anyway.
+     *  - Home and Recents are escapes like Back: they change nothing on the screen and are the way out of a stuck or blocked
+     *    app, so a blocked app on screen does not stop them.
+     *  - Enter presses the keyboard's action key on whatever field has the focus, which can send or submit, so it is treated
+     *    like a tap. The phone does not check which app that field is in, so this does: it works only inside one of the run's
+     *    apps, never in a blocked app, and in an unknown app it asks first (the run's "Allow for this run" list skips that ask).
+     */
+    private fun checkSystemKey(input: Input, context: Context): Decision {
+        if (!context.systemKeys) {
+            return Decision.Deny("PERMISSION_DENIED", "CAPABILITY_NOT_GRANTED", "system keys were not allowed for this request")
+        }
+        return when (input.args?.str("key")) {
+            "home", "recents" -> Decision.Allow
+            "enter" -> {
+                val foreground = input.foregroundPkg
+                if (foreground == null || foreground !in context.packages) {
+                    Decision.Deny(
+                        "PERMISSION_DENIED", "CAPABILITY_NOT_GRANTED",
+                        "Enter works only inside one of this run's apps: open one first",
+                    )
+                } else {
+                    when (context.sensitivity.classify(foreground)) {
+                        AppTier.BLOCKED -> Decision.Deny("PERMISSION_DENIED", "OBSERVATION_BLOCKED", "the blocked app is on screen")
+                        AppTier.CAUTIOUS ->
+                            if (foreground in input.sessionAllowed) Decision.Allow
+                            else Decision.Ask("unknown app — pressing Enter requires approval")
+                        else -> Decision.Allow
+                    }
+                }
+            }
+            else -> Decision.Deny("INVALID_ARGS", null, "only home, recents and enter are system keys")
+        }
     }
 
     /** The label-hint vocabulary (§6); English-first v1, other languages UNVERIFIED. */

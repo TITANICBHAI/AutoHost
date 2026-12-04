@@ -66,7 +66,7 @@ Notes on the less obvious rows:
 
 ## What this says
 
-1. On raw reach OpenDroid is wider (134 against our 20 agent tools), but 30 of its actions are app-specific launchers or intents.
+1. On raw reach OpenDroid is wider (134 against our 21 agent tools, one of them, the system keys, shown only when the person allows it), but 30 of its actions are app-specific launchers or intents.
    AutoHost reaches the same places by driving the app's own screens through accessibility nodes, which needs no per-app code.
 2. The biggest honest gap is not missing platform work. It is that **53 actions exist as capabilities but not as macro steps or agent tools.**
 3. The 26 real gaps are mostly small. The exceptions are the model-backed ones (4) and agent memory (4).
@@ -74,7 +74,7 @@ Notes on the less obvious rows:
 ## Gaps worth closing, ranked by value for effort
 
 1. **Wire platform capabilities into macros and the agent** (53 actions): notifications read/dismiss (waiting for one is done: INT-N6c), clipboard, open link and settings,
-   volume/DND/flashlight, and the system keys for the agent (needs the `allow_global` flag in agent grants and a policy review).
+   volume/DND/flashlight. (The agent's system keys Home, Recents and Enter are done since INT-AK1, ADR-105: opt-in per message, off by default.)
 2. **A model-backed capability** (`ai.llm` plus Python `llm.chat`): unlocks TRANSLATE, SUMMARIZE_URL, FACT_CHECK, GET_MORNING_BRIEFING and
    screenshot understanding with a model. Needs its own ADR: off by default, bring-your-own-key, opt-in per provider.
 3. **Media keys** (4 actions): play/pause/next/previous through `AudioManager`; small and useful in routines.

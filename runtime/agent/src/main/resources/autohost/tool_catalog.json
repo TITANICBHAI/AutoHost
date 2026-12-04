@@ -241,6 +241,23 @@
   },
   {
    "args": {
+    "key": {
+     "enum": [
+      "home",
+      "recents",
+      "enter"
+     ]
+    }
+   },
+   "capability": "device.ui",
+   "description": "Press a phone key that ui_press does not cover: 'home' (the home screen: you then see none of this run's apps until you open one again with app_launch), 'recents' (the list of recent apps) or 'enter' (the keyboard's action key: search, send, go or done, on the field that has the keyboard).",
+   "method": "press",
+   "name": "ui_system_key",
+   "permission": "device.ui.act",
+   "spec_risk": "low"
+  },
+  {
+   "args": {
     "selector": {},
     "timeout_ms?": {
      "max": 10000

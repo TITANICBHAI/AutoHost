@@ -53,6 +53,8 @@ class ToolPipeline(
     private val pauser: Pauser = Pauser { ms -> delay(ms) },
     /** INT-E3c: how the pipeline waits for a saved task this run started; null = the app gave none (`task_status` then says so). */
     private val taskRuns: TaskRuns? = null,
+    /** INT-AK1: the person allowed Home / Recents / Enter for this request (default off; the policy refuses `ui_system_key` otherwise). */
+    private val systemKeys: Boolean = false,
 ) : AgentLoop.ToolExecutor {
 
     data class Config(
@@ -177,7 +179,7 @@ class ToolPipeline(
         }
         val decision = ToolPolicy.check(
             ToolPolicy.Input(tool, args, target.pkg, foreground, target.label, target.isPassword, allowedForThisCall(tool, args)),
-            ToolPolicy.Context(packages, sensitivity),
+            ToolPolicy.Context(packages, sensitivity, systemKeys),
         )
         log.on("policy", buildJsonObject {
             put("tool", tool.name)
@@ -305,10 +307,11 @@ class ToolPipeline(
     private suspend fun askUser(tool: ToolCatalog.Tool, target: TargetInfo, args: JsonObject): Approval {
         val subject = target.label ?: target.pkg ?: tool.name
         val withValues = tool.name == ToolPolicy.RUN_TASK && args.containsKey("inputs")
-        val message = if (tool.name == ToolPolicy.RUN_TASK) {
-            "Start the saved task \"${subject.take(40)}\"?" + valuesText(args)
-        } else {
-            "Allow ${tool.name} on \"${subject.take(40)}\"?"
+        val message = when (tool.name) {
+            ToolPolicy.RUN_TASK -> "Start the saved task \"${subject.take(40)}\"?" + valuesText(args)
+            // INT-AK1: Enter has no label and no app name of its own; the person can see the open app on the phone
+            ToolPolicy.SYSTEM_KEY -> "Press Enter in the open app? It sends or searches whatever is typed there."
+            else -> "Allow ${tool.name} on \"${subject.take(40)}\"?"
         }
         // INT-E4: with values there is no "Allow for this run": each set of values is asked about on its own
         val offered = if (withValues) config.approvalChoices.filter { it != ALLOW_FOR_RUN } else config.approvalChoices

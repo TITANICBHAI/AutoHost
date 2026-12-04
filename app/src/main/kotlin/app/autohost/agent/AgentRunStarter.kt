@@ -62,6 +62,8 @@ class AgentRunStarter(
      *   they override the defaults field-by-field; never a key, token or secret (§4.2).
      * @param tasks INT-E1: the saved tasks the agent may start in this run (empty = it may start none, the default).
      *   They become the run's `tasks.run` grant (scope = exactly these ids) and the `run_task` tool's allowed list.
+     * @param systemKeys INT-AK1: the person allowed Home / Recents / Enter for this one request (default off). It adds the
+     *   spec's `allow_global` flag to the run's `device.ui.act` grant and shows the model the `ui_system_key` tool.
      */
     fun start(
         goal: String,
@@ -69,10 +71,11 @@ class AgentRunStarter(
         profileId: String?,
         agentOverride: JsonObject = JsonObject(emptyMap()),
         tasks: List<AllowedTask> = emptyList(),
+        systemKeys: Boolean = false,
     ): AhResult<RunRecord> {
-        val config = configFor(goal, packages, profileId, agentOverride, tasks)
+        val config = configFor(goal, packages, profileId, agentOverride, tasks, systemKeys)
         val agentConfig = AgentConfig.from(config)
-        val manifest = AgentManifests.synthesize(packages, agentConfig.budgets.maxWallClockS, agentConfig.tasks)
+        val manifest = AgentManifests.synthesize(packages, agentConfig.budgets.maxWallClockS, agentConfig.tasks, agentConfig.systemKeys)
         val grants = grantsFor(manifest, config)
         val android = androidFacts()
         val facts = AgentPreflight.Facts(
@@ -121,11 +124,14 @@ class AgentRunStarter(
             profileId: String?,
             agentOverride: JsonObject,
             tasks: List<AllowedTask>,
+            systemKeys: Boolean = false,
         ): JsonObject {
             val agentObject = buildJsonObject {
                 put("goal", goal)
                 put("packages", JsonArray(packages.map { JsonPrimitive(it) }))
                 profileId?.let { put("provider", it) }
+                // INT-AK1: written only when the person allowed it; an absent key reads as off
+                if (systemKeys) put("system_keys", true)
                 if (tasks.isNotEmpty()) {
                     put("tasks", JsonArray(tasks.map { JsonPrimitive(it.id) }))
                     put("task_names", buildJsonObject { tasks.forEach { put(it.id, it.name) } })
