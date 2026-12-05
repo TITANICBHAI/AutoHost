@@ -1,0 +1,14 @@
+ok   small-01-welcome 480x852 px, 57877 bytes, 260 colours, via window draw | captureToImage failed and is skipped from now on: ComposeTimeoutException: Condition still not satisfied after 2000 ms [WindowCapture_androidKt.waitUntil:178 < WindowCapture_androidKt.forceRedraw:124 < WindowCapture_androidKt.captureRegionToImage$lambda$1$lambda$0:49 < WindowCapture_androidKt.withDrawingEnabled:89 < WindowCapture_androidKt.captureRegionToImage$lambda$1:47 < WindowCapture_androidKt.runWithRetryWhenNoData:64 < WindowCapture_androidKt.captureRegionToImage:45]
+ok   small-02-step-1 480x852 px, 51701 bytes, 230 colours, via window draw
+ok   small-03-step-2 480x852 px, 53056 bytes, 215 colours, via window draw
+ok   small-04-step-3 480x852 px, 35796 bytes, 174 colours, via window draw
+ok   small-05-step-4 480x852 px, 43147 bytes, 179 colours, via window draw
+ok   small-06-step-5 480x852 px, 47623 bytes, 206 colours, via window draw
+ok   small-07-step-6 480x852 px, 41013 bytes, 173 colours, via window draw
+ok   small-08-almost-there 480x852 px, 42043 bytes, 189 colours, via window draw
+ok   small-09-tab-tasks 480x852 px, 54781 bytes, 291 colours, via window draw
+ok   small-10-tab-agent 480x852 px, 72044 bytes, 305 colours, via window draw
+ok   small-11-tab-build 480x852 px, 64078 bytes, 249 colours, via window draw
+ok   small-12-tab-activity 480x852 px, 46153 bytes, 185 colours, via window draw
+ok   small-13-tab-settings 480x852 px, 66702 bytes, 302 colours, via window draw
+ok   small-14-phone-allows 480x852 px, 77648 bytes, 332 colours, via window draw

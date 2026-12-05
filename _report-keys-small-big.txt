@@ -1,0 +1,21 @@
+font scale 1.3 requested
+window 480x852 px, font scale 1.3, night bits 16
+ok   keys-small-big-01-tab-tasks 480x852 px, 59940 bytes, 305 colours, via window draw | captureToImage failed and is skipped from now on: ComposeTimeoutException: Condition still not satisfied after 2000 ms [WindowCapture_androidKt.waitUntil:178 < WindowCapture_androidKt.forceRedraw:124 < WindowCapture_androidKt.captureRegionToImage$lambda$1$lambda$0:49 < WindowCapture_androidKt.withDrawingEnabled:89 < WindowCapture_androidKt.captureRegionToImage$lambda$1:47 < WindowCapture_androidKt.runWithRetryWhenNoData:64 < WindowCapture_androidKt.captureRegionToImage:45]
+ok   keys-small-big-02-tab-agent 480x852 px, 62084 bytes, 282 colours, via window draw
+ok   keys-small-big-03-tab-build 480x852 px, 65044 bytes, 253 colours, via window draw
+ok   keys-small-big-04-tab-activity 480x852 px, 56306 bytes, 261 colours, via window draw
+ok   keys-small-big-05-tab-settings 480x852 px, 64421 bytes, 294 colours, via window draw
+ok   keys-small-big-06-settings-middle 480x852 px, 69570 bytes, 274 colours, via window draw
+ok   keys-small-big-07-settings-bottom 480x852 px, 77477 bytes, 270 colours, via window draw
+ok   keys-small-big-08-ai-settings 480x852 px, 41897 bytes, 164 colours, via window draw
+ok   keys-small-big-09-ai-settings-add 480x852 px, 58876 bytes, 213 colours, via window draw
+ok   keys-small-big-10-macro-editor 480x852 px, 47278 bytes, 232 colours, via window draw
+ok   keys-small-big-11-macro-editor-bottom 480x852 px, 52107 bytes, 266 colours, via window draw
+ok   keys-small-big-12-agent-conversation 480x852 px, 62084 bytes, 282 colours, via window draw
+ok   keys-small-big-13-schedules 480x852 px, 35999 bytes, 157 colours, via window draw
+ok   keys-small-big-14-health 480x852 px, 64491 bytes, 275 colours, via window draw
+ok   keys-small-big-15-surfaces 480x852 px, 73081 bytes, 316 colours, via window draw
+ok   keys-small-big-16-surfaces-bottom 480x852 px, 62187 bytes, 284 colours, via window draw
+ok   keys-small-big-17-templates 480x852 px, 67745 bytes, 271 colours, via window draw
+ok   keys-small-big-18-old-ask 480x852 px, 62897 bytes, 203 colours, via window draw
+ok   keys-small-big-19-runs 480x852 px, 47968 bytes, 197 colours, via window draw

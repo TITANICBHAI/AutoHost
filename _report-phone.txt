@@ -1,0 +1,14 @@
+ok   phone-01-welcome 540x1170 px, 68310 bytes, 308 colours, via window draw | captureToImage failed and is skipped from now on: ComposeTimeoutException: Condition still not satisfied after 2000 ms [WindowCapture_androidKt.waitUntil:178 < WindowCapture_androidKt.forceRedraw:124 < WindowCapture_androidKt.captureRegionToImage$lambda$1$lambda$0:49 < WindowCapture_androidKt.withDrawingEnabled:89 < WindowCapture_androidKt.captureRegionToImage$lambda$1:47 < WindowCapture_androidKt.runWithRetryWhenNoData:64 < WindowCapture_androidKt.captureRegionToImage:45]
+ok   phone-02-step-1 540x1170 px, 53068 bytes, 233 colours, via window draw
+ok   phone-03-step-2 540x1170 px, 54266 bytes, 224 colours, via window draw
+ok   phone-04-step-3 540x1170 px, 38114 bytes, 174 colours, via window draw
+ok   phone-05-step-4 540x1170 px, 43566 bytes, 174 colours, via window draw
+ok   phone-06-step-5 540x1170 px, 48429 bytes, 198 colours, via window draw
+ok   phone-07-step-6 540x1170 px, 42319 bytes, 169 colours, via window draw
+ok   phone-08-almost-there 540x1170 px, 42798 bytes, 187 colours, via window draw
+ok   phone-09-tab-tasks 540x1170 px, 57578 bytes, 297 colours, via window draw
+ok   phone-10-tab-agent 540x1170 px, 89542 bytes, 335 colours, via window draw
+ok   phone-11-tab-build 540x1170 px, 79016 bytes, 265 colours, via window draw
+ok   phone-12-tab-activity 540x1170 px, 45847 bytes, 192 colours, via window draw
+ok   phone-13-tab-settings 540x1170 px, 103739 bytes, 353 colours, via window draw
+ok   phone-14-phone-allows 540x1170 px, 109216 bytes, 447 colours, via window draw
