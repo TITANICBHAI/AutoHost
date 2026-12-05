@@ -1,4 +1,4 @@
-# CI digest - run 108 - branch work/s02-green - commit 43b4119
+# CI digest - run 109 - branch work/s02-green - commit 28abc7a
 tests step outcome: success
 
 ## Verdict: GREEN - 2121 tests ran, 0 failed, 0 Kotlin compile errors, 0 failed Gradle tasks, 4 modules with no results
@@ -40,7 +40,7 @@ tests step outcome: success
 - runtime/js: 41 / 0 / 0
 
 ## Where the time went (finished tasks only; a task stopped by the timeout leaves no timings)
-- app: 50 s of test time
+- app: 51 s of test time
 - core/llm: 32 s of test time
 - capabilities/browser: 20 s of test time
 - capabilities/shell: 3 s of test time
