@@ -29,6 +29,12 @@ data class ProviderProfile(
     val egressAcceptedAtMs: Long? = null,
     val connectTimeoutMs: Int = 10_000,
     val readTimeoutMs: Int = 60_000,
+    /**
+     * INT-V1 (ADR-106): the person lets pictures of the screen go to this provider (the agent's screenshot tool). Off by
+     * default and separate from [egressAcceptedAtMs], which covers text only. The model must really accept pictures: a
+     * text-only model answers HTTP 400.
+     */
+    val sendScreenshots: Boolean = false,
 ) {
     init {
         require(ID_REGEX.matches(id)) { "profile id must match $ID_REGEX" }

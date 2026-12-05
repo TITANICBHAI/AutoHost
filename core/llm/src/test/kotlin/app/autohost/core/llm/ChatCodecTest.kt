@@ -6,8 +6,10 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -226,5 +228,66 @@ class ChatCodecTest {
     fun `given a Retry-After header when parsed then milliseconds capped by the policy seam later`() {
         assertEquals(20_000L, ChatCodec.parseRetryAfterMs(mapOf("Retry-After" to "20")))
         assertEquals(null, ChatCodec.parseRetryAfterMs(mapOf("Retry-After" to "later")))
+    }
+
+    // ---- INT-V1: pictures in a user message ------------------------------------------------------
+
+    private fun firstContent(message: ChatMessage): kotlinx.serialization.json.JsonElement {
+        val wire = ChatCodec.encodeRequest(ChatRequest("m", listOf(message), maxOutputTokens = 10), "max_tokens")
+        return wire["messages"]!!.jsonArray[0].jsonObject["content"]!!
+    }
+
+    @Test
+    fun `a user message without pictures keeps the plain string form`() {
+        // jsonPrimitive would throw if the content were a list of parts
+        assertEquals("hello", firstContent(ChatMessage.User("hello")).jsonPrimitive.content)
+    }
+
+    @Test
+    fun `a user message with a picture becomes a text part and an image part with a data address`() {
+        val parts = firstContent(ChatMessage.User("look", listOf(ChatImage("image/jpeg", "QUJD")))).jsonArray
+        assertEquals(2, parts.size)
+        assertEquals("text", parts[0].jsonObject["type"]!!.jsonPrimitive.content)
+        assertEquals("look", parts[0].jsonObject["text"]!!.jsonPrimitive.content)
+        assertEquals("image_url", parts[1].jsonObject["type"]!!.jsonPrimitive.content)
+        assertEquals(
+            "data:image/jpeg;base64,QUJD",
+            parts[1].jsonObject["image_url"]!!.jsonObject["url"]!!.jsonPrimitive.content,
+        )
+    }
+
+    @Test
+    fun `every picture of a message gets its own part and the order is kept`() {
+        val parts = firstContent(
+            ChatMessage.User("two", listOf(ChatImage("image/png", "QQ=="), ChatImage("image/webp", "Qg=="))),
+        ).jsonArray
+        assertEquals(3, parts.size)
+        val urls = parts.drop(1).map { it.jsonObject["image_url"]!!.jsonObject["url"]!!.jsonPrimitive.content }
+        assertEquals(listOf("data:image/png;base64,QQ==", "data:image/webp;base64,Qg=="), urls)
+    }
+
+    @Test
+    fun `a picture never shows its bytes when it is turned into text`() {
+        val image = ChatImage("image/png", "QUJD".repeat(1000))
+        assertFalse(image.toString().contains("QUJD"))
+        assertTrue(image.toString().contains("4000"))
+        assertFalse(ChatMessage.User("x", listOf(image)).toString().contains("QUJD"))
+    }
+
+    @Test
+    fun `a picture must be a known type, base64 text with no breaks, and not too big`() {
+        assertThrows(IllegalArgumentException::class.java) { ChatImage("text/html", "QUJD") }
+        assertThrows(IllegalArgumentException::class.java) { ChatImage("image/png", "") }
+        assertThrows(IllegalArgumentException::class.java) { ChatImage("image/png", "QUJD\nQUJD") }
+        assertThrows(IllegalArgumentException::class.java) { ChatImage("image/png", "QUJD QUJD") }
+        assertThrows(IllegalArgumentException::class.java) { ChatImage("image/png", "A".repeat(ChatImage.MAX_BASE64_CHARS + 1)) }
+        assertEquals(ChatImage.MAX_BASE64_CHARS, ChatImage("image/png", "A".repeat(ChatImage.MAX_BASE64_CHARS)).base64.length)
+    }
+
+    @Test
+    fun `a message holds at most four pictures`() {
+        val image = ChatImage("image/png", "QUJD")
+        assertEquals(4, ChatMessage.User("ok", List(4) { image }).images.size)
+        assertThrows(IllegalArgumentException::class.java) { ChatMessage.User("too many", List(5) { image }) }
     }
 }

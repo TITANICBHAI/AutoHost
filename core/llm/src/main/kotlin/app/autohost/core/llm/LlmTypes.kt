@@ -22,9 +22,44 @@ data class ChatRequest(
     val temperature: Double? = null,
 )
 
+/**
+ * INT-V1 (ADR-106): one picture for the model to look at, already encoded: [base64] is the text form of PNG, JPEG or WebP
+ * bytes with no line breaks. It is a picture of the person's phone, so it is never logged, stored or put in a run record:
+ * [toString] says only the type and the size, so an accidental `"$message"` cannot leak it.
+ */
+data class ChatImage(val mimeType: String, val base64: String) {
+    init {
+        require(mimeType in MIME_TYPES) { "image type must be one of $MIME_TYPES" }
+        require(base64.isNotEmpty()) { "image is empty" }
+        require(base64.length <= MAX_BASE64_CHARS) { "image is bigger than $MAX_BASE64_CHARS characters of base64" }
+        require(base64.all { it in 'A'..'Z' || it in 'a'..'z' || it in '0'..'9' || it == '+' || it == '/' || it == '=' }) {
+            "image is not base64 text"
+        }
+    }
+
+    override fun toString(): String = "ChatImage($mimeType, ${base64.length} chars)"
+
+    companion object {
+        val MIME_TYPES: Set<String> = setOf("image/png", "image/jpeg", "image/webp")
+
+        /** The most base64 text one picture may be (about 3 MB of image bytes); a bigger one cannot be built. */
+        const val MAX_BASE64_CHARS: Int = 4_000_000
+    }
+}
+
 sealed interface ChatMessage {
     data class System(val text: String) : ChatMessage
-    data class User(val text: String) : ChatMessage
+
+    /** [images] are pictures sent with the text (INT-V1); empty for every ordinary message, and then the wire form is the plain string it always was. */
+    data class User(val text: String, val images: List<ChatImage> = emptyList()) : ChatMessage {
+        init {
+            require(images.size <= MAX_IMAGES) { "a message holds at most $MAX_IMAGES pictures" }
+        }
+
+        companion object {
+            const val MAX_IMAGES: Int = 4
+        }
+    }
 
     /** [text] is null for a pure tool-call turn. */
     data class Assistant(val text: String?, val toolCalls: List<ToolCall> = emptyList()) : ChatMessage

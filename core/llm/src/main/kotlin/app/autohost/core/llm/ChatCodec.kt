@@ -60,7 +60,21 @@ object ChatCodec {
 
     private fun encodeMessage(m: ChatMessage): JsonObject = when (m) {
         is ChatMessage.System -> buildJsonObject { put("role", "system"); put("content", m.text) }
-        is ChatMessage.User -> buildJsonObject { put("role", "user"); put("content", m.text) }
+        is ChatMessage.User -> buildJsonObject {
+            put("role", "user")
+            if (m.images.isEmpty()) {
+                put("content", m.text)
+            } else {
+                // INT-V1: the OpenAI-compatible form for a picture: a list of parts, the text first, then each picture as a data address
+                put("content", buildJsonArray {
+                    add(buildJsonObject { put("type", "text"); put("text", m.text) })
+                    for (image in m.images) add(buildJsonObject {
+                        put("type", "image_url")
+                        put("image_url", buildJsonObject { put("url", "data:${image.mimeType};base64,${image.base64}") })
+                    })
+                })
+            }
+        }
         is ChatMessage.Assistant -> buildJsonObject {
             put("role", "assistant")
             m.text?.let { put("content", it) }
