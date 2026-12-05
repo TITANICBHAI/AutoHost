@@ -141,6 +141,12 @@ class MacroEditorJourneyTest {
         waitUntilGone("Search")
     }
 
+    @Test fun `several times a day is in the when menu and asks for its times in words`() = withEditor {
+        chooseWhen("Every day at a time", "Several times a day")
+        waitForText("Times (24 h, with commas)")
+        assertFalse("the box is for times, not for a rule name", shown("time.daily", substring = true))
+    }
+
     // Several tests, not one: run 40 added all eleven steps in one editor and the eleventh "+ Add step" click missed, most
     // likely because the page had grown taller than the 3600 dp window (a click below the window hits nothing). The menu
     // now has nineteen kinds, so they are split into groups of at most six, named here, and the last test of this block

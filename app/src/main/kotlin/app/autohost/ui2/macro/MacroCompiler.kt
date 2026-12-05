@@ -13,7 +13,20 @@ import kotlinx.serialization.json.putJsonObject
 /** A trigger rule ready to be stored (the same fields the Triggers editor writes). */
 data class TriggerRuleSpec(val source: String, val params: JsonObject, val cooldownSeconds: Long, val debounceMs: Long, val busyPolicy: String)
 
-data class CompiledMacro(val taskId: String, val folderName: String, val taskJson: String, val flowJson: String, val rule: TriggerRuleSpec)
+/**
+ * A macro ready to be stored. [rule] is its first trigger rule; [moreRules] holds the rest when it runs at several times a
+ * day (INT-M1: one `time.daily` rule per time, so the trigger engine needs no change). Save stores [rules], all of them.
+ */
+data class CompiledMacro(
+    val taskId: String,
+    val folderName: String,
+    val taskJson: String,
+    val flowJson: String,
+    val rule: TriggerRuleSpec,
+    val moreRules: List<TriggerRuleSpec> = emptyList(),
+) {
+    val rules: List<TriggerRuleSpec> get() = listOf(rule) + moreRules
+}
 
 sealed interface MacroResult {
     data class Ok(val compiled: CompiledMacro) : MacroResult
@@ -263,6 +276,7 @@ object MacroCompiler {
                 ParamKind.TIME -> if (!TIME.matches(v)) out += "${p.label} must look like 07:30."
                 ParamKind.NUMBER -> if (v.toIntOrNull()?.let { it >= 1 } != true) out += "${p.label} must be a whole number of 1 or more."
                 ParamKind.PACKAGE -> if (!PACKAGE.matches(v)) out += "${p.label}: choose an app from the list."
+                ParamKind.TIMES -> out += timesProblems(p.label, v)
                 ParamKind.TEXT -> Unit
             }
         }
@@ -276,16 +290,44 @@ object MacroCompiler {
         val kind = WhenKinds.byId(macro.whenId)!!
         val folder = slug(macro.name) + "-" + nowMs.toString(36).takeLast(4)
         val taskId = ID_PREFIX + folder
+        val rules = rulesFor(kind, macro.whenValues)
         return MacroResult.Ok(
             CompiledMacro(
                 taskId = taskId,
                 folderName = "macro-$folder",
                 taskJson = taskJson(taskId, macro).toString(),
                 flowJson = flowJson(macro).toString(),
-                rule = TriggerRuleSpec(kind.source, params(kind, macro.whenValues), cooldownSeconds = 5, debounceMs = 0, busyPolicy = "drop"),
+                rule = rules.first(),
+                moreRules = rules.drop(1),
             ),
         )
     }
+
+    /** The most times one macro can run at in a day: each one is a stored rule the phone keeps an alarm for. */
+    const val MAX_TIMES = 12
+
+    /** INT-M1: the times in a "Several times a day" box, in the order written; commas, semicolons and spaces all separate them. */
+    fun times(text: String): List<String> = text.split(Regex("[,;\\s]+")).filter { it.isNotEmpty() }
+
+    private fun timesProblems(label: String, text: String): List<String> {
+        val all = times(text)
+        return when {
+            all.isEmpty() || all.any { !TIME.matches(it) } -> listOf("$label must look like 09:00, 18:00.")
+            all.size > MAX_TIMES -> listOf("$label can hold at most $MAX_TIMES times.")
+            all.size != all.toSet().size -> listOf("$label lists the same time twice.")
+            else -> emptyList()
+        }
+    }
+
+    /** One rule for a macro that starts one way; one `time.daily` rule per time for "Several times a day" (INT-M1). */
+    private fun rulesFor(kind: WhenKind, values: Map<String, String>): List<TriggerRuleSpec> {
+        val many = kind.params.firstOrNull { it.kind == ParamKind.TIMES }
+            ?: return listOf(ruleSpec(kind.source, params(kind, values)))
+        return times(values[many.key].orEmpty()).map { t -> ruleSpec(kind.source, buildJsonObject { put("time", t) }) }
+    }
+
+    private fun ruleSpec(source: String, body: JsonObject) =
+        TriggerRuleSpec(source, body, cooldownSeconds = 5, debounceMs = 0, busyPolicy = "drop")
 
     private fun params(kind: WhenKind, values: Map<String, String>): JsonObject = buildJsonObject {
         for (p in kind.params) {

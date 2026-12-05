@@ -92,6 +92,55 @@ class MacroCompilerTest {
         assertTrue(ok(macro).folderName.startsWith("macro-"))
     }
 
+    // ---- INT-M1: one macro that runs at several times a day ----
+
+    private fun many(times: String) = Macro("Make and post", "daily_many", mapOf("times" to times), listOf(MacroStep.Log("go")))
+
+    private fun timeOf(rule: TriggerRuleSpec) = rule.params["time"]!!.jsonPrimitive.content
+
+    @Test fun `several times a day makes one rule per time in the order written`() {
+        val c = ok(many("18:00, 09:00"))
+        assertEquals(listOf("18:00", "09:00"), c.rules.map { timeOf(it) })
+        assertTrue(c.rules.all { it.source == "time.daily" && it.params.keys == setOf("time") })
+        assertEquals("18:00", timeOf(c.rule))
+        assertEquals(1, c.moreRules.size)
+    }
+
+    @Test fun `commas, semicolons and spaces all separate the times and one time still works`() {
+        assertEquals(listOf("07:00", "12:30", "21:45"), MacroCompiler.times(" 07:00;12:30   21:45, "))
+        val one = ok(many("09:00"))
+        assertEquals(1, one.rules.size)
+        assertTrue(one.moreRules.isEmpty())
+    }
+
+    @Test fun `times that are wrong, repeated, too many or missing are refused in plain words`() {
+        fun problems(text: String) = (MacroCompiler.compile(many(text), 1) as MacroResult.Invalid).problems
+        fun clock(count: Int) = (0 until count).joinToString(", ") { it.toString().padStart(2, '0') + ":00" }
+        assertTrue(problems("09:00, 7:5").any { it.contains("must look like 09:00, 18:00") })
+        assertTrue(problems("25:00").any { it.contains("must look like") })
+        assertTrue(problems(",").any { it.contains("must look like") })
+        assertTrue(problems("09:00, 09:00").any { it.contains("same time twice") })
+        assertTrue(problems(clock(13)).any { it.contains("at most 12") })
+        assertTrue(problems("   ").any { it.contains("is required") })
+        assertEquals(12, ok(many(clock(12))).rules.size)
+    }
+
+    @Test fun `every other way of starting a macro still makes exactly one rule`() {
+        WhenKinds.all.filter { it.id != "daily_many" }.forEach { k ->
+            val values = k.params.filter { it.required }.associate { p ->
+                p.key to when (p.kind) {
+                    ParamKind.TIME -> "07:30"
+                    ParamKind.NUMBER -> "60"
+                    ParamKind.PACKAGE -> "com.example.app"
+                    else -> "word"
+                }
+            }
+            val c = ok(Macro("One", k.id, values, listOf(MacroStep.Log("x"))))
+            assertEquals("${k.id} makes one rule", 1, c.rules.size)
+            assertEquals("${k.id} keeps its source", k.source, c.rule.source)
+        }
+    }
+
     // ---- INT-C1: values a macro can be given, and the steps that join macros, scripts and results ----
 
     private val video = "com.example.video"

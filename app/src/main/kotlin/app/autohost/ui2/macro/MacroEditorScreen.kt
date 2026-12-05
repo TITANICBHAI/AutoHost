@@ -183,22 +183,25 @@ fun MacroEditorScreen(graph: AppGraph, devRoot: File?, onDone: (taskId: String?)
                                     val dir = File(devRoot, c.folderName).apply { mkdirs() }
                                     File(dir, "task.json").writeText(c.taskJson)
                                     File(dir, "flow.json").writeText(c.flowJson)
-                                    graph.data.triggers.upsert(
-                                        TriggerRuleEntity(
-                                            ruleId = app.autohost.core.common.Ids.ulid(now),
-                                            taskId = c.taskId,
-                                            source = c.rule.source,
-                                            paramsJson = c.rule.params.toString(),
-                                            cooldownSeconds = c.rule.cooldownSeconds,
-                                            debounceMs = c.rule.debounceMs,
-                                            busyPolicy = c.rule.busyPolicy,
-                                            queueMax = 5,
-                                            enabled = true,
-                                            armed = false,
-                                            createdAt = now,
-                                            updatedAt = now,
-                                        ),
-                                    )
+                                    // INT-M1: "Several times a day" is one rule per time; every other start is a single rule
+                                    c.rules.forEach { rule ->
+                                        graph.data.triggers.upsert(
+                                            TriggerRuleEntity(
+                                                ruleId = app.autohost.core.common.Ids.ulid(now),
+                                                taskId = c.taskId,
+                                                source = rule.source,
+                                                paramsJson = rule.params.toString(),
+                                                cooldownSeconds = rule.cooldownSeconds,
+                                                debounceMs = rule.debounceMs,
+                                                busyPolicy = rule.busyPolicy,
+                                                queueMax = 5,
+                                                enabled = true,
+                                                armed = false,
+                                                createdAt = now,
+                                                updatedAt = now,
+                                            ),
+                                        )
+                                    }
                                     graph.refreshDevTasks()
                                 }.onSuccess { onDone(c.taskId) }
                                     .onFailure { problems = listOf("The macro could not be saved. Check that the phone has free space, then try again."); saving = false }

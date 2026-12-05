@@ -7,7 +7,12 @@ package app.autohost.ui2.macro
  * editor shaped this. No OpenTasker code is used: a macro compiles to AutoHost's own flow runtime and trigger rules
  * ([MacroCompiler]), so there is no second engine to keep in step with the permission broker.
  */
-enum class ParamKind { TEXT, PACKAGE, NUMBER, TIME }
+enum class ParamKind {
+    TEXT, PACKAGE, NUMBER, TIME,
+
+    /** INT-M1: one or more times of day with commas between them, like "09:00, 18:00"; the compiler makes one trigger rule per time. */
+    TIMES,
+}
 
 data class WhenParam(val key: String, val label: String, val kind: ParamKind, val required: Boolean = true, val hint: String = "")
 
@@ -17,6 +22,10 @@ data class WhenKind(val id: String, val label: String, val source: String, val p
 object WhenKinds {
     val all: List<WhenKind> = listOf(
         WhenKind("daily", "Every day at a time", "time.daily", listOf(WhenParam("time", "Time (24 h)", ParamKind.TIME, hint = "07:30"))),
+        WhenKind(
+            "daily_many", "Several times a day", "time.daily",
+            listOf(WhenParam("times", "Times (24 h, with commas)", ParamKind.TIMES, hint = "09:00, 18:00")),
+        ),
         WhenKind("delay", "After a delay", "time.delay", listOf(WhenParam("seconds", "Seconds from now", ParamKind.NUMBER, hint = "60"))),
         WhenKind("charger_on", "Charger plugged in", "power.connected"),
         WhenKind("charger_off", "Charger unplugged", "power.disconnected"),
