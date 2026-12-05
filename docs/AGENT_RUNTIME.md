@@ -130,7 +130,7 @@ Rules: host-written only; for Stage B the manifest `agent{}` block is translated
 - `GrantBuilder(index, devMode = true)`; `AppGraph.kt:170` and `:347` pass `devMode = true`. In dev mode `build()` adds **every permission with an empty scope** (`GrantBuilder.kt:45-47`); explicit scopes from `needs` stay (`putIfAbsent`).
 - `CallContext.scopePackages(permission)` returns `null` (= unrestricted) for a missing grant, a grant without a `packages` key, an unparsable value, or the literal `"*"`; an empty `{}` grant is therefore **unrestricted** (`core/broker/.../CallContext.kt:24-33`). A `packages: []` grant is the empty set (everything outside is a violation).
 - `ScopeInterceptor` only checks a `package` / `packages` / `scope.packages` target **present in the call args**; a restricted grant with no target in the args passes and the provider is expected to enforce at read time (`ScopeInterceptor.kt:18-40`). `A11yUiProvider` does so for **reads** (`requestedPackages` intersects any explicit scope with the granted set, `A11yUiProvider.kt:617-622`).
-- Not enforced anywhere: act scope on `ref` targets, `NodeRegistry` run scoping, `allow_coordinates`/`allow_global`, `device.app` scope (ADR-098 (2)–(4)).
+- Not enforced anywhere when ADR-098 was written: act scope on `ref` targets, `NodeRegistry` run scoping, `allow_coordinates`/`allow_global`, `device.app` scope (ADR-098 (2)–(4)). Since P12-16 the two flags are enforced on the phone side (A8: `CallContext.scopeFlag` reads them from an explicit grant, an absent flag is false, a grant-all dev grant is unrestricted; `A11yUiProvider` refuses tap/swipe without `allow_coordinates` and every key but `back` without `allow_global`) and refs are run-scoped (A7). The other two were not re-checked here.
 - The Dev API's synthetic token is built the same way (`AppGraph.kt:453-467`).
 
 ### 5.2 What the agent does about it
@@ -146,7 +146,7 @@ Rules: host-written only; for Stage B the manifest `agent{}` block is translated
 | Permission | Scope | Notes |
 |---|---|---|
 | `device.ui.observe` | `{"packages": P}` | observation floor applies on top (§8) |
-| `device.ui.act` | `{"packages": P}` — **no** `allow_coordinates`, **no** `allow_global` | the flags are not enforced in code today (ADR-098 (3)); the catalog omits coordinate and global tools |
+| `device.ui.act` | `{"packages": P}`; **no** `allow_coordinates`; `"allow_global": true` **only** for a request the person switched system keys on for (INT-AK1, ADR-105) | the phone enforces both flags (P12-16 A8, §5.1); the catalog omits coordinate tools and shows `ui_system_key` only to a run that has the flag |
 | `device.app.query` | `{"packages": P}` | `list` is excluded from the catalog |
 | `device.app.launch` | `{"packages": P}` | launch by package; the agent never navigates the launcher |
 | `ui.prompt` | `{}` | `ask` only |
