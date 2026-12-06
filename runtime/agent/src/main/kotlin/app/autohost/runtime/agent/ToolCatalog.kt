@@ -40,13 +40,15 @@ class ToolCatalog private constructor(private val tools: Map<String, Tool>) {
 
     /**
      * INT-AK1: the tools ONE run's model is shown: the catalog minus what that run was not given. No saved tasks means no
-     * `run_task` / `task_status` (INT-E1, INT-E3c); system keys not allowed means no `ui_system_key`. A hidden tool does not
-     * exist for the model, so a call to it fails as an unknown tool.
+     * `run_task` / `task_status` (INT-E1, INT-E3c); system keys not allowed means no `ui_system_key`; screenshots not allowed
+     * (INT-V2, and that is the default for anyone who does not say) means no `ui_screenshot`. A hidden tool does not exist
+     * for the model, so a call to it fails as an unknown tool.
      */
-    fun forRun(savedTasks: Boolean, systemKeys: Boolean): ToolCatalog {
+    fun forRun(savedTasks: Boolean, systemKeys: Boolean, screenshots: Boolean = false): ToolCatalog {
         var hidden = emptySet<String>()
         if (!savedTasks) hidden = hidden + ToolPolicy.TASK_TOOLS
         if (!systemKeys) hidden = hidden + ToolPolicy.SYSTEM_KEY_TOOLS
+        if (!screenshots) hidden = hidden + ToolPolicy.SCREENSHOT_TOOLS
         return without(hidden)
     }
 

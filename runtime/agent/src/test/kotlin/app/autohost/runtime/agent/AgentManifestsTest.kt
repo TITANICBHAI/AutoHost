@@ -275,4 +275,40 @@ class AgentManifestsTest {
         assertFalse(read("""{"agent":{"goal":"x","packages":["p"],"system_keys":1}}"""))
         assertFalse(read("{}"))
     }
+
+    // --- INT-V2 (ADR-106): pictures of the screen ------------------------------------------------------
+
+    @Test
+    fun `a run not allowed screenshots holds no screenshot grant`() {
+        assertFalse(manifest.needs.capabilities.any { it.id == "device.screenshot" })
+        val explicit = AgentManifests.synthesize(listOf("com.android.settings"), 600, emptyList(), screenshots = false)
+        assertFalse(explicit.needs.capabilities.any { it.id == "device.screenshot" })
+        assertEquals(manifest.needs.capabilities, explicit.needs.capabilities)
+    }
+
+    @Test
+    fun `screenshots add one grant scoped to the run's apps and change nothing else`() {
+        val apps = listOf("com.android.settings", "com.example.app")
+        val plain = AgentManifests.synthesize(apps, 600)
+        val m = AgentManifests.synthesize(apps, 600, screenshots = true)
+        val shot = m.needs.capabilities.single { it.id == "device.screenshot" }.scope!!
+        val pkgs = (shot["packages"] as kotlinx.serialization.json.JsonArray)
+            .map { (it as kotlinx.serialization.json.JsonPrimitive).content }
+        assertEquals(apps, pkgs)
+        assertEquals("only the package scope: no flag came with it", 1, shot.size)
+        // everything else is exactly what a run without screenshots holds
+        assertEquals(plain.needs.capabilities, m.needs.capabilities.filter { it.id != "device.screenshot" })
+        assertEquals(plain.needs.capabilities.size + 1, m.needs.capabilities.size)
+    }
+
+    @Test
+    fun `config agent reads the screenshots switch and anything but true is off`() {
+        fun read(json: String) = AgentConfig.from(Json.parseToJsonElement(json) as JsonObject).screenshots
+        assertTrue(read("""{"agent":{"goal":"x","packages":["p"],"screenshots":true}}"""))
+        assertFalse(read("""{"agent":{"goal":"x","packages":["p"]}}"""))
+        assertFalse(read("""{"agent":{"goal":"x","packages":["p"],"screenshots":false}}"""))
+        assertFalse(read("""{"agent":{"goal":"x","packages":["p"],"screenshots":"yes"}}"""))
+        assertFalse(read("""{"agent":{"goal":"x","packages":["p"],"screenshots":1}}"""))
+        assertFalse(read("{}"))
+    }
 }

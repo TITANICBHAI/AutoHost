@@ -34,12 +34,16 @@ object AgentManifests {
      * @param tasks INT-E1: ids of the saved tasks the person allowed this run to start. Empty (the default) adds no
      *   `tasks.run` need at all, so an ordinary run holds no chaining grant; with ids, the grant's scope is exactly
      *   `{"tasks": [ids]}` — the broker refuses every other task (`TasksRunProvider`).
+     * @param screenshots INT-V2 (ADR-106): the person allowed pictures of the screen for this request. False (the default) adds
+     *   no `device.screenshot` need at all, so an ordinary run holds no screenshot grant; true adds that grant, scoped to the
+     *   run's apps like every other one.
      */
     fun synthesize(
         packages: List<String>,
         maxWallClockS: Long = DEFAULT_BUDGETS.maxWallClockS,
         tasks: List<String> = emptyList(),
         systemKeys: Boolean = false,
+        screenshots: Boolean = false,
     ): TaskManifest {
         val scope = buildJsonObject {
             put("packages", kotlinx.serialization.json.JsonArray(packages.map { JsonPrimitive(it) }))
@@ -66,6 +70,11 @@ object AgentManifests {
                 ),
             )
         }
+        val pictureNeeds: List<CapabilityNeed> = if (screenshots) {
+            listOf(CapabilityNeed("device.screenshot", scope))
+        } else {
+            emptyList()
+        }
         return TaskManifest(
             schema = 1,
             id = ADHOC_ID,
@@ -80,7 +89,7 @@ object AgentManifests {
                     CapabilityNeed("device.app.launch", scope),
                     // ui.prompt is NOT implicit — it must be listed (§4.1); `{}` per the spec table
                     CapabilityNeed("ui.prompt", buildJsonObject { }),
-                ) + taskNeeds,
+                ) + taskNeeds + pictureNeeds,
                 optional = emptyList(),
                 apps = packages.map { AppNeed(packageName = it) },
             ),
@@ -155,6 +164,8 @@ data class AgentConfig(
     val taskInputs: Map<String, List<String>> = emptyMap(),
     /** INT-AK1: the person allowed Home / Recents / Enter for this request (`agent.system_keys`; absent or anything but true = off). */
     val systemKeys: Boolean = false,
+    /** INT-V2 (ADR-106): the person allowed pictures of the screen for this request (`agent.screenshots`; absent or anything but true = off). */
+    val screenshots: Boolean = false,
 ) {
     companion object {
         fun from(config: JsonObject): AgentConfig {
@@ -203,6 +214,7 @@ data class AgentConfig(
                     ?.toMap()
                     ?: emptyMap(),
                 systemKeys = str("system_keys")?.toBooleanStrictOrNull() ?: false,
+                screenshots = str("screenshots")?.toBooleanStrictOrNull() ?: false,
             )
         }
 

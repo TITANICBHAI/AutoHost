@@ -417,4 +417,74 @@ class ToolPolicyTest {
             ToolPolicy.check(input("ui_press", argsJson = """{"key":"back"}""", foregroundPkg = "com.normal.test"), keysCtx()),
         )
     }
+
+    // --- INT-V2: ui_screenshot (a picture of the screen, only for a request the person allowed it for) ---
+
+    private fun shotCtx(packages: Set<String> = this.packages) = ToolPolicy.Context(packages, sensitivity, screenshots = true)
+
+    private fun shotInput(foregroundPkg: String? = "com.normal.test", sessionAllowed: Set<String> = emptySet()) =
+        input("ui_screenshot", foregroundPkg = foregroundPkg, sessionAllowed = sessionAllowed)
+
+    @Test
+    fun `given a request that was not allowed screenshots when a picture is checked then denied, even in a normal app`() {
+        assertEquals(false, ToolPolicy.Context(packages, sensitivity).screenshots)
+        val decision = ToolPolicy.check(shotInput(sessionAllowed = setOf(ToolPolicy.pictureSubject("com.normal.test"))), ctx())
+        assertTrue(decision is ToolPolicy.Decision.Deny)
+        assertEquals("CAPABILITY_NOT_GRANTED", (decision as ToolPolicy.Decision.Deny).reason)
+    }
+
+    @Test
+    fun `given screenshots allowed when a picture is checked in an app of the run then it asks the first time, in a normal app and in an unknown one`() {
+        for (app in listOf("com.normal.test", "com.unknown.test")) {
+            val decision = ToolPolicy.check(shotInput(foregroundPkg = app), shotCtx())
+            assertTrue("$app: $decision", decision is ToolPolicy.Decision.Ask)
+        }
+    }
+
+    @Test
+    fun `given screenshots allowed when the person allowed one app's pictures for the run then that app is not asked again, and no other`() {
+        val listed = setOf(ToolPolicy.pictureSubject("com.normal.test"))
+        assertEquals(ToolPolicy.Decision.Allow, ToolPolicy.check(shotInput(sessionAllowed = listed), shotCtx()))
+        val other = ToolPolicy.check(shotInput(foregroundPkg = "com.unknown.test", sessionAllowed = listed), shotCtx())
+        assertTrue(other is ToolPolicy.Decision.Ask)
+    }
+
+    @Test
+    fun `given screenshots allowed when a blocked app is in front then denied, and the run list does not help`() {
+        val decision = ToolPolicy.check(
+            shotInput(
+                foregroundPkg = "com.bank.test",
+                sessionAllowed = setOf(ToolPolicy.pictureSubject("com.bank.test"), "com.bank.test"),
+            ),
+            shotCtx(),
+        )
+        assertTrue(decision is ToolPolicy.Decision.Deny)
+        assertEquals("OBSERVATION_BLOCKED", (decision as ToolPolicy.Decision.Deny).reason)
+    }
+
+    @Test
+    fun `given screenshots allowed when none of the run's apps is in front then denied`() {
+        // the launcher after Home, an app outside the run, and not knowing which app is in front
+        for (app in listOf("com.android.launcher", "com.other.app", null)) {
+            val decision = ToolPolicy.check(shotInput(foregroundPkg = app), shotCtx())
+            assertTrue("$app: $decision", decision is ToolPolicy.Decision.Deny)
+            assertEquals("$app", "CAPABILITY_NOT_GRANTED", (decision as ToolPolicy.Decision.Deny).reason)
+        }
+    }
+
+    @Test
+    fun `given pictures and clicks when one is allowed for the run then the other still asks`() {
+        // a picture entry never skips a click ask in an unknown app, and an app entry or a task entry never skips a picture ask
+        val click = input(
+            "ui_click", argsJson = """{"selector":"OK"}""", foregroundPkg = "com.unknown.test",
+            sessionAllowed = setOf(ToolPolicy.pictureSubject("com.unknown.test")),
+        )
+        assertTrue(ToolPolicy.check(click, shotCtx()) is ToolPolicy.Decision.Ask)
+        val picture = shotInput(
+            foregroundPkg = "com.unknown.test",
+            sessionAllowed = setOf("com.unknown.test", ToolPolicy.taskSubject("t1")),
+        )
+        assertTrue(ToolPolicy.check(picture, shotCtx()) is ToolPolicy.Decision.Ask)
+        assertEquals("picture:com.unknown.test", ToolPolicy.pictureSubject("com.unknown.test"))
+    }
 }

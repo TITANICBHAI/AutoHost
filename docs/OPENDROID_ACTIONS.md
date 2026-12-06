@@ -53,7 +53,7 @@ Notes on the less obvious rows:
 - **platform, not has:** `TOGGLE_BLUETOOTH` and `RESTART_DEVICE` need the shell tier (`device.radio` is T3 only), `SET_BRIGHTNESS` needs the
   one-time write-settings grant or the shell tier, `TOGGLE_DND` needs policy access. Python SDK wrappers were not checked one by one.
 - **WEB_SEARCH, GET_WEATHER, CALCULATE and the like** are a few lines of Python over `net.http` (with the user's own API choice); AutoHost
-  ships no vendor code for them. `ANALYZE_SCREENSHOT` is `vision.ocr` plus the node snapshot today; model vision is not built.
+  ships no vendor code for them. `ANALYZE_SCREENSHOT` is `vision.ocr` plus the node snapshot for scripts and macros. For the agent, a picture the model looks at is being built (ADR-106): INT-V1 (the model client can carry a picture) and INT-V2 (the `ui_screenshot` tool, its policy and its picture hand-off) are in the code, the app wiring and the settings switch (INT-V3) are not; off by default, per provider, not run on a phone.
 - **SET_ALARM, SET_TIMER, SET_REMINDER** should work through `device.intent` with the clock app's intents; that was not tried.
 - **CLOSE_APP:** the flow command `stopApp` exists, but without the shell tier Android only lets an app stop background processes. Unverified.
 - **OPEN_URL:** this row said **has** when it was written, and that was wrong. The flow command `openLink` sent the address to `device.app launch`,
@@ -76,7 +76,7 @@ Notes on the less obvious rows:
 1. **Wire platform capabilities into macros and the agent** (53 actions): notifications read/dismiss (waiting for one is done: INT-N6c), clipboard, open link and settings,
    volume/DND/flashlight. (The agent's system keys Home, Recents and Enter are done since INT-AK1, ADR-105: opt-in per message, off by default.)
 2. **A model-backed capability** (`ai.llm` plus Python `llm.chat`): unlocks TRANSLATE, SUMMARIZE_URL, FACT_CHECK, GET_MORNING_BRIEFING and
-   screenshot understanding with a model. Needs its own ADR: off by default, bring-your-own-key, opt-in per provider.
+   screenshot understanding with a model for scripts and macros. Needs its own ADR: off by default, bring-your-own-key, opt-in per provider. (The agent's own picture tool is separate and has its ADR: 106.)
 3. **Media keys** (4 actions): play/pause/next/previous through `AudioManager`; small and useful in routines.
 4. **Macro management from Python and the agent** (4 actions): list, read, create-from-template, delete, with the user's approval.
 5. **Shared-storage file operations** (5 actions): make folder, copy, move, zip, unzip in `files.shared`.

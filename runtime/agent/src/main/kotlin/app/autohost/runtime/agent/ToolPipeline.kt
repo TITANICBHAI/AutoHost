@@ -1,6 +1,7 @@
 package app.autohost.runtime.agent
 
 import app.autohost.core.common.AhResult
+import app.autohost.core.llm.ChatImage
 import app.autohost.core.llm.ToolCall
 import app.autohost.core.model.AhError
 import kotlinx.coroutines.CancellationException
@@ -55,6 +56,12 @@ class ToolPipeline(
     private val taskRuns: TaskRuns? = null,
     /** INT-AK1: the person allowed Home / Recents / Enter for this request (default off; the policy refuses `ui_system_key` otherwise). */
     private val systemKeys: Boolean = false,
+    /** INT-V2 (ADR-106): the person allowed pictures of the screen for this request (default off; the policy refuses `ui_screenshot` otherwise). */
+    private val screenshots: Boolean = false,
+    /** INT-V2: how the file the phone wrote becomes the picture the model is sent (the file is always deleted); null = the app gave none, so the tool says so. */
+    private val pictureReader: PictureReader? = null,
+    /** INT-V2: the name the person knows the model's provider by; the question before an app's first picture says where it goes. */
+    private val pictureTarget: String = "",
 ) : AgentLoop.ToolExecutor {
 
     data class Config(
@@ -112,6 +119,24 @@ class ToolPipeline(
         }
     }
 
+    /**
+     * INT-V2 (ADR-106): turns the file the phone's screenshot capability wrote into the picture the model is sent, and ALWAYS
+     * deletes that file, whatever it returns. Null = the file could not be read, or the picture is too big to send. The app's
+     * reader also refuses a path outside the folder the capture writes to.
+     */
+    fun interface PictureReader {
+        suspend fun take(path: String): ChatImage?
+    }
+
+    /** INT-V2: the picture the last call made, until the loop takes it (it is never part of a tool result's text). */
+    private var pendingPicture: ChatImage? = null
+
+    override fun takeImage(): ChatImage? {
+        val picture = pendingPicture
+        pendingPicture = null
+        return picture
+    }
+
     /** Transient per-run session allow-list ("Allow for this run") — package-scoped. */
     private val sessionAllowed = mutableSetOf<String>()
 
@@ -126,6 +151,7 @@ class ToolPipeline(
     private val startedRuns = mutableMapOf<String, String>()
 
     override suspend fun execute(call: ToolCall, ctx: AgentLoop.TurnContext): JsonObject {
+        pendingPicture = null // a picture belongs to the call that made it, never to a later one
         val tool = catalog.find(call.name)
             ?: return errResult("INVALID_ARGS", null, "unknown tool '${call.name}'")
         val args = when (val validated = ArgValidator.validate(tool, call.arguments, packages, tasks)) {
@@ -179,7 +205,7 @@ class ToolPipeline(
         }
         val decision = ToolPolicy.check(
             ToolPolicy.Input(tool, args, target.pkg, foreground, target.label, target.isPassword, allowedForThisCall(tool, args)),
-            ToolPolicy.Context(packages, sensitivity, systemKeys),
+            ToolPolicy.Context(packages, sensitivity, systemKeys, screenshots),
         )
         log.on("policy", buildJsonObject {
             put("tool", tool.name)
@@ -192,6 +218,10 @@ class ToolPipeline(
                 },
             )
         })
+        // INT-V2: with no way to turn the picture into something the model can be sent, say so BEFORE the person is asked
+        if (tool.name == ToolPolicy.SCREENSHOT && decision !is ToolPolicy.Decision.Deny && pictureReader == null) {
+            return errResult("CAPABILITY_UNAVAILABLE", null, "pictures of the screen are not available in this run")
+        }
         when (decision) {
             is ToolPolicy.Decision.Deny -> return errResult(decision.code, decision.reason, decision.message)
             is ToolPolicy.Decision.Allow -> {}
@@ -207,11 +237,12 @@ class ToolPipeline(
                     Approval.AllowOnce -> {}
                     Approval.AllowForRun -> {
                         // a saved task is its own subject: "Allow for this run" on a task must NOT add the app that
-                        // happens to be on screen (that would silently loosen the click asks for that app)
-                        val subject: String? = if (tool.name == ToolPolicy.RUN_TASK) {
-                            args.str("task")?.let { ToolPolicy.taskSubject(it) }
-                        } else {
-                            target.pkg ?: foreground
+                        // happens to be on screen (that would silently loosen the click asks for that app); pictures
+                        // are their own subject too (INT-V2): allowing an app's pictures must not loosen its click asks
+                        val subject: String? = when (tool.name) {
+                            ToolPolicy.RUN_TASK -> args.str("task")?.let { ToolPolicy.taskSubject(it) }
+                            ToolPolicy.SCREENSHOT -> foreground?.let { ToolPolicy.pictureSubject(it) }
+                            else -> target.pkg ?: foreground
                         }
                         subject?.let { sessionAllowed.add(it) }
                     }
@@ -284,6 +315,8 @@ class ToolPipeline(
         } catch (e: CancellationException) {
             throw e
         }
+        // INT-V2: a picture never goes into the tool result; it is parked for the loop to send as a picture
+        if (tool.name == ToolPolicy.SCREENSHOT) return pictureResult(envelope)
         if (tool.name == ToolPolicy.RUN_TASK) {
             val taskId = args.str("task")
             val runId = envelope.str("run_id")
@@ -304,6 +337,44 @@ class ToolPipeline(
         data object Timeout : Approval
     }
 
+    /**
+     * INT-V2 (ADR-106): what the phone's `capture` answered, made into what the model gets. The picture itself never goes
+     * into the tool result: it is parked for the loop ([takeImage]) to send as a picture in the next message, and the file
+     * the phone wrote is always deleted by the reader. Three cases come first. An error from the phone goes back as it
+     * came (a screen that hides itself says SCREENSHOT_BLOCKED). A screen that is no longer one of the run's apps, or is
+     * blocked, when the picture came back may have been captured while that other app was in front, so the picture is
+     * thrown away. A picture that cannot be read, or is too big to send, says so.
+     */
+    private suspend fun pictureResult(envelope: JsonObject): JsonObject {
+        if ((envelope["ok"] as? JsonPrimitive)?.content != "true") {
+            log.on("result", buildJsonObject { put("tool", ToolPolicy.SCREENSHOT); put("ok", false) })
+            return cap(envelope, config.resultCharCap)
+        }
+        val path = envelope.str("path")
+        val reader = pictureReader
+        if (path == null || reader == null) {
+            return errResult("CAPABILITY_UNAVAILABLE", null, "the phone gave no picture")
+        }
+        val after = foregroundSource.current()
+        if (after == null || after !in packages || sensitivity.isBlocked(after)) {
+            reader.take(path) // the file is deleted; the picture is dropped
+            return errResult(
+                "PERMISSION_DENIED", "CAPABILITY_NOT_GRANTED",
+                "the screen changed to another app while the picture was taken, so it was thrown away",
+            )
+        }
+        val image = reader.take(path)
+            ?: return errResult("CAPABILITY_UNAVAILABLE", null, "the picture could not be read or is too big to send")
+        pendingPicture = image
+        log.on("result", buildJsonObject { put("tool", ToolPolicy.SCREENSHOT); put("ok", true) })
+        return buildJsonObject {
+            put("ok", true)
+            envelope["width"]?.let { put("width", it) }
+            envelope["height"]?.let { put("height", it) }
+            put("note", "the picture is attached to the next message")
+        }
+    }
+
     private suspend fun askUser(tool: ToolCatalog.Tool, target: TargetInfo, args: JsonObject): Approval {
         val subject = target.label ?: target.pkg ?: tool.name
         val withValues = tool.name == ToolPolicy.RUN_TASK && args.containsKey("inputs")
@@ -311,6 +382,8 @@ class ToolPipeline(
             ToolPolicy.RUN_TASK -> "Start the saved task \"${subject.take(40)}\"?" + valuesText(args)
             // INT-AK1: Enter has no label and no app name of its own; the person can see the open app on the phone
             ToolPolicy.SYSTEM_KEY -> "Press Enter in the open app? It sends or searches whatever is typed there."
+            // INT-V2: the picture shows whatever is on screen, so the question names where it goes (the person sees the app)
+            ToolPolicy.SCREENSHOT -> "Send a picture of the screen to ${pictureTarget.ifBlank { "the model" }.take(40)}?"
             else -> "Allow ${tool.name} on \"${subject.take(40)}\"?"
         }
         // INT-E4: with values there is no "Allow for this run": each set of values is asked about on its own

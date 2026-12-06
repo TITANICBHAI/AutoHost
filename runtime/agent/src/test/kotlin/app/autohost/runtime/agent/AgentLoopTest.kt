@@ -1,6 +1,7 @@
 package app.autohost.runtime.agent
 
 import app.autohost.core.common.AhResult
+import app.autohost.core.llm.ChatImage
 import app.autohost.core.llm.ChatMessage
 import app.autohost.core.llm.ChatRequest
 import app.autohost.core.llm.ChatResponse
@@ -30,7 +31,12 @@ class AgentLoopTest {
     // -- fakes -----------------------------------------------------------------------------------
 
     private sealed interface FakeTurn {
-        class Resp(val text: String? = null, val calls: List<ToolCall> = emptyList()) : FakeTurn
+        class Resp(
+            val text: String? = null,
+            val calls: List<ToolCall> = emptyList(),
+            /** null = the provider sent no usage, so the budget estimates from the prompt (INT-V2's picture cost test). */
+            val usage: Usage? = Usage(20, 10, 30, estimated = false),
+        ) : FakeTurn
         class Err(val error: LlmError) : FakeTurn
     }
 
@@ -49,7 +55,7 @@ class AgentLoopTest {
                         text = turn.text,
                         toolCalls = turn.calls,
                         finishReason = if (turn.calls.isEmpty()) FinishReason.STOP else FinishReason.TOOL_CALLS,
-                        usage = Usage(20, 10, 30, estimated = false),
+                        usage = turn.usage,
                         latencyMs = 5,
                         attempts = 1,
                     ),
@@ -68,9 +74,23 @@ class AgentLoopTest {
     private class FakePipeline : AgentLoop.ToolExecutor {
         val calls = mutableListOf<Pair<ToolCall, AgentLoop.TurnContext>>()
         var result: JsonObject = okResult()
+
+        /** INT-V2: the picture a call (by its id) makes; the loop takes it right after that call ran. */
+        val pictureFor = mutableMapOf<String, ChatImage>()
+        var takes = 0
+        private var pending: ChatImage? = null
+
         override suspend fun execute(call: ToolCall, ctx: AgentLoop.TurnContext): JsonObject {
             calls.add(call to ctx)
+            pending = pictureFor[call.id]
             return result
+        }
+
+        override fun takeImage(): ChatImage? {
+            takes++
+            val picture = pending
+            pending = null
+            return picture
         }
 
         companion object {
@@ -416,5 +436,98 @@ class AgentLoopTest {
         assertEquals(0, pipeline.calls.size)
         val toolMsg = llm.requests[1].messages.filterIsInstance<ChatMessage.Tool>().first()
         assertTrue(toolMsg.content.contains("unknown tool"))
+    }
+
+    // -- INT-V2 (ADR-106): a picture of the screen rides in a message of its own ---------------------------------------
+
+    private fun picturesIn(messages: List<ChatMessage>): List<ChatMessage.User> =
+        messages.filterIsInstance<ChatMessage.User>().filter { it.images.isNotEmpty() }
+
+    @Test
+    fun `given a call that made a picture when the loop goes on then the next request carries it right after the tool result, and the request after that does not`() = runBlocking {
+        val shot = ChatImage("image/jpeg", "QUJD")
+        val pipeline = FakePipeline()
+        pipeline.pictureFor["s1"] = shot
+        val llm = FakeLlm(
+            listOf(
+                FakeTurn.Resp(calls = listOf(call("ui_screenshot", "{}", id = "s1"))),
+                FakeTurn.Resp(calls = listOf(call("ui_click", id = "c2"))),
+                FakeTurn.Resp(calls = listOf(call("finish", """{"summary":"done"}"""))),
+            ),
+        )
+        val outcome = loop(llm, pipeline = pipeline).run("look at the video")
+        assertTrue(outcome is AgentLoop.Outcome.Succeeded)
+        // the call right after the picture sees it once, in a message of its own that comes after the tool result
+        val second = llm.requests[1].messages
+        val shown = picturesIn(second).single()
+        assertEquals(listOf(shot), shown.images)
+        assertTrue(shown.text.startsWith(AgentLoop.UNTRUSTED_PICTURE_OPEN))
+        assertTrue("right after the tool result", second[second.indexOf(shown) - 1] is ChatMessage.Tool)
+        // the picture never rode in the tool result's text
+        assertTrue(second.filterIsInstance<ChatMessage.Tool>().none { it.content.contains(shot.base64) })
+        // once the model has acted the picture is old: gone, with a one-line note in its place
+        val third = llm.requests[2].messages
+        assertTrue(picturesIn(third).isEmpty())
+        assertTrue(third.filterIsInstance<ChatMessage.User>().any { it.text.contains("earlier picture") })
+    }
+
+    @Test
+    fun `given two pictures in a row when the loop goes on then only the newest is sent`() = runBlocking {
+        val first = ChatImage("image/jpeg", "QUJD")
+        val newest = ChatImage("image/png", "REVG")
+        val pipeline = FakePipeline()
+        pipeline.pictureFor["s1"] = first
+        pipeline.pictureFor["s2"] = newest
+        val llm = FakeLlm(
+            listOf(
+                FakeTurn.Resp(calls = listOf(call("ui_screenshot", "{}", id = "s1"))),
+                FakeTurn.Resp(calls = listOf(call("ui_screenshot", "{}", id = "s2"))),
+                FakeTurn.Resp(calls = listOf(call("finish", """{"summary":"done"}"""))),
+            ),
+        )
+        val outcome = loop(llm, pipeline = pipeline).run("look twice")
+        assertTrue(outcome is AgentLoop.Outcome.Succeeded)
+        assertEquals(listOf(first), picturesIn(llm.requests[1].messages).single().images)
+        assertEquals(listOf(newest), picturesIn(llm.requests[2].messages).single().images)
+    }
+
+    @Test
+    fun `given a call to a tool that does not exist when the loop goes on then the executor is never asked for a picture`() = runBlocking {
+        val pipeline = FakePipeline()
+        pipeline.pictureFor["x1"] = ChatImage("image/jpeg", "QUJD")
+        val llm = FakeLlm(
+            listOf(
+                FakeTurn.Resp(calls = listOf(call("ui_teleport", "{}", id = "x1"))),
+                FakeTurn.Resp(calls = listOf(call("finish", """{"summary":"done"}"""))),
+            ),
+        )
+        loop(llm, pipeline = pipeline).run("go")
+        assertEquals(0, pipeline.takes)
+        assertTrue(picturesIn(llm.requests[1].messages).isEmpty())
+    }
+
+    /** The tokens a run is charged when the provider sends no usage (so the prompt estimate decides), with or without a picture. */
+    private fun estimatedTokens(withPicture: Boolean): Long = runBlocking {
+        val budget = RunBudget(RunBudget.Limits(20, 600_000, 40, 400_000, 50, maxOutputTokens = 256)) { 0 }
+        val pipeline = FakePipeline()
+        if (withPicture) pipeline.pictureFor["a1"] = ChatImage("image/jpeg", "QUJD")
+        val llm = FakeLlm(
+            listOf(
+                FakeTurn.Resp(calls = listOf(call("ui_click", id = "a1")), usage = null),
+                FakeTurn.Resp(calls = listOf(call("ui_click", id = "a2")), usage = null),
+                FakeTurn.Resp(calls = listOf(call("finish", """{"summary":"done"}""")), usage = null),
+            ),
+        )
+        loop(llm, pipeline = pipeline, budget = budget).run("go")
+        budget.tokensUsed
+    }
+
+    @Test
+    fun `given a picture when the budget estimates the prompt then the picture costs a flat amount while the model is shown it and nothing after`() {
+        val flat = AgentLoop.IMAGE_PROMPT_CHARS / 4
+        val extra = estimatedTokens(withPicture = true) - estimatedTokens(withPicture = false)
+        // at least one picture's worth, and nowhere near two (an old picture is no longer sent, so it adds only its few words)
+        assertTrue("extra=$extra", extra >= flat)
+        assertTrue("extra=$extra", extra < flat + 200)
     }
 }

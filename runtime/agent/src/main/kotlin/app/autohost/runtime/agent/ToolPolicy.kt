@@ -18,6 +18,9 @@ import kotlinx.serialization.json.JsonObject
  *  2b. `run_task` (INT-E1): a blocked app on screen denies; otherwise EVERY start asks (the task acts on its own,
  *      with its own permissions) unless the person chose "Allow for this run" for that ONE task. The list is a
  *      separate subject (`task:<id>`): it never loosens a click ask, and an app's entry never skips a task ask.
+ *  2c. `ui_screenshot` (INT-V2): denied unless the person allowed screenshots for this request. Then it works only while
+ *      one of the run's apps is in front (never a blocked app, never the launcher) and asks before the FIRST picture of
+ *      each app: "Allow for this run" is a subject of its own (`picture:<package>`) that never skips any other ask
  *  3. non-act tools (observe/query/launch): a BLOCKED destination denies; otherwise Allow
  *     (the observation floor already filtered reads; `app_launch` allows for `p ∈ P` per §6)
  *  4. `ui_press` allows `back` only (the escape rule — the agent must not be trapped)
@@ -54,10 +57,25 @@ object ToolPolicy {
     val SYSTEM_KEY_TOOLS: Set<String> = setOf(SYSTEM_KEY)
 
     /**
+     * INT-V2 (ADR-106): the tool that takes a picture of the screen for a model that can look at pictures. Only a request the
+     * person allowed screenshots for is shown it, or may use it.
+     */
+    const val SCREENSHOT = "ui_screenshot"
+
+    /** INT-V2: the tools a run that was not allowed screenshots is not shown. */
+    val SCREENSHOT_TOOLS: Set<String> = setOf(SCREENSHOT)
+
+    /**
      * The session allow-list entry for one saved task. A package name never contains a colon, so a task entry
      * and an app entry can never be the same string.
      */
     fun taskSubject(id: String): String = "task:$id"
+
+    /**
+     * INT-V2: the session allow-list entry for the pictures of ONE app. It holds a colon, so it can never equal a package
+     * name, and it differs from a task entry: an app's click entry, a task entry and a picture entry never skip one another.
+     */
+    fun pictureSubject(pkg: String): String = "picture:$pkg"
 
     /** Everything the policy needs about one resolved call. */
     data class Input(
@@ -74,6 +92,7 @@ object ToolPolicy {
         val packages: Set<String>,       // the run's granted packages P
         val sensitivity: AppSensitivity,
         val systemKeys: Boolean = false, // INT-AK1: the person allowed Home / Recents / Enter for this request (default off)
+        val screenshots: Boolean = false, // INT-V2: the person allowed pictures of the screen for this request (default off)
     )
 
     sealed interface Decision {
@@ -105,6 +124,8 @@ object ToolPolicy {
             if (taskSubject(id) in input.sessionAllowed) return Decision.Allow
             return Decision.Ask("start the saved task \"${clip(input.nodeLabel ?: id)}\"")
         }
+        // 2c. INT-V2: a picture of the screen
+        if (input.tool.name == SCREENSHOT) return checkScreenshot(input, context)
 
         val destinationBlocked = input.targetPkg != null && context.sensitivity.isBlocked(input.targetPkg)
         // 3. non-act tools: reads are already floor-filtered; launch/query deny BLOCKED destinations
@@ -201,6 +222,34 @@ object ToolPolicy {
             }
             else -> Decision.Deny("INVALID_ARGS", null, "only home, recents and enter are system keys")
         }
+    }
+
+    /**
+     * INT-V2 (ADR-106): a picture of the screen goes to the model's provider, so it is the most revealing thing the agent
+     * can do. The catalog hides the tool from every run the person did not allow screenshots for, the run holds no
+     * `device.screenshot` grant then, and this refuses it a third time in case a call arrives anyway.
+     *  - The picture shows whatever is in front, not a chosen element, so the app in front must be one of the run's apps:
+     *    never the launcher, never an app outside the run, never a blocked app (the run list does not help there).
+     *  - Every app's FIRST picture asks (the person may allow that one app for the rest of the run). It asks in a NORMAL app
+     *    too: the observation floor filters what the agent READS, but a picture is not filtered, and "allowed once" must
+     *    still mean once.
+     */
+    private fun checkScreenshot(input: Input, context: Context): Decision {
+        if (!context.screenshots) {
+            return Decision.Deny("PERMISSION_DENIED", "CAPABILITY_NOT_GRANTED", "screenshots were not allowed for this request")
+        }
+        val foreground = input.foregroundPkg
+        if (foreground == null || foreground !in context.packages) {
+            return Decision.Deny(
+                "PERMISSION_DENIED", "CAPABILITY_NOT_GRANTED",
+                "a picture can be taken only inside one of this run's apps: open one first",
+            )
+        }
+        if (context.sensitivity.classify(foreground) == AppTier.BLOCKED) {
+            return Decision.Deny("PERMISSION_DENIED", "OBSERVATION_BLOCKED", "the blocked app is on screen")
+        }
+        if (pictureSubject(foreground) in input.sessionAllowed) return Decision.Allow
+        return Decision.Ask("send a picture of the screen to the model")
     }
 
     /** The label-hint vocabulary (§6); English-first v1, other languages UNVERIFIED. */

@@ -272,6 +272,7 @@ object ToolPhrases {
         "ui_hide_keyboard" to "Hiding the keyboard",
         "ui_long_click" to "Pressing and holding something",
         "ui_press" to "Pressing Back",
+        "ui_screenshot" to "Looking at a picture of the screen",
         "ui_scroll_until" to "Scrolling to find something",
         "ui_set_text" to "Typing text",
         "ui_snapshot" to "Reading the screen",
