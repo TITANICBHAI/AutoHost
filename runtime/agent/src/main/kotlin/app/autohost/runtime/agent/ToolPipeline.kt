@@ -121,8 +121,9 @@ class ToolPipeline(
 
     /**
      * INT-V2 (ADR-106): turns the file the phone's screenshot capability wrote into the picture the model is sent, and ALWAYS
-     * deletes that file, whatever it returns. Null = the file could not be read, or the picture is too big to send. The app's
-     * reader also refuses a path outside the folder the capture writes to.
+     * deletes that file, whatever it returns. Null = the file could not be read, or the picture is too big to send. INT-V3: the
+     * app's reader reads and deletes only a capture file straight inside the folder the capture writes to; any other path gives
+     * null and is left alone.
      */
     fun interface PictureReader {
         suspend fun take(path: String): ChatImage?

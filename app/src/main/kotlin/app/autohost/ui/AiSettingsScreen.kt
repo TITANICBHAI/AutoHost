@@ -58,9 +58,6 @@ fun AiSettingsHost(graph: app.autohost.AppGraph, onBack: () -> Unit) {
             profiles = profiles,
             keepTranscripts = graph.data.settings.bool(AppProfileStore.SETTING_KEEP_TRANSCRIPTS),
             cleartextLoopback = graph.loopbackCleartextAllowed(), // X-14: the audited switch is the truth
-            screenshots = profiles.associate {
-                it.id to graph.data.settings.bool(AppProfileStore.settingScreenshots(it.id))
-            },
             keyPresence = profiles.associate { it.id to store.hasApiKey(it.id) },
         )
         model = state.model
@@ -80,10 +77,7 @@ fun AiSettingsHost(graph: app.autohost.AppGraph, onBack: () -> Unit) {
             if (model.cleartextLoopback != graph.loopbackCleartextAllowed()) {
                 graph.insecureSwitches.setFeature("ai_cleartext_loopback", model.cleartextLoopback)
             }
-            store.save(model.profiles)
-            for ((profileId, on) in model.screenshots) {
-                graph.data.settings.setBool(AppProfileStore.settingScreenshots(profileId), on)
-            }
+            store.save(model.profiles) // INT-V3: each profile carries its own pictures switch (sendScreenshots)
             graph.refreshAiFacts(model.enabled, model.profiles, model.cleartextLoopback)
         }
     }
@@ -171,10 +165,19 @@ fun AiSettingsScreen(
                     }
                 }
                 if (selectedProfile == profile.id) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("screenshots to this provider", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                    // INT-V3 (ADR-106): off by default. The agent chat has its own switch per message and asks again for each app.
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Let this model see screenshots", style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                "Off unless you turn it on. When you allow it for a message, the agent can send a picture of the screen " +
+                                    "to this provider, and it asks you first for each app. Turn it on only for a model that can read pictures.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                         Switch(
-                            checked = model.screenshots[profile.id] == true,
+                            checked = profile.sendScreenshots,
                             onCheckedChange = { on -> state.setScreenshots(profile.id, on) },
                         )
                     }

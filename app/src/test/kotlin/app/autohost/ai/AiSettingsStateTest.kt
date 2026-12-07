@@ -42,7 +42,6 @@ class AiSettingsStateTest {
                 profiles = listOf(profile()),
                 keepTranscripts = false,
                 cleartextLoopback = false,
-                screenshots = emptyMap(),
                 keyPresence = emptyMap(),
             )
         }
@@ -135,12 +134,61 @@ class AiSettingsStateTest {
         val s = hydrated()
         assertFalse(s.model.keepTranscripts)
         assertFalse(s.model.cleartextLoopback)
+        assertFalse(s.model.profiles[0].sendScreenshots)
         s.setScreenshots("p1", true)
         s.setKeepTranscripts(true)
         s.setCleartextLoopback(true)
-        assertTrue(s.model.screenshots["p1"] == true)
+        assertTrue(s.model.profiles[0].sendScreenshots)
         assertTrue(s.model.keepTranscripts)
         assertTrue(s.model.cleartextLoopback)
+    }
+
+    // --- INT-V3 (ADR-106): the pictures switch is the profile's own field, one per model ---
+
+    @Test
+    fun `the pictures switch is per model and turning it on or off touches no other profile`() {
+        val s = hydrated()
+        s.upsertProfile(profile(id = "p2"))
+        s.setScreenshots("p2", true)
+        assertFalse(s.model.profiles.first { it.id == "p1" }.sendScreenshots)
+        assertTrue(s.model.profiles.first { it.id == "p2" }.sendScreenshots)
+        s.setScreenshots("p2", false)
+        assertFalse(s.model.profiles.first { it.id == "p2" }.sendScreenshots)
+    }
+
+    @Test
+    fun `the pictures switch is separate from the text consent in both directions`() {
+        val s = hydrated()
+        s.setScreenshots("p1", true)
+        assertNull(s.model.profiles[0].egressAcceptedAtMs) // pictures on does not count as the text disclosure
+        s.setEnabled(true)
+        s.acceptDisclosure(5L)
+        assertTrue(s.model.profiles[0].sendScreenshots) // and accepting the text disclosure leaves the pictures switch as it was
+        s.setScreenshots("p1", false)
+        s.setEnabled(true)
+        assertEquals(5L, s.model.profiles[0].egressAcceptedAtMs)
+        assertFalse(s.model.profiles[0].sendScreenshots)
+    }
+
+    @Test
+    fun `adding a provider again puts its pictures switch back to off`() {
+        val s = hydrated()
+        s.setScreenshots("p1", true)
+        s.upsertProfile(profile(id = "p1"))
+        assertFalse(s.model.profiles.first { it.id == "p1" }.sendScreenshots)
+    }
+
+    @Test
+    fun `a switch for no provider changes nothing and a deleted provider takes its switch with it`() = runBlocking {
+        val s = hydrated()
+        s.setScreenshots("nobody", true)
+        assertEquals(listOf("p1"), s.model.profiles.map { it.id })
+        assertFalse(s.model.profiles[0].sendScreenshots)
+        s.setScreenshots("p1", true)
+        s.deleteProfile("p1")
+        assertTrue(s.model.profiles.isEmpty())
+        s.upsertProfile(profile(id = "p1"))
+        assertFalse(s.model.profiles[0].sendScreenshots)
     }
 
     @Test

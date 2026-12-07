@@ -413,6 +413,39 @@ class AgentChatTest {
         assertEquals("Apps: Gemini", AgentChat.summaryLine(listOf("Gemini"), emptyList(), null))
     }
 
+    // --- INT-V3 (ADR-106): pictures of the screen for the next message ---
+
+    @Test fun `the setup line says when pictures of the screen are on for the next message, and says nothing when they are off`() {
+        assertEquals(
+            "Apps: Gemini · Model: P1 · May look at pictures of the screen",
+            AgentChat.summaryLine(listOf("Gemini"), emptyList(), "P1", pictures = true),
+        )
+        assertEquals(
+            "Apps: Gemini · Model: P1 · May press Home, Recents, Enter · May look at pictures of the screen",
+            AgentChat.summaryLine(listOf("Gemini"), emptyList(), "P1", systemKeys = true, pictures = true),
+        )
+        assertEquals("Apps: Gemini", AgentChat.summaryLine(listOf("Gemini"), emptyList(), null, pictures = false))
+    }
+
+    @Test fun `pictures can be offered only when AI is on and the model's own switch and text consent agree`() {
+        val on = ProviderProfile(
+            id = "p1", label = "P1", baseUrl = "https://api.example.com/v1", model = "m1",
+            egressAcceptedAtMs = 1L, sendScreenshots = true,
+        )
+        assertTrue(AgentChat.picturesAvailable(aiEnabled = true, model = on))
+        assertFalse(AgentChat.picturesAvailable(aiEnabled = false, model = on))
+        assertFalse(AgentChat.picturesAvailable(aiEnabled = true, model = null))
+        assertFalse(AgentChat.picturesAvailable(aiEnabled = true, model = on.copy(sendScreenshots = false)))
+        assertFalse(AgentChat.picturesAvailable(aiEnabled = true, model = on.copy(egressAcceptedAtMs = null)))
+    }
+
+    @Test fun `the chat names no tool and no code for pictures`() {
+        // the tool's plain-words phrase is covered with the other tools; the setup line never carries a tool name
+        val line = AgentChat.summaryLine(listOf("Gemini"), emptyList(), "P1", pictures = true)
+        assertFalse(line.contains("ui_screenshot"))
+        assertFalse(Regex("[a-z]+_[a-z]+").containsMatchIn(line))
+    }
+
     private fun repoFile(relative: String): File {
         var dir: File? = File(System.getProperty("user.dir")).absoluteFile
         while (dir != null) {

@@ -58,6 +58,7 @@ class AppProfileStore(
         const val SETTING_ENABLED = "ai.enabled"
         const val SETTING_KEEP_TRANSCRIPTS = "ai.keep_transcripts"
         const val SETTING_CLEARTEXT_LOOPBACK = "ai.cleartext_loopback"
-        fun settingScreenshots(profileId: String) = "ai.screenshots.$profileId"
+        // INT-V3: the per-provider pictures switch is the profile's own `sendScreenshots` (saved in `ai.providers`); the older
+        // `ai.screenshots.<id>` setting was never read and is gone
     }
 }

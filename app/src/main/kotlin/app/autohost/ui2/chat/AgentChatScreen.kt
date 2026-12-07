@@ -102,6 +102,9 @@ fun AgentChatHost(
     // INT-AK1: Home / Recents / Enter for the NEXT message only. Never saved with the chat and put back to off after every
     // start, so the permission cannot linger unseen behind the closed setup panel (the summary line also names it while on)
     var systemKeys by remember { mutableStateOf(false) }
+    // INT-V3 (ADR-106): pictures of the screen for the NEXT message only, the same way: never saved with the chat, put back to
+    // off after every start, and named in the summary line while on. It only counts while the chosen model's own switch allows it
+    var pictures by remember { mutableStateOf(false) }
     var tick by remember { mutableStateOf(0) }
     val scope = rememberCoroutineScope()
     val apps = rememberInstalledApps(graph)
@@ -139,6 +142,7 @@ fun AgentChatHost(
 
     val gate = AgentChat.gate(goal, packages, aiEnabled, profiles)
     val chosenProfile = AgentChat.profileFor(profileId, profiles)
+    val picturesAvailable = AgentChat.picturesAvailable(aiEnabled, profiles.firstOrNull { it.id == chosenProfile })
     val runningId = activeIds.lastOrNull()
 
     val send: () -> Unit = send@{
@@ -148,6 +152,7 @@ fun AgentChatHost(
         val chosenTasks = taskIds
         val model = chosenProfile
         val allowKeys = systemKeys
+        val allowPictures = pictures && picturesAvailable
         // only saved tasks that exist right now are handed over; the agent is never told about a deleted one
         val ticked = AgentChat.allowedTasks(chosenTasks, taskChoices)
         val devTasks = graph.devTasks.tasks.value
@@ -158,7 +163,7 @@ fun AgentChatHost(
                 // each macro's value names are read from its own file: off the main thread, and not at all when no task is ticked
                 val allowed: List<AgentRunStarter.AllowedTask> =
                     if (ticked.isEmpty()) emptyList() else withContext(graph.dispatchers.io) { TaskValueNames.allowed(ticked, devTasks) }
-                graph.agentRunStarter.start(text, chosenApps, model, JsonObject(emptyMap()), allowed, allowKeys)
+                graph.agentRunStarter.start(text, chosenApps, model, JsonObject(emptyMap()), allowed, allowKeys, allowPictures)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -172,6 +177,7 @@ fun AgentChatHost(
                     store.save(transcript)
                     goal = ""
                     systemKeys = false // INT-AK1: it covered that one message only
+                    pictures = false // INT-V3: and so did this
                 }
                 is AhResult.Err -> refusal = Refusal(
                     ReasonCopy.text(started.error.reason) ?: START_FAILED,
@@ -224,6 +230,9 @@ fun AgentChatHost(
             onRemoveTask = { id -> taskIds = taskIds - id },
             systemKeys = systemKeys,
             onSystemKeys = { systemKeys = it },
+            pictures = pictures && picturesAvailable,
+            picturesAvailable = picturesAvailable,
+            onPictures = { pictures = it },
             onPickProfile = { profileId = it },
             onOpenAiSettings = onOpenAiSettings,
         )
@@ -252,6 +261,9 @@ const val REFUSAL_FIX_TAG = "chat-refusal-fix"
 
 /** INT-AK1: lets a journey test find the switch that allows Home, Recents and Enter for the next message. */
 const val SYSTEM_KEYS_TAG = "chat-system-keys"
+
+/** INT-V3: lets a journey test find the switch that allows pictures of the screen for the next message. */
+const val PICTURES_TAG = "chat-pictures"
 
 /** Why the last message could not start a run, in the catalog's words, and the button that would fix it (if any). */
 private data class Refusal(val text: String, val fix: ChatFix?)
@@ -382,6 +394,9 @@ private fun SetupStrip(
     onRemoveTask: (String) -> Unit,
     systemKeys: Boolean,
     onSystemKeys: (Boolean) -> Unit,
+    pictures: Boolean,
+    picturesAvailable: Boolean,
+    onPictures: (Boolean) -> Unit,
     onPickProfile: (String) -> Unit,
     onOpenAiSettings: () -> Unit,
 ) {
@@ -405,6 +420,7 @@ private fun SetupStrip(
                     taskNames = taskIds.map { PickerModel.taskName(taskChoices, it) ?: "a task" },
                     modelName = modelName,
                     systemKeys = systemKeys,
+                    pictures = pictures,
                 ),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -463,6 +479,30 @@ private fun SetupStrip(
                         )
                     }
                     Switch(checked = systemKeys, onCheckedChange = onSystemKeys, modifier = Modifier.testTag(SYSTEM_KEYS_TAG))
+                }
+                // INT-V3 (ADR-106): off unless the person turns it on, only for the next message, and only for a model whose own
+                // switch is on. The agent still asks before the first picture of each app.
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Let the agent look at the screen", style = MaterialTheme.typography.labelLarge)
+                        Text(
+                            if (picturesAvailable) {
+                                "Sends a picture of the screen to ${modelName ?: "the model"} when the agent needs to see it, for your " +
+                                    "next message only. It asks you first for each app. Off unless you turn it on."
+                            } else {
+                                "Off for this model. Turn on \"Let this model see screenshots\" in the AI settings first."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        if (!picturesAvailable) TextButton(onClick = onOpenAiSettings) { Text("Open AI settings") }
+                    }
+                    Switch(
+                        checked = pictures && picturesAvailable,
+                        onCheckedChange = onPictures,
+                        enabled = picturesAvailable,
+                        modifier = Modifier.testTag(PICTURES_TAG),
+                    )
                 }
                 if (profiles.size > 1) {
                     Text("AI model", style = MaterialTheme.typography.labelLarge)

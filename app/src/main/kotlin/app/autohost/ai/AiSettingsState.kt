@@ -10,7 +10,7 @@ import app.autohost.core.llm.ProviderProfile
  *    DISCLOSURE (the pending gate; refusing the disclosure leaves everything off);
  *  - provider profiles CRUD: the reserved `__host__` scope can never be created (P13-05);
  *  - the API key is entered once and NEVER shown again — the state carries only PRESENCE;
- *  - the per-provider screenshot switch is OFF by default; keep-transcripts OFF; the
+ *  - the per-provider screenshot switch (the profile's own `sendScreenshots`, INT-V3) is OFF by default; keep-transcripts OFF; the
  *    cleartext-loopback switch sits under advanced (off by default);
  *  - "test connection" goes through the [ConnectionTester] seam (the production impl builds the
  *    real gateway; the tests script it) and never stores the key value in the result.
@@ -34,7 +34,6 @@ class AiSettingsState(private val keys: KeyStore, private val tester: Connection
         val enabled: Boolean = false,
         val profiles: List<ProviderProfile> = emptyList(),
         val keyPresent: Map<String, Boolean> = emptyMap(), // presence only — NEVER the value
-        val screenshots: Map<String, Boolean> = emptyMap(), // per profile, default OFF
         val keepTranscripts: Boolean = false,
         val cleartextLoopback: Boolean = false,
         val disclosurePending: Boolean = false,
@@ -53,14 +52,12 @@ class AiSettingsState(private val keys: KeyStore, private val tester: Connection
         profiles: List<ProviderProfile>,
         keepTranscripts: Boolean,
         cleartextLoopback: Boolean,
-        screenshots: Map<String, Boolean>,
         keyPresence: Map<String, Boolean>,
     ) {
         model = Model(
             enabled = enabled,
             profiles = profiles,
             keyPresent = keyPresence,
-            screenshots = screenshots,
             keepTranscripts = keepTranscripts,
             cleartextLoopback = cleartextLoopback,
             disclosurePending = false,
@@ -118,7 +115,6 @@ class AiSettingsState(private val keys: KeyStore, private val tester: Connection
         model = model.copy(
             profiles = model.profiles.filterNot { it.id == profileId },
             keyPresent = model.keyPresent - profileId,
-            screenshots = model.screenshots - profileId,
             lastTest = model.lastTest - profileId,
         )
     }
@@ -130,8 +126,14 @@ class AiSettingsState(private val keys: KeyStore, private val tester: Connection
         model = model.copy(keyPresent = model.keyPresent + (profileId to true))
     }
 
+    /**
+     * INT-V3 (ADR-106): the per-model pictures switch lives in the profile itself ([ProviderProfile.sendScreenshots]), the one
+     * place the chat and the agent's run read it from, and it is saved with the profile. It starts off. The older separate
+     * setting (`ai.screenshots.` plus the profile id) was never read by anything and is no longer read or written, so an
+     * old "on" cannot count as consent for pictures.
+     */
     fun setScreenshots(profileId: String, on: Boolean) {
-        model = model.copy(screenshots = model.screenshots + (profileId to on))
+        model = model.copy(profiles = model.profiles.map { if (it.id == profileId) it.copy(sendScreenshots = on) else it })
     }
 
     fun setKeepTranscripts(on: Boolean) {

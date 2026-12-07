@@ -61,6 +61,8 @@ class AgentLoopFactory(
     private val screenMetrics: () -> Pair<Int, Int>,
     /** INT-E3c: how `task_status` waits for a saved task this run started (the app's run records). */
     private val taskRuns: ToolPipeline.TaskRuns,
+    /** INT-V3 (ADR-106): turns the phone's screenshot file into the picture the model is sent; null = no run can send one. */
+    private val pictureReader: ToolPipeline.PictureReader? = null,
 ) : AgentRuntimeProvider.LoopFactory {
 
     override fun create(spec: RunSpec, sink: AgentLoop.Sink, pauseGate: AgentLoop.PauseGate): AgentLoop {
@@ -83,7 +85,16 @@ class AgentLoopFactory(
 
         // INT-E1: with no saved tasks allowed, the model is not even shown run_task (INT-E3c: nor task_status).
         // INT-AK1: and with system keys not allowed for this request, it is not shown ui_system_key either
-        val catalog = ToolCatalog.load().forRun(savedTasks = agentConfig.tasks.isNotEmpty(), systemKeys = agentConfig.systemKeys)
+        // INT-V3 (ADR-106): and with pictures not allowed for this request, nor ui_screenshot. The start path already checked
+        // the model's switches; the saved model is read again here, so a switch turned off since then (or a hand-written
+        // config) cannot send a picture, and a run with no reader can never send one
+        val chosenModel = profileStore.load().firstOrNull { it.id == agentConfig.provider }
+        val pictures = agentConfig.screenshots && pictureReader != null && PictureRules.modelAllows(chosenModel)
+        val catalog = ToolCatalog.load().forRun(
+            savedTasks = agentConfig.tasks.isNotEmpty(),
+            systemKeys = agentConfig.systemKeys,
+            screenshots = pictures,
+        )
         val pipeline = ToolPipeline(
             catalog = catalog,
             transport = transport,
@@ -94,6 +105,9 @@ class AgentLoopFactory(
             taskInputs = agentConfig.taskInputs.mapValues { it.value.toSet() },
             taskRuns = taskRuns,
             systemKeys = agentConfig.systemKeys,
+            screenshots = pictures,
+            pictureReader = if (pictures) pictureReader else null,
+            pictureTarget = chosenModel?.label.orEmpty(),
             sensitivity = sensitivity,
             foregroundSource = { foregroundOf(transport) },
             revalidator = { _, target ->

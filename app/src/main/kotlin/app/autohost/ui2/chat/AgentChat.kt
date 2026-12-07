@@ -1,5 +1,6 @@
 package app.autohost.ui2.chat
 
+import app.autohost.agent.PictureRules
 import app.autohost.core.engine.orchestrator.RunRecord
 import app.autohost.core.llm.ProviderProfile
 import app.autohost.core.model.BrokerEvent
@@ -124,15 +125,29 @@ object AgentChat {
     /**
      * "Apps: YouTube, Gemini · Tasks: Daily clip · Model: Work key": names only, never a package or an id. INT-AK1: when the
      * person has allowed Home, Recents and Enter for the next message the line says so, so the choice is never hidden
-     * behind the closed setup panel.
+     * behind the closed setup panel. INT-V3: the same for pictures of the screen.
      */
-    fun summaryLine(appNames: List<String>, taskNames: List<String>, modelName: String?, systemKeys: Boolean = false): String {
+    fun summaryLine(
+        appNames: List<String>,
+        taskNames: List<String>,
+        modelName: String?,
+        systemKeys: Boolean = false,
+        pictures: Boolean = false,
+    ): String {
         val parts = mutableListOf(if (appNames.isEmpty()) "No apps picked yet" else "Apps: " + appNames.joinToString(", "))
         if (taskNames.isNotEmpty()) parts += "Tasks: " + taskNames.joinToString(", ")
         if (!modelName.isNullOrBlank()) parts += "Model: $modelName"
         if (systemKeys) parts += "May press Home, Recents, Enter"
+        if (pictures) parts += "May look at pictures of the screen"
         return parts.joinToString(" · ")
     }
+
+    /**
+     * INT-V3 (ADR-106): may a picture of the screen go to [model] for the next message? AI is switched on, and the model's own
+     * pictures switch and text consent agree ([PictureRules.modelAllows]). When this is false the chat's pictures switch is off
+     * and cannot be turned on, and a message never carries the flag.
+     */
+    fun picturesAvailable(aiEnabled: Boolean, model: ProviderProfile?): Boolean = aiEnabled && PictureRules.modelAllows(model)
 
     /** The catalog fix actions the chat can carry out. A fix not in this set draws no button (no dead buttons). */
     val supportedFixes: Set<String> = setOf("OPEN_AI_SETTINGS", "OPEN_PERMISSION_REVIEW", "OPEN_ACCESSIBILITY_SETTINGS")

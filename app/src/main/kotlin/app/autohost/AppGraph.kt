@@ -282,6 +282,8 @@ class AppGraph(val application: Application) {
                             app.autohost.runtime.agent.ToolPipeline.TaskRuns.Outcome.Gone
                     }
                 },
+                // INT-V3 (ADR-106): the agent's screenshot tool hands the phone's file to this reader, which shrinks it and deletes it
+                pictureReader = app.autohost.agent.AgentPictureReader(screenshotFolder, dispatchers.io),
             ),
         )
     }
@@ -862,9 +864,11 @@ class AppGraph(val application: Application) {
     )
     private val imeProvider = ImeProvider()
     private val screenProvider = ScreenProvider()
+    /** INT-V3: where every screenshot provider writes its files. The agent's picture reader reads (and deletes) only from here. */
+    private val screenshotFolder = File(File(application.filesDir, "runs"), "pending")
     private val screenshotProvider = ProjectionScreenshotProvider(
         clock = clock,
-        evidenceDir = File(File(application.filesDir, "runs"), "pending"),
+        evidenceDir = screenshotFolder,
         a11yActive = { ApiGate.sdkInt >= 30 && A11yBridge.connected },
         a11yCapture = {
             val service = A11yBridge.service.value
@@ -917,7 +921,7 @@ class AppGraph(val application: Application) {
     private val shellUiProvider = app.autohost.capabilities.shell.ShellUiProvider(shellTransports)
     private val shellScreenshotProvider = app.autohost.capabilities.shell.ShellScreenshotProvider(
         shellTransports,
-        File(File(application.filesDir, "runs"), "pending"),
+        screenshotFolder,
     )
 
     // ---- P9 part 2: app manage, logcat/device-control, settings write, self-heal, ui.automation ----

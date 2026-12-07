@@ -24,6 +24,7 @@ import app.autohost.ui2.ReasonCopy
 import app.autohost.ui2.chat.ChatEntry
 import app.autohost.ui2.chat.ChatTranscript
 import app.autohost.ui2.chat.ChatTranscriptStore
+import app.autohost.ui2.chat.PICTURES_TAG
 import app.autohost.ui2.chat.REFUSAL_FIX_TAG
 import app.autohost.ui2.chat.REFUSAL_TAG
 import app.autohost.ui2.chat.SYSTEM_KEYS_TAG
@@ -394,6 +395,54 @@ class AgentChatJourneyTest {
         }
         at("the setup line stops naming the keys") {
             compose.waitUntil(timeoutMillis = 40_000) { !shown("May press Home", substring = true) }
+        }
+    }
+
+    // ---- INT-V3: pictures of the screen, for the next message only, and only for a model that allows them -------------------
+
+    private val profileWithPictures = profile.copy(egressAcceptedAtMs = 1L, sendScreenshots = true)
+
+    @Test fun `the pictures switch cannot be turned on for a model that does not allow pictures, and points to the AI settings`() = withChat(
+        seed = {
+            app.graph.aiProfileStore.save(listOf(profile))
+            runBlocking { app.graph.refreshAiFacts(enabled = true, profiles = listOf(profile), cleartextLoopback = false) }
+            saveChat(ChatTranscript(packages = listOf(app.packageName), profileId = "p1"))
+        },
+    ) {
+        waitForText("Model: P1", substring = true)
+        clickText("Change")
+        waitForText("Let the agent look at the screen")
+        waitForText("Off for this model.", substring = true)
+        at("the switch is off and cannot be turned on") {
+            compose.onNode(hasTestTag(PICTURES_TAG)).assertIsNotEnabled()
+        }
+        assertFalse("nothing says pictures are on", shown("May look at pictures", substring = true))
+        assertFalse("no tool name for ordinary people", shown("ui_screenshot", substring = true))
+        waitForText("Open AI settings")
+    }
+
+    @Test fun `the pictures switch starts off, is named in the setup line while on, and turns off again`() = withChat(
+        seed = {
+            app.graph.aiProfileStore.save(listOf(profileWithPictures))
+            runBlocking { app.graph.refreshAiFacts(enabled = true, profiles = listOf(profileWithPictures), cleartextLoopback = false) }
+            saveChat(ChatTranscript(packages = listOf(app.packageName), profileId = "p1"))
+        },
+    ) {
+        waitForText("Model: P1", substring = true)
+        assertFalse("off until the person says so", shown("May look at pictures", substring = true))
+        clickText("Change")
+        waitForText("Let the agent look at the screen")
+        assertFalse("still off when the panel opens", shown("May look at pictures", substring = true))
+        assertFalse("the model allows it, so the panel does not say it is off", shown("Off for this model.", substring = true))
+        at("turn the switch on") {
+            compose.onNode(hasTestTag(PICTURES_TAG)).performSemanticsAction(SemanticsActions.OnClick)
+        }
+        waitForText("May look at pictures of the screen", substring = true)
+        at("turn the switch off") {
+            compose.onNode(hasTestTag(PICTURES_TAG)).performSemanticsAction(SemanticsActions.OnClick)
+        }
+        at("the setup line stops naming the pictures") {
+            compose.waitUntil(timeoutMillis = 40_000) { !shown("May look at pictures", substring = true) }
         }
     }
 

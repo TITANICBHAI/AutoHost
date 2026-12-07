@@ -71,4 +71,40 @@ class AgentRunStarterConfigTest {
         assertEquals(listOf("com.example.video"), read.packages)
         assertEquals("work", read.provider)
     }
+
+    // --- INT-V3 (ADR-106): pictures of the screen, only when the person allowed them for this one request ---
+
+    @Test fun `pictures are off in what the starter writes unless the person allowed them`() {
+        val config = written(emptyList())
+        assertFalse(agentPart(config).containsKey("screenshots"))
+        assertFalse(AgentConfig.from(config).screenshots)
+    }
+
+    @Test fun `pictures the person allowed are written and read back as on, and nothing else about the run changes`() {
+        val config = AgentRunStarter.configFor(
+            "Look at the video", listOf("com.example.video"), "work", none, emptyList(), screenshots = true,
+        )
+        assertTrue(agentPart(config).containsKey("screenshots"))
+        val read = AgentConfig.from(config)
+        assertTrue(read.screenshots)
+        assertFalse(read.systemKeys)
+        assertEquals("Look at the video", read.goal)
+        assertEquals(listOf("com.example.video"), read.packages)
+        assertEquals("work", read.provider)
+    }
+
+    @Test fun `pictures and system keys are two separate allowances`() {
+        val both = AgentConfig.from(
+            AgentRunStarter.configFor(
+                "Go", listOf("com.example.video"), "work", none, emptyList(), systemKeys = true, screenshots = true,
+            ),
+        )
+        assertTrue(both.systemKeys)
+        assertTrue(both.screenshots)
+        val keysOnly = AgentConfig.from(
+            AgentRunStarter.configFor("Go", listOf("com.example.video"), "work", none, emptyList(), systemKeys = true),
+        )
+        assertTrue(keysOnly.systemKeys)
+        assertFalse(keysOnly.screenshots)
+    }
 }

@@ -53,7 +53,7 @@ Notes on the less obvious rows:
 - **platform, not has:** `TOGGLE_BLUETOOTH` and `RESTART_DEVICE` need the shell tier (`device.radio` is T3 only), `SET_BRIGHTNESS` needs the
   one-time write-settings grant or the shell tier, `TOGGLE_DND` needs policy access. Python SDK wrappers were not checked one by one.
 - **WEB_SEARCH, GET_WEATHER, CALCULATE and the like** are a few lines of Python over `net.http` (with the user's own API choice); AutoHost
-  ships no vendor code for them. `ANALYZE_SCREENSHOT` is `vision.ocr` plus the node snapshot for scripts and macros. For the agent, a picture the model looks at is being built (ADR-106): INT-V1 (the model client can carry a picture) and INT-V2 (the `ui_screenshot` tool, its policy and its picture hand-off) are in the code, the app wiring and the settings switch (INT-V3) are not; off by default, per provider, not run on a phone.
+  ships no vendor code for them. `ANALYZE_SCREENSHOT` is `vision.ocr` plus the node snapshot for scripts and macros. For the agent, a picture the model looks at is in the code (ADR-106): INT-V1 (the model client can carry a picture), INT-V2 (the `ui_screenshot` tool, its policy and its picture hand-off) and INT-V3 (the settings switch "Let this model see screenshots", the chat's per-message switch, the picture shrinking and the hand-off from the phone); off by default, per provider and per message, not run on a phone.
 - **SET_ALARM, SET_TIMER, SET_REMINDER** should work through `device.intent` with the clock app's intents; that was not tried.
 - **CLOSE_APP:** the flow command `stopApp` exists, but without the shell tier Android only lets an app stop background processes. Unverified.
 - **OPEN_URL:** this row said **has** when it was written, and that was wrong. The flow command `openLink` sent the address to `device.app launch`,
@@ -66,7 +66,7 @@ Notes on the less obvious rows:
 
 ## What this says
 
-1. On raw reach OpenDroid is wider (134 against our 21 agent tools, one of them, the system keys, shown only when the person allows it), but 30 of its actions are app-specific launchers or intents.
+1. On raw reach OpenDroid is wider (134 against our 22 agent tools, two of them, the system keys and the screenshot, shown only when the person allows them for a message), but 30 of its actions are app-specific launchers or intents.
    AutoHost reaches the same places by driving the app's own screens through accessibility nodes, which needs no per-app code.
 2. The biggest honest gap is not missing platform work. It is that **53 actions exist as capabilities but not as macro steps or agent tools.**
 3. The 26 real gaps are mostly small. The exceptions are the model-backed ones (4) and agent memory (4).
