@@ -99,10 +99,13 @@ class MainActivity : ComponentActivity() {
     /**
      * INT-B2a: a surface (the floating ball) brought the running app to the front and asked for a screen. Until now the route
      * extra was read only when the activity was created, so an app that was already open ignored it.
+     *
+     * The new intent is read here and NOT stored with setIntent(): nothing reads the activity's own intent after start-up, and
+     * the Android test runner (ActivityScenario) finds its activity by the launch intent, so a replaced intent made a test's
+     * close() wait for ever (CI run 116).
      */
     public override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        setIntent(intent)
         intent.getStringExtra(EXTRA_ROUTE)?.let { openOn(it) }
     }
 

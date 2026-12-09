@@ -134,6 +134,7 @@ class UiJourneyTest {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             waitForTabBar()
             assertFalse("the Tasks tab does not draw the chat", shown("Ask the agent"))
+            // What Android does when the floating ball starts the open app again (SINGLE_TOP): the new intent goes to onNewIntent.
             scenario.onActivity { it.onNewIntent(Intent().putExtra(MainActivity.EXTRA_ROUTE, MainActivity.ROUTE_AGENT)) }
             waitForText("Ask the agent")
             // the request is used once: a later tap on another tab is not pulled back to the agent
