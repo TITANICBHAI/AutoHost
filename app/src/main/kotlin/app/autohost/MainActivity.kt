@@ -1,5 +1,6 @@
 package app.autohost
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -11,6 +12,7 @@ import androidx.compose.runtime.setValue
 import app.autohost.core.designsystem.theme.AutoHostTheme
 import app.autohost.diag.CrashLog
 import app.autohost.nav.NavStack
+import app.autohost.ui.AGENT_TAB
 import app.autohost.ui.AppNavHost
 import app.autohost.ui.CrashReportScreen
 
@@ -26,6 +28,12 @@ class MainActivity : ComponentActivity() {
     internal val route: Routes get() = Routes.valueOf(stack.top.route)
 
     internal val runIdArg: String? get() = stack.top.arg
+
+    /**
+     * INT-B2a: a tab another surface asked for (the floating ball's "Ask the agent"). The shell takes it once and clears it,
+     * so a later tap on another tab is not undone by it.
+     */
+    internal var requestedTab by mutableStateOf<Int?>(null)
 
     /** One step back: what the phone's Back button does, and what an on-screen back button on a pushed screen should do. */
     internal fun goBack() {
@@ -59,6 +67,7 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) {
             when (intent?.getStringExtra(EXTRA_ROUTE)) {
                 "surfaces" -> stack = stack.navigate(Routes.SURFACES.name)
+                ROUTE_AGENT -> requestedTab = AGENT_TAB
             }
         }
         setContent {
@@ -87,17 +96,34 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /** Used by the surfaces trampoline/tile to open the app (optionally on a specific screen). */
+    /**
+     * INT-B2a: a surface (the floating ball) brought the running app to the front and asked for a screen. Until now the route
+     * extra was read only when the activity was created, so an app that was already open ignored it.
+     */
+    public override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        intent.getStringExtra(EXTRA_ROUTE)?.let { openOn(it) }
+    }
+
+    /** Used by the surfaces trampoline/tile/ball to open the app (optionally on a specific screen). */
     fun openOn(routeName: String) {
         stack = when (routeName) {
             "surfaces" -> stack.navigate(Routes.SURFACES.name)
+            ROUTE_AGENT -> {
+                requestedTab = AGENT_TAB
+                NavStack()
+            }
             else -> NavStack()
         }
     }
 
     companion object {
-        /** Intent extra naming the screen to open (`"surfaces"`); used by tiles and trampolines. */
+        /** Intent extra naming the screen to open (`"surfaces"`, `"agent"`); used by tiles, trampolines and the floating ball. */
         const val EXTRA_ROUTE = "route"
+
+        /** The [EXTRA_ROUTE] value that opens the Agent tab (INT-B2a). */
+        const val ROUTE_AGENT = "agent"
 
         private const val STATE_STACK = "nav_stack"
 

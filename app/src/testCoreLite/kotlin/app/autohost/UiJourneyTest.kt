@@ -1,5 +1,6 @@
 package app.autohost
 
+import android.content.Intent
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
@@ -115,6 +116,29 @@ class UiJourneyTest {
             clickText("Replay the welcome steps")
             waitForText("Welcome to AutoHost")
             assertTrue(shown("Set up my phone"))
+        }
+    }
+
+    @Test fun `asking for the agent from outside opens the Agent tab when the app starts`() {
+        markOnboarded()
+        val start = Intent(ApplicationProvider.getApplicationContext<AutoHostApp>(), MainActivity::class.java)
+            .putExtra(MainActivity.EXTRA_ROUTE, MainActivity.ROUTE_AGENT)
+        ActivityScenario.launch<MainActivity>(start).use {
+            waitForTabBar()
+            waitForText("Ask the agent") // the chat's own title: only the Agent tab draws it
+        }
+    }
+
+    @Test fun `asking for the agent from outside brings an app that is already open to the Agent tab`() {
+        markOnboarded()
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            waitForTabBar()
+            assertFalse("the Tasks tab does not draw the chat", shown("Ask the agent"))
+            scenario.onActivity { it.onNewIntent(Intent().putExtra(MainActivity.EXTRA_ROUTE, MainActivity.ROUTE_AGENT)) }
+            waitForText("Ask the agent")
+            // the request is used once: a later tap on another tab is not pulled back to the agent
+            clickText("Build"); waitForText("Quick macro")
+            assertFalse(shown("Ask the agent"))
         }
     }
 }

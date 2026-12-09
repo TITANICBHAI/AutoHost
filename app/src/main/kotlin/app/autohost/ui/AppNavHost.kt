@@ -60,7 +60,13 @@ fun AppNavHost(
     // The tab the person was on, so Back from a detail screen lands on it: Agent chat -> "Open details" -> Back is the chat.
     var lastTab by rememberSaveable { mutableStateOf(0) }
     when (route) {
-        Routes.LIBRARY -> MainTabs(activity, onNavigate, initialTab = lastTab, onTabChanged = { lastTab = it })
+        Routes.LIBRARY -> MainTabs(
+            activity, onNavigate,
+            initialTab = lastTab,
+            onTabChanged = { lastTab = it },
+            requestedTab = activity.requestedTab,
+            onTabRequestHandled = { activity.requestedTab = null },
+        )
         Routes.SETUP -> {
             // "What this phone allows": reached from Settings and from a task that needs something. Not a tab, not onboarding.
             androidx.compose.material3.Surface {
@@ -191,6 +197,9 @@ fun AppNavHost(
 
 private data class TabSpec(val labelRes: Int, val iconRes: Int)
 
+/** Where the Agent tab sits in [MAIN_TABS]. The floating ball opens it (INT-B2a); a journey test checks that this index shows the chat. */
+internal const val AGENT_TAB = 1
+
 private val MAIN_TABS = listOf(
     TabSpec(R.string.tab_tasks, R.drawable.ic_nav_tasks),
     TabSpec(R.string.tab_agent, R.drawable.ic_nav_agent),
@@ -209,10 +218,19 @@ private fun MainTabs(
     onNavigate: (Routes, String?) -> Unit,
     initialTab: Int,
     onTabChanged: (Int) -> Unit = {},
+    requestedTab: Int? = null,
+    onTabRequestHandled: () -> Unit = {},
 ) {
     val graph = (activity.application as app.autohost.AutoHostApp).graph
     var tab by androidx.compose.runtime.remember { androidx.compose.runtime.mutableIntStateOf(initialTab) }
     androidx.compose.runtime.LaunchedEffect(tab) { onTabChanged(tab) }
+    // INT-B2a: another surface (the floating ball) asked for a tab: show it once, then clear the request.
+    androidx.compose.runtime.LaunchedEffect(requestedTab) {
+        if (requestedTab != null) {
+            tab = requestedTab
+            onTabRequestHandled()
+        }
+    }
     var addOpen by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     var loaded by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     val onboarded by graph.onboarded.collectAsState()
