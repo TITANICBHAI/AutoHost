@@ -63,6 +63,7 @@ import app.autohost.core.engine.host.StateProvider
 import app.autohost.core.engine.host.StoreProvider
 import app.autohost.notify.AndroidNotificationSink
 import app.autohost.prompt.UiTextOverlay
+import app.autohost.surfaces.BallController
 import app.autohost.surfaces.BubbleController
 import app.autohost.surfaces.InspectorController
 import app.autohost.surfaces.SurfaceRuns
@@ -1347,6 +1348,9 @@ class AppGraph(val application: Application) {
     /** P7-06: floating control bubble (auto-shows for UI-acting runs, plan §10.3). */
     val bubble by lazy { BubbleController(this, surfacesPrefs, appScope) }
 
+    /** INT-B2 (ADR-107): the floating ball: off by default, a few actions over any app. */
+    val ball by lazy { BallController(this, surfacesPrefs, appScope) }
+
     /** P7-11: the on-device inspector overlay (bounds + ids, tap copies a selector). */
     val inspector by lazy { InspectorController(application, clock, appScope) }
 
@@ -1618,6 +1622,7 @@ class AppGraph(val application: Application) {
         // P7-06: the bubble subscribes to runs + a11y connection; P7-12: the a11y key filter gets
         // its config and the kill-switch hook (same process — plain lambdas, no binder hop).
         bubble.start()
+        ball.start()
         A11yBridge.keyFilterProvider = { surfacesPrefs.keyFilterSpec() }
         A11yBridge.globalStopHook = { reason -> globalStop(reason) }
 

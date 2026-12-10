@@ -28,6 +28,14 @@ class OverlayWindowFlagsTest {
     }
 
     @Test
+    fun `given the floating ball when audited then it is touchable inside only, takes no focus and uses display coordinates`() {
+        val layoutInScreen = WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+        assertEquals(NOT_FOCUSABLE or NOT_TOUCH_MODAL or layoutInScreen, OverlayWindowFlags.BALL)
+        assertTrue("BALL must pass touches through outside its bounds", OverlayWindowFlags.BALL and NOT_TOUCH_MODAL != 0)
+        assertEquals("BALL must receive touches", 0, OverlayWindowFlags.BALL and NOT_TOUCHABLE)
+    }
+
+    @Test
     fun `given the transient strips when audited then they pass touches through outside their bounds`() {
         for ((name, flags) in mapOf(
             "prompt text" to OverlayWindowFlags.PROMPT_TEXT,
@@ -55,6 +63,7 @@ class OverlayWindowFlagsTest {
     fun `given every overlay when audited then none takes window focus (rule 7 — the service keeps input)`() {
         for ((name, flags) in mapOf(
             "bubble" to OverlayWindowFlags.BUBBLE,
+            "ball" to OverlayWindowFlags.BALL,
             "inspector" to OverlayWindowFlags.INSPECTOR,
             "prompt text" to OverlayWindowFlags.PROMPT_TEXT,
             "recorder" to OverlayWindowFlags.RECORDER,
