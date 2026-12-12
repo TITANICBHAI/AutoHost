@@ -15,6 +15,10 @@ import kotlinx.serialization.json.JsonPrimitive
  *
  * What the open ball offers, top to bottom: Stop everything (only while a run is active), up to
  * [MAX_QUICK_TASKS] tasks the person chose, Ask the agent, Open AutoHost, Hide the ball.
+ *
+ * INT-B4: while the person is away from AutoHost picking an element from another app's screen, the ball is only a way
+ * back ([Mode.BACK]). It shows even when the person never switched the ball on, offers nothing else, and goes when AutoHost
+ * is in front again or the pick ends.
  */
 object BallPolicy {
 
@@ -50,6 +54,9 @@ object BallPolicy {
 
         /** Takes the ball away; the switch in Settings brings it back. */
         data object HideBall : Action
+
+        /** INT-B4: brings the person back to AutoHost, where the pick they started is waiting. */
+        data object BackToAutoHost : Action
     }
 
     /** What the Settings card says about the ball, from the switch and the accessibility service. */
@@ -66,14 +73,24 @@ object BallPolicy {
 
     // ---- what the open ball offers ----
 
-    /** The rows of the open ball, in the order they are drawn. [running] is true while any run is active. */
-    fun actions(running: Boolean, quick: List<QuickTask>): List<Action> = buildList {
-        if (running) add(Action.StopAll)
-        quick.take(MAX_QUICK_TASKS).forEach { add(Action.RunTask(it.taskId, shorten(it.name))) }
-        add(Action.AskAgent)
-        add(Action.OpenApp)
-        add(Action.HideBall)
+    /**
+     * The rows of the ball, in the order they are drawn. [running] is true while any run is active. Only the full ball has
+     * several; the way back is a single row.
+     */
+    fun actions(running: Boolean, quick: List<QuickTask>, mode: Mode = Mode.FULL): List<Action> = when (mode) {
+        Mode.HIDDEN -> emptyList()
+        Mode.BACK -> listOf(Action.BackToAutoHost)
+        Mode.FULL -> buildList {
+            if (running) add(Action.StopAll)
+            quick.take(MAX_QUICK_TASKS).forEach { add(Action.RunTask(it.taskId, shorten(it.name))) }
+            add(Action.AskAgent)
+            add(Action.OpenApp)
+            add(Action.HideBall)
+        }
     }
+
+    /** A ball that offers exactly one thing does it on a tap, instead of opening a panel of one row. */
+    fun tapDoes(rows: List<Action>): Action? = rows.singleOrNull()
 
     /**
      * The tasks to offer: the ids the person chose, in their order, that still exist in [available]. A task that was
@@ -108,6 +125,21 @@ object BallPolicy {
         !enabled -> Status.OFF
         !serviceConnected -> Status.WAITING_FOR_SERVICE
         else -> Status.SHOWING
+    }
+
+    /** What is on the screen right now: nothing, the ball the person switched on, or the way back during a pick (INT-B4). */
+    enum class Mode { HIDDEN, FULL, BACK }
+
+    /**
+     * Which ball to show. Nothing without the accessibility service (its windows are the service's). While the person is
+     * away from AutoHost and has yet to come back to a pick ([awaitingReturn]), only the way back, switch or no switch. Once
+     * AutoHost is in front again ([autoHostInFront]) that help is not needed and the ball is whatever the switch says.
+     */
+    fun mode(enabled: Boolean, serviceConnected: Boolean, awaitingReturn: Boolean, autoHostInFront: Boolean): Mode = when {
+        !serviceConnected -> Mode.HIDDEN
+        awaitingReturn && !autoHostInFront -> Mode.BACK
+        enabled -> Mode.FULL
+        else -> Mode.HIDDEN
     }
 
     // ---- what is saved ----

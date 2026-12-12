@@ -96,6 +96,24 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** INT-B4: the floating ball hides its way back while AutoHost's own screen is showing (started means showing). */
+    override fun onStart() {
+        super.onStart()
+        tellBall(showing = true)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        tellBall(showing = false)
+    }
+
+    /** Best effort: the ball is a convenience, so a failure here must never reach the activity's lifecycle. */
+    private fun tellBall(showing: Boolean) {
+        val app = application as AutoHostApp
+        if (app.startupFailure != null) return
+        runCatching { app.graph.ball.appShowing(showing) }
+    }
+
     /**
      * INT-B2a: a surface (the floating ball) brought the running app to the front and asked for a screen. Until now the route
      * extra was read only when the activity was created, so an app that was already open ignored it.

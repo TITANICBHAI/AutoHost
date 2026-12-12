@@ -6,6 +6,7 @@ import app.autohost.core.engine.surfaces.BallPolicy.QuickTask
 import app.autohost.core.engine.surfaces.BallPolicy.Spot
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -234,5 +235,55 @@ class BallPolicyTest {
 
     @Test fun `a panel taller than the screen sits at the top`() {
         assertEquals(80, BallPolicy.panelSpot(Spot(0, 500), ball, panelWidth, 3000, area, gap).y)
+    }
+
+    // ---- the way back during a pick (INT-B4) ----
+
+    @Test fun `without the accessibility service nothing is shown whatever else is true`() {
+        for (enabled in listOf(false, true)) for (waiting in listOf(false, true)) for (front in listOf(false, true)) {
+            assertEquals(
+                "enabled=$enabled waiting=$waiting front=$front",
+                BallPolicy.Mode.HIDDEN,
+                BallPolicy.mode(enabled, serviceConnected = false, awaitingReturn = waiting, autoHostInFront = front),
+            )
+        }
+    }
+
+    @Test fun `with nothing waiting the switch decides between the full ball and nothing`() {
+        assertEquals(BallPolicy.Mode.FULL, BallPolicy.mode(true, true, awaitingReturn = false, autoHostInFront = false))
+        assertEquals(BallPolicy.Mode.FULL, BallPolicy.mode(true, true, awaitingReturn = false, autoHostInFront = true))
+        assertEquals(BallPolicy.Mode.HIDDEN, BallPolicy.mode(false, true, awaitingReturn = false, autoHostInFront = false))
+        assertEquals(BallPolicy.Mode.HIDDEN, BallPolicy.mode(false, true, awaitingReturn = false, autoHostInFront = true))
+    }
+
+    @Test fun `a pick waiting in another app brings the way back even when the ball is switched off`() {
+        assertEquals(BallPolicy.Mode.BACK, BallPolicy.mode(false, true, awaitingReturn = true, autoHostInFront = false))
+    }
+
+    @Test fun `a pick waiting turns the switched-on ball into the way back too`() {
+        assertEquals(BallPolicy.Mode.BACK, BallPolicy.mode(true, true, awaitingReturn = true, autoHostInFront = false))
+    }
+
+    @Test fun `once AutoHost is in front again the way back goes and the switch decides`() {
+        assertEquals(BallPolicy.Mode.HIDDEN, BallPolicy.mode(false, true, awaitingReturn = true, autoHostInFront = true))
+        assertEquals(BallPolicy.Mode.FULL, BallPolicy.mode(true, true, awaitingReturn = true, autoHostInFront = true))
+    }
+
+    @Test fun `the way back offers one row and a hidden ball offers none`() {
+        assertEquals(
+            listOf(Action.BackToAutoHost),
+            BallPolicy.actions(running = true, quick = listOf(daily), mode = BallPolicy.Mode.BACK),
+        )
+        assertEquals(emptyList<Action>(), BallPolicy.actions(running = false, quick = listOf(daily), mode = BallPolicy.Mode.HIDDEN))
+        assertEquals(
+            BallPolicy.actions(running = true, quick = listOf(daily)),
+            BallPolicy.actions(running = true, quick = listOf(daily), mode = BallPolicy.Mode.FULL),
+        )
+    }
+
+    @Test fun `a ball that offers one thing does it on a tap and a fuller one opens its panel`() {
+        assertEquals(Action.BackToAutoHost, BallPolicy.tapDoes(listOf(Action.BackToAutoHost)))
+        assertNull(BallPolicy.tapDoes(BallPolicy.actions(running = false, quick = emptyList())))
+        assertNull(BallPolicy.tapDoes(emptyList()))
     }
 }

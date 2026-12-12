@@ -103,7 +103,7 @@ class BallOverlay(
             background = ringDrawable
             setPadding(ringWidth, ringWidth, ringWidth, ringWidth)
             addView(logo, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-            contentDescription = "AutoHost. Tap for actions, drag to move."
+            contentDescription = ballDescription()
             alpha = BALL_ALPHA
         }
         val params = WindowManager.LayoutParams(
@@ -118,7 +118,7 @@ class BallOverlay(
             y = first.y
         }
         installTouch(frame, params, ViewConfiguration.get(service).scaledTouchSlop)
-        frame.setOnClickListener { togglePanel() }
+        frame.setOnClickListener { tap() }
 
         host = service
         windowManager = wm
@@ -152,6 +152,15 @@ class BallOverlay(
         running = isRunning
         ring?.setStroke(px(host ?: return, RING_DP), ringColor())
         hidePanel()
+    }
+
+    /**
+     * INT-B4: what the ball offers may have changed (a pick began or ended, tasks were chosen): an open panel closes, since its
+     * rows would be out of date, and the spoken description says what a tap does now.
+     */
+    fun refresh() {
+        hidePanel()
+        ball?.contentDescription = ballDescription()
     }
 
     private fun clear() {
@@ -226,6 +235,22 @@ class BallOverlay(
     }
 
     // ---- the panel ----
+
+    /** A tap does the one thing the ball offers (the way back), or opens the panel when it offers several. */
+    private fun tap() {
+        val only = BallPolicy.tapDoes(rows())
+        if (only == null) {
+            togglePanel()
+        } else {
+            hidePanel()
+            onAction(only)
+        }
+    }
+
+    private fun ballDescription(): String {
+        val only = BallPolicy.tapDoes(rows())
+        return if (only == null) "AutoHost. Tap for actions, drag to move." else "${labelOf(only)}. Drag to move."
+    }
 
     private fun togglePanel() {
         if (panel != null) hidePanel() else showPanel()
@@ -312,6 +337,7 @@ class BallOverlay(
         BallPolicy.Action.AskAgent -> "Ask the agent"
         BallPolicy.Action.OpenApp -> "Open AutoHost"
         BallPolicy.Action.HideBall -> "Hide the ball"
+        BallPolicy.Action.BackToAutoHost -> "Back to AutoHost"
     }
 
     // ---- measuring ----

@@ -210,6 +210,52 @@ class ScreenPeekTest {
         assertTrue(peek.latest().isEmpty())
     }
 
+    @Test fun `the person is awaited from the moment the watch starts`() {
+        val peek = watcher()
+        assertFalse("nothing is awaited before a watch", peek.awaitingReturn.value)
+        peek.start(chosen)
+        assertTrue(peek.awaitingReturn.value)
+    }
+
+    @Test fun `an app that cannot be opened from here is awaited too, but a refused start awaits nothing`() {
+        phone.canOpen = false
+        val peek = watcher()
+        peek.start(chosen)
+        assertTrue(peek.awaitingReturn.value)
+        peek.stop()
+        phone.accessibilityOn = false
+        assertEquals(PeekStart.NEEDS_ACCESSIBILITY, peek.start(chosen))
+        assertEquals(PeekStart.NO_APP, peek.start(""))
+        assertFalse(peek.awaitingReturn.value)
+    }
+
+    @Test fun `coming back keeps the watch and what it saw but ends the wait`() {
+        val peek = watcher()
+        peek.start(chosen)
+        phone.front = chosen
+        phone.screen = screenOf("seen")
+        peek.sample()
+        peek.returned()
+        assertFalse(peek.awaitingReturn.value)
+        assertEquals(chosen, peek.watching)
+        assertEquals(listOf("seen"), peek.latest().map { it.text })
+    }
+
+    @Test fun `stopping, the ten minute limit and a new watch each settle the wait`() {
+        val peek = watcher()
+        peek.start(chosen)
+        peek.stop()
+        assertFalse("stopped", peek.awaitingReturn.value)
+        peek.start(chosen)
+        clock.advance(ScreenPeek.MAX_WATCH_MS)
+        peek.sample()
+        assertFalse("ten minutes up", peek.awaitingReturn.value)
+        peek.start(chosen)
+        peek.returned()
+        peek.start(chosen)
+        assertTrue("a new watch awaits again", peek.awaitingReturn.value)
+    }
+
     private fun waitUntil(what: String, condition: () -> Boolean) {
         val end = System.nanoTime() + 10_000_000_000L
         while (!condition()) {

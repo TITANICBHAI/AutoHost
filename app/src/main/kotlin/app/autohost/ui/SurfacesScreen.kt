@@ -394,7 +394,9 @@ private fun BallCard(graph: AppGraph, quick: List<BallPolicy.QuickTask>, onOpenS
                 TextButton(onClick = { graph.ball.resetPosition() }) { Text("Put the ball back in its first place") }
             }
             Text(
-                "This is not the status bubble below, which appears only while something runs.",
+                "This is not the status bubble below, which appears only while something runs. While you pick something " +
+                    "from another app's screen in the macro editor, a round button takes you back to AutoHost, even when " +
+                    "the ball is off.",
                 style = MaterialTheme.typography.labelSmall,
             )
         }

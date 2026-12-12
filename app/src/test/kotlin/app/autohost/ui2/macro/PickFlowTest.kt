@@ -9,6 +9,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
@@ -123,6 +124,21 @@ class PickFlowTest {
         assertEquals(PickPhase.WAITING, state.phase)
         assertEquals(PickFlow.NOTHING_SEEN_YET, state.note)
         assertTrue(state.rows.isEmpty())
+    }
+
+    @Test fun `listing what was seen ends the wait for the person to come back`() {
+        val peek = watcher()
+        val waiting = waitingWithScreen(peek)
+        assertTrue("away from AutoHost, so a way back is wanted", peek.awaitingReturn.value)
+        PickFlow.show(peek, waiting)
+        assertFalse("back with the list in front of them", peek.awaitingReturn.value)
+        assertEquals("the watch itself goes on until a row is chosen", video, peek.watching)
+    }
+
+    @Test fun `showing before anything was seen keeps waiting for the person to come back`() {
+        val peek = watcher()
+        PickFlow.show(peek, PickFlow.start(peek, 0, video))
+        assertTrue(peek.awaitingReturn.value)
     }
 
     @Test fun `showing after the watch ran out says it stopped`() {

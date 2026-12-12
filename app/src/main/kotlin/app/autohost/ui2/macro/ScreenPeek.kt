@@ -5,6 +5,9 @@ import app.autohost.core.model.UiNode
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
@@ -46,6 +49,13 @@ class ScreenPeek(
     private var snapshot: List<UiNode> = emptyList()
     private var startedMs: Long = 0L
     private var app: String = ""
+    private val awaiting = MutableStateFlow(false)
+
+    /**
+     * INT-B4: true from the moment a watch starts until the person has been shown the list (or the watch ends): the time they
+     * are away from AutoHost, looking for the screen, and need a way back. The floating "Back to AutoHost" ball follows it.
+     */
+    val awaitingReturn: StateFlow<Boolean> = awaiting.asStateFlow()
 
     /** The app being watched, or empty when nothing is. */
     val watching: String get() = synchronized(lock) { app }
@@ -59,6 +69,7 @@ class ScreenPeek(
             snapshot = emptyList()
             app = pkg
             startedMs = clock.monotonicMs()
+            awaiting.value = true
             job = scope.launch {
                 while (isActive && sample()) delay(pollMs)
             }
@@ -92,6 +103,14 @@ class ScreenPeek(
     /** The newest snapshot of the watched app (empty until the app has been seen). */
     fun latest(): List<UiNode> = synchronized(lock) { snapshot }
 
+    /**
+     * INT-B4: the person is back in AutoHost with the list in front of them. The watch goes on (the pick still needs what was
+     * seen), but nothing needs to bring them back any more.
+     */
+    fun returned() {
+        awaiting.value = false
+    }
+
     /** Stops watching and forgets what was seen. */
     fun stop() {
         synchronized(lock) {
@@ -104,6 +123,7 @@ class ScreenPeek(
         job = null
         app = ""
         snapshot = emptyList()
+        awaiting.value = false
     }
 
     companion object {

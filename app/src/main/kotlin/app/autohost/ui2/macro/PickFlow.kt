@@ -56,6 +56,8 @@ object PickFlow {
         val seen = peek.latest()
         val rows = ElementPicker.rows(seen)
         if (rows.isEmpty()) return state.copy(note = NOTHING_SEEN_YET)
+        // the person is back with the list in front of them: nothing needs to bring them back now (INT-B4)
+        peek.returned()
         return state.copy(phase = PickPhase.LISTING, note = "", rows = rows, nodes = seen)
     }
 
@@ -88,16 +90,22 @@ object PickFlow {
         else -> state
     }
 
+    /** Said wherever the person is sent away (INT-B4). The ball only appears when the accessibility service allows it, hence "if". */
+    private const val BALL_HINT = " If a round AutoHost button is at the edge of the screen, tap it to come back."
+
     internal const val CHOOSE_THE_APP = "Choose the app first."
     internal const val TURN_ON_ACCESSIBILITY =
         "AutoHost cannot read other apps until you turn on its accessibility service. Turn it on, then tap this again."
     internal const val APP_IS_OPEN =
-        "The app is open. Go to the screen you want, give it a second, then come back to AutoHost and tap Show what AutoHost saw."
+        "The app is open. Go to the screen you want, give it a second, then come back to AutoHost and tap Show what AutoHost saw." +
+            BALL_HINT
     internal const val OPEN_THE_APP_YOURSELF =
-        "Open the app yourself and go to the screen you want, give it a second, then come back to AutoHost and tap Show what AutoHost saw."
+        "Open the app yourself and go to the screen you want, give it a second, then come back to AutoHost and tap Show what AutoHost saw." +
+            BALL_HINT
     internal const val STOPPED_LOOKING = "AutoHost stopped looking after a few minutes. Tap Pick it from the screen to start again."
     internal const val NOTHING_SEEN_YET =
-        "AutoHost has not seen that app yet. Open the screen you want in it, give it a second, then come back and tap Show what AutoHost saw again."
+        "AutoHost has not seen that app yet. Open the screen you want in it, give it a second, then come back and tap Show what AutoHost saw again." +
+            BALL_HINT
     internal const val CANNOT_RECOGNISE =
         "AutoHost cannot find a steady way to recognise that one. Pick another one, or type its words yourself."
 }
