@@ -77,7 +77,7 @@ object SettingsHubModel {
             "Automatic",
             listOf(
                 HubRow("Schedules and triggers", "Run tasks at times or when something happens on the phone.", HubTarget.Go(Routes.SCHEDULES)),
-                HubRow("Tiles, shortcuts and bubble", "Start tasks from quick settings, the home screen or a floating bubble.", HubTarget.Go(Routes.SURFACES)),
+                HubRow("Floating ball, tiles and shortcuts", "A floating ball with a few actions, quick settings tiles, home screen shortcuts and a run bubble.", HubTarget.Go(Routes.SURFACES)),
             ),
         ),
         HubSection(

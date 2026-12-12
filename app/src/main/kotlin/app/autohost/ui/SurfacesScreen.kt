@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -28,11 +29,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import app.autohost.AppGraph
 import app.autohost.R
+import app.autohost.capabilities.a11y.A11yBridge
 import app.autohost.core.designsystem.components.SectionHeader
+import app.autohost.core.engine.surfaces.BallPolicy
 import app.autohost.core.engine.surfaces.BubblePolicy
 import app.autohost.core.engine.surfaces.TileBindings
 
@@ -44,7 +48,7 @@ import app.autohost.core.engine.surfaces.TileBindings
  * toggles take effect immediately without a service restart.
  */
 @Composable
-fun SurfacesScreen(graph: AppGraph, onBack: () -> Unit) {
+fun SurfacesScreen(graph: AppGraph, onBack: () -> Unit, onOpenSetup: () -> Unit = {}) {
     val prefs = graph.surfacesPrefs
     val clipboard = LocalClipboardManager.current
     // U-01: the same combined list as the Library (installed AND dev-folder tasks), not the dev folder alone.
@@ -65,6 +69,9 @@ fun SurfacesScreen(graph: AppGraph, onBack: () -> Unit) {
                 "intent, inspector and the global stop gesture.",
             style = MaterialTheme.typography.bodySmall,
         )
+
+        SectionHeader("Floating ball")
+        BallCard(graph, tasks.map { BallPolicy.QuickTask(it.taskId, it.name) }, onOpenSetup)
 
         SectionHeader("Floating bubble")
         Card(modifier = Modifier.fillMaxWidth()) {
@@ -294,6 +301,102 @@ fun SurfacesScreen(graph: AppGraph, onBack: () -> Unit) {
                 }
                 if (tasks.isEmpty()) Text("No automations yet. Add one from the Tasks tab.", style = MaterialTheme.typography.bodySmall)
             }
+        }
+    }
+}
+
+/**
+ * INT-B3 (ADR-107): the floating ball's switch, the tasks it offers and where it rests. Off until the person turns it on.
+ * [quick] is every task that could be picked; the choice is saved by id, and only names are shown here.
+ */
+@Composable
+private fun BallCard(graph: AppGraph, quick: List<BallPolicy.QuickTask>, onOpenSetup: () -> Unit) {
+    val prefs = graph.surfacesPrefs
+    var on by remember { mutableStateOf(prefs.ballEnabled()) }
+    var chosen by remember { mutableStateOf(prefs.ballTaskIds()) }
+    val service by A11yBridge.service.collectAsState()
+    // A task that was deleted since it was picked no longer counts towards the limit.
+    val live = BallPolicy.resolve(chosen, quick).map { it.taskId }
+
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth().toggleable(
+                    value = on,
+                    role = Role.Switch,
+                    onValueChange = {
+                        on = it
+                        prefs.setBallEnabled(it)
+                        graph.ball.refresh()
+                    },
+                ),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Show the floating ball", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        "A small round AutoHost button over your apps. Tap it to stop everything, run one of your tasks " +
+                            "or ask the agent. Off until you turn it on.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                Switch(checked = on, onCheckedChange = null)
+            }
+            when (BallPolicy.status(on, service != null)) {
+                BallPolicy.Status.WAITING_FOR_SERVICE -> {
+                    Text(
+                        "Waiting for the AutoHost accessibility service. The ball appears as soon as it is on.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    TextButton(onClick = onOpenSetup) { Text("What this phone allows") }
+                }
+                BallPolicy.Status.SHOWING -> Text(
+                    "The ball is on your screen. Drag it to move it; it rests against the nearer edge.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                BallPolicy.Status.OFF -> Unit
+            }
+            if (on) {
+                Text("Tasks on the ball", style = MaterialTheme.typography.titleSmall)
+                Text(
+                    "Pick up to ${BallPolicy.MAX_QUICK_TASKS}. Stop everything, Ask the agent and Open AutoHost are always there.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                quick.forEach { task ->
+                    val picked = task.taskId in live
+                    Row(
+                        modifier = Modifier.fillMaxWidth().toggleable(
+                            value = picked,
+                            role = Role.Checkbox,
+                            onValueChange = {
+                                chosen = BallPolicy.toggle(live, task.taskId)
+                                prefs.setBallTaskIds(chosen)
+                                graph.ball.refresh()
+                            },
+                        ),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(if (picked) "☑" else "☐")
+                        Text(
+                            "  ${task.name}",
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.padding(start = 4.dp),
+                        )
+                    }
+                }
+                if (quick.isEmpty()) {
+                    Text("No automations yet. Add one from the Tasks tab.", style = MaterialTheme.typography.bodySmall)
+                } else {
+                    Text("${live.size} of ${BallPolicy.MAX_QUICK_TASKS} chosen", style = MaterialTheme.typography.labelSmall)
+                }
+                TextButton(onClick = { graph.ball.resetPosition() }) { Text("Put the ball back in its first place") }
+            }
+            Text(
+                "This is not the status bubble below, which appears only while something runs.",
+                style = MaterialTheme.typography.labelSmall,
+            )
         }
     }
 }

@@ -24,7 +24,7 @@ Do not build a fourth engine. A macro, a Python script and an agent goal are thr
 | Script edits a macro | **Missing, and risky** (see §5). | [code] |
 | Wait for "Gemini finished" | `device.notifications.wait_for` exists for Python. Needs notification access on. | [spec] |
 | Daily at two times | Schedules and trigger rules exist (per task). | [code] |
-| Floating ball | `BubbleOverlay` exists (surface). Its actions are not configurable yet. | [code] `surfaces/BubbleOverlay.kt` |
+| Floating ball | Built (ADR-107, INT-B1 to B3): an opt-in ball with Stop, up to three chosen tasks, Ask the agent and Open AutoHost. Not seen on a phone. | [code] `surfaces/BallOverlay.kt`, `surfaces/BallController.kt`, `core/engine/.../BallPolicy.kt` |
 
 ## 3. Your example, step by step
 "Every day make a video in Gemini, then upload it to YouTube Shorts; two videos a day."
@@ -115,7 +115,7 @@ Cost = my rough count of CI-checked rounds, without a device **[opinion]**.
 | J | Python `agent.run(goal, apps, max_steps)` returning a result | M–L | reuses the loop; same budgets and approvals |
 | K | Macro **node editor**: action picker, typed fields, installed-app picker, **live screen element picker** | L | adapt OpenTasker (MIT) pickers; see §6 |
 | L | Workflow builder (steps → generated Python) | L | after A–E |
-| M | Floating ball with configurable actions (Ask agent, Run macro X, Stop all, Screenshot to agent) | M | `BubbleOverlay` exists |
+| M | Floating ball with configurable actions (Ask agent, Run macro X, Stop all, Screenshot to agent) | M | built as INT-B1 to B3 (ADR-107): Stop all, Ask agent and up to three chosen tasks; "Screenshot to agent" is not built; not seen on a phone |
 | N | Local model on the phone | XL | owner decision; a 2–4 GB phone is marginal |
 
 **Rule on "script rewrites a macro" [opinion, security]:** do **not** allow it in v1. A script that can rewrite another task's steps can also widen that task's permissions (a macro's grants are scoped to the apps it names). Give scripts **inputs** (C, D). A separate `macros.edit` capability can come later behind an insecure switch with a per-call approval.

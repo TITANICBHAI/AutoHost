@@ -99,7 +99,7 @@ class SettingsWalkJourneyTest {
         Row("Runs and history", opens = "Runs", ownBack = "Back"),
         Row("Quick macro", opens = "VALUES IT CAN BE GIVEN"),
         Row("Schedules and triggers", opens = "Schedules", ownBack = "← Tasks"),
-        Row("Tiles, shortcuts and bubble", opens = "Surfaces", ownBack = "‹ Back"),
+        Row("Floating ball, tiles and shortcuts", opens = "Surfaces", ownBack = "‹ Back"),
         Row("What this phone allows", opens = "What this phone allows", ownBack = "← Back"),
         Row("Health check", opens = "Setup & Health"),
         Row("Security, backup and developer", opens = "SCHEDULER"),
@@ -150,6 +150,28 @@ class SettingsWalkJourneyTest {
         waitForText("AI features")
         phoneBack(scenario, "AI settings opened from the chat")
         waitForText("Tell the agent what to do on your phone.")
+    }
+
+    // ---- the floating ball (INT-B3, ADR-107) -----------------------------------------------------------------------------
+
+    @Test fun `the floating ball is off until it is switched on in Settings, and then says what it waits for`() = onSettingsList {
+        val prefs = app.graph.surfacesPrefs
+        at("the ball is off by default") { assertFalse(prefs.ballEnabled()) }
+        clickText("Floating ball, tiles and shortcuts")
+        waitUntilGone(HUB)
+        waitForText("Show the floating ball")
+        at("the task list is hidden while the ball is off") { assertFalse(shown("Tasks on the ball")) }
+
+        clickText("Show the floating ball")
+        waitForText("Tasks on the ball")
+        at("the switch is saved") { assertTrue(prefs.ballEnabled()) }
+        // A test has no accessibility service, so the card says what the ball is waiting for.
+        waitForText("Waiting for the AutoHost accessibility service", substring = true)
+        waitForText("Put the ball back in its first place")
+
+        clickText("Show the floating ball")
+        waitUntilGone("Tasks on the ball")
+        at("the switch is saved as off") { assertFalse(prefs.ballEnabled()) }
     }
 
     private companion object {

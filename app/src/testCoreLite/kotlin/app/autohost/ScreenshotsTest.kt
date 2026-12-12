@@ -417,9 +417,9 @@ class ScreenshotsTest {
             shot(prefix, "health")
             backToTabs()
         }
-        attempt("tiles, shortcuts and bubble") {
+        attempt("floating ball, tiles and shortcuts") {
             openSettings()
-            scrollTo("Tiles, shortcuts and bubble"); clickText("Tiles, shortcuts and bubble"); waitForText("Surfaces", timeoutMs = 15_000)
+            scrollTo("Floating ball, tiles and shortcuts"); clickText("Floating ball, tiles and shortcuts"); waitForText("Surfaces", timeoutMs = 15_000)
             shot(prefix, "surfaces")
             scrollTo("RUN_TASK", substring = true)
             shot(prefix, "surfaces-bottom")
