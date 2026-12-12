@@ -1,0 +1,20 @@
+window 540x1170 px, font scale 1.0, night bits 16
+ok   keys-phone-01-tab-tasks 540x1170 px, 69145 bytes, 365 colours, via window draw | captureToImage failed and is skipped from now on: ComposeTimeoutException: Condition still not satisfied after 2000 ms [WindowCapture_androidKt.waitUntil:178 < WindowCapture_androidKt.forceRedraw:124 < WindowCapture_androidKt.captureRegionToImage$lambda$1$lambda$0:49 < WindowCapture_androidKt.withDrawingEnabled:89 < WindowCapture_androidKt.captureRegionToImage$lambda$1:47 < WindowCapture_androidKt.runWithRetryWhenNoData:64 < WindowCapture_androidKt.captureRegionToImage:45]
+ok   keys-phone-02-tab-agent 540x1170 px, 87973 bytes, 424 colours, via window draw
+ok   keys-phone-03-tab-build 540x1170 px, 79016 bytes, 265 colours, via window draw
+ok   keys-phone-04-tab-activity 540x1170 px, 61120 bytes, 297 colours, via window draw
+ok   keys-phone-05-tab-settings 540x1170 px, 101342 bytes, 344 colours, via window draw
+ok   keys-phone-06-settings-middle 540x1170 px, 101342 bytes, 344 colours, via window draw
+ok   keys-phone-07-settings-bottom 540x1170 px, 114065 bytes, 338 colours, via window draw
+ok   keys-phone-08-ai-settings 540x1170 px, 69137 bytes, 227 colours, via window draw
+ok   keys-phone-09-ai-settings-add 540x1170 px, 77231 bytes, 247 colours, via window draw
+ok   keys-phone-10-macro-editor 540x1170 px, 49229 bytes, 190 colours, via window draw
+ok   keys-phone-11-macro-editor-bottom 540x1170 px, 49229 bytes, 190 colours, via window draw
+ok   keys-phone-12-agent-conversation 540x1170 px, 87973 bytes, 424 colours, via window draw
+ok   keys-phone-13-schedules 540x1170 px, 29776 bytes, 154 colours, via window draw
+ok   keys-phone-14-health 540x1170 px, 97117 bytes, 358 colours, via window draw
+ok   keys-phone-15-surfaces 540x1170 px, 102308 bytes, 301 colours, via window draw
+ok   keys-phone-16-surfaces-bottom 540x1170 px, 90816 bytes, 271 colours, via window draw
+ok   keys-phone-17-templates 540x1170 px, 82582 bytes, 275 colours, via window draw
+ok   keys-phone-18-old-ask 540x1170 px, 79391 bytes, 218 colours, via window draw
+ok   keys-phone-19-runs 540x1170 px, 41576 bytes, 205 colours, via window draw

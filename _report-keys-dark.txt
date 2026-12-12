@@ -1,0 +1,13 @@
+window 540x1170 px, font scale 1.0, night bits 32
+ok   keys-dark-01-tab-tasks 540x1170 px, 70702 bytes, 363 colours, via window draw | captureToImage failed and is skipped from now on: ComposeTimeoutException: Condition still not satisfied after 2000 ms [WindowCapture_androidKt.waitUntil:178 < WindowCapture_androidKt.forceRedraw:124 < WindowCapture_androidKt.captureRegionToImage$lambda$1$lambda$0:49 < WindowCapture_androidKt.withDrawingEnabled:89 < WindowCapture_androidKt.captureRegionToImage$lambda$1:47 < WindowCapture_androidKt.runWithRetryWhenNoData:64 < WindowCapture_androidKt.captureRegionToImage:45]
+ok   keys-dark-02-tab-agent 540x1170 px, 89579 bytes, 433 colours, via window draw
+ok   keys-dark-03-tab-build 540x1170 px, 79968 bytes, 267 colours, via window draw
+ok   keys-dark-04-tab-activity 540x1170 px, 61307 bytes, 294 colours, via window draw
+ok   keys-dark-05-tab-settings 540x1170 px, 102629 bytes, 372 colours, via window draw
+ok   keys-dark-06-settings-middle 540x1170 px, 102629 bytes, 372 colours, via window draw
+ok   keys-dark-07-settings-bottom 540x1170 px, 115566 bytes, 353 colours, via window draw
+ok   keys-dark-08-ai-settings 540x1170 px, 69856 bytes, 225 colours, via window draw
+ok   keys-dark-09-ai-settings-add 540x1170 px, 69856 bytes, 225 colours, via window draw
+ok   keys-dark-10-macro-editor 540x1170 px, 50379 bytes, 194 colours, via window draw
+ok   keys-dark-11-macro-editor-bottom 540x1170 px, 50379 bytes, 194 colours, via window draw
+ok   keys-dark-12-agent-conversation 540x1170 px, 92651 bytes, 435 colours, via window draw
