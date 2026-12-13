@@ -335,6 +335,7 @@ class BallOverlay(
         BallPolicy.Action.StopAll -> "Stop everything"
         is BallPolicy.Action.RunTask -> "Run: ${action.label}"
         BallPolicy.Action.AskAgent -> "Ask the agent"
+        BallPolicy.Action.AskAboutScreen -> "Ask about this screen"
         BallPolicy.Action.OpenApp -> "Open AutoHost"
         BallPolicy.Action.HideBall -> "Hide the ball"
         BallPolicy.Action.BackToAutoHost -> "Back to AutoHost"

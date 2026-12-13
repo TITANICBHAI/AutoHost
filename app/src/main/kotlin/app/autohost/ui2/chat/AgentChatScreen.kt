@@ -145,6 +145,27 @@ fun AgentChatHost(
     val picturesAvailable = AgentChat.picturesAvailable(aiEnabled, profiles.firstOrNull { it.id == chosenProfile })
     val runningId = activeIds.lastOrNull()
 
+    // INT-B5: the floating ball's "Ask about this screen" asks this chat to open ready for one question about the app that was in
+    // front: that app in the list, the pictures switch on (it still only counts if the model allows it) and the setup panel open
+    // so both are seen. It sends nothing: the person types, can turn the switch off, and taps Send. The request reaches us in
+    // memory, from the ball only, and is taken once.
+    val screenAsk by graph.screenQuestion.request.collectAsState()
+    LaunchedEffect(screenAsk) {
+        if (screenAsk == null) return@LaunchedEffect
+        val asked = graph.screenQuestion.take() ?: return@LaunchedEffect
+        val model = profiles.firstOrNull { it.id == AgentChat.profileFor(profileId, profiles) }
+        val setup = AgentChat.forScreenQuestion(
+            asked = asked.pkg,
+            own = graph.application.packageName,
+            installed = installed,
+            packages = packages,
+            picturesAvailable = AgentChat.picturesAvailable(aiEnabled, model),
+        )
+        packages = setup.packages
+        if (setup.pictures) pictures = true
+        setupOpen = true
+    }
+
     val send: () -> Unit = send@{
         if (gate != AgentChat.Gate.Ready || starting || runningId != null) return@send
         val text = goal.trim()

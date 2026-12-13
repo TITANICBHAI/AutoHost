@@ -446,6 +446,24 @@ class AgentChatJourneyTest {
         }
     }
 
+    @Test fun `asking about this screen from the ball opens the setup with the pictures switch on and sends nothing`() = withChat(
+        seed = {
+            app.graph.aiProfileStore.save(listOf(profileWithPictures))
+            runBlocking { app.graph.refreshAiFacts(enabled = true, profiles = listOf(profileWithPictures), cleartextLoopback = false) }
+            saveChat(ChatTranscript(packages = listOf(app.packageName), profileId = "p1"))
+        },
+    ) {
+        waitForText("Model: P1", substring = true)
+        assertFalse("off until the person asks about the screen", shown("May look at pictures", substring = true))
+        at("the ball asks about the screen (the app is not installed, so only the switch and the panel change)") {
+            app.graph.screenQuestion.offer("com.example.notinstalled")
+        }
+        waitForText("Let the agent look at the screen")
+        waitForText("May look at pictures of the screen", substring = true)
+        assertTrue("nothing was sent", savedChat().entries.isEmpty())
+        assertTrue("the request was used up", app.graph.screenQuestion.request.value == null)
+    }
+
     // ---- INT-E2: the saved tasks the agent may start ---------------------------------------------------------------------
 
     @Test fun `a saved task can be allowed for the agent from the setup panel and taken away again`() = withChat(

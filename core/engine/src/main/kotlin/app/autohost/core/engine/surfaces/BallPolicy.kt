@@ -14,7 +14,7 @@ import kotlinx.serialization.json.JsonPrimitive
  * while on, and offers a few things to do from any app.
  *
  * What the open ball offers, top to bottom: Stop everything (only while a run is active), up to
- * [MAX_QUICK_TASKS] tasks the person chose, Ask the agent, Open AutoHost, Hide the ball.
+ * [MAX_QUICK_TASKS] tasks the person chose, Ask the agent, Ask about this screen, Open AutoHost, Hide the ball.
  *
  * INT-B4: while the person is away from AutoHost picking an element from another app's screen, the ball is only a way
  * back ([Mode.BACK]). It shows even when the person never switched the ball on, offers nothing else, and goes when AutoHost
@@ -48,6 +48,12 @@ object BallPolicy {
 
         /** Opens AutoHost on the Agent tab. */
         data object AskAgent : Action
+
+        /**
+         * INT-B5: opens AutoHost on the Agent tab ready to ask about the app in front: that app in the list and the pictures
+         * switch on for the one message. Nothing is sent; the person types the question and taps Send.
+         */
+        data object AskAboutScreen : Action
 
         /** Opens AutoHost where the person left it. */
         data object OpenApp : Action
@@ -84,6 +90,7 @@ object BallPolicy {
             if (running) add(Action.StopAll)
             quick.take(MAX_QUICK_TASKS).forEach { add(Action.RunTask(it.taskId, shorten(it.name))) }
             add(Action.AskAgent)
+            add(Action.AskAboutScreen)
             add(Action.OpenApp)
             add(Action.HideBall)
         }

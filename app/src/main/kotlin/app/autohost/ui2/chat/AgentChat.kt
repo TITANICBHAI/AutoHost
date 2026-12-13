@@ -149,6 +149,30 @@ object AgentChat {
      */
     fun picturesAvailable(aiEnabled: Boolean, model: ProviderProfile?): Boolean = aiEnabled && PictureRules.modelAllows(model)
 
+    /** INT-B5: what the chat's setup becomes when the ball asks about the app that was in front. */
+    data class ScreenQuestionSetup(val packages: List<String>, val pictures: Boolean)
+
+    /**
+     * INT-B5: the floating ball's "Ask about this screen" opens the chat ready for one question. The app that was in front
+     * ([asked]) joins the list unless it is blank, AutoHost itself ([own]), already there, or known not to be installed (an
+     * empty [installed] means the list is still loading, so nothing is ruled out yet, as in [stillInstalled]). The pictures
+     * switch comes on only when [picturesAvailable] says the chosen model allows it; otherwise it stays as it was and the
+     * setup panel's own note says why. This sends nothing: it only sets what the person sees before typing and tapping Send.
+     */
+    fun forScreenQuestion(
+        asked: String,
+        own: String,
+        installed: Set<String>,
+        packages: List<String>,
+        picturesAvailable: Boolean,
+    ): ScreenQuestionSetup {
+        val addable = asked.isNotBlank() && asked != own && asked !in packages && (installed.isEmpty() || asked in installed)
+        return ScreenQuestionSetup(
+            packages = if (addable) packages + asked else packages,
+            pictures = picturesAvailable,
+        )
+    }
+
     /** The catalog fix actions the chat can carry out. A fix not in this set draws no button (no dead buttons). */
     val supportedFixes: Set<String> = setOf("OPEN_AI_SETTINGS", "OPEN_PERMISSION_REVIEW", "OPEN_ACCESSIBILITY_SETTINGS")
 

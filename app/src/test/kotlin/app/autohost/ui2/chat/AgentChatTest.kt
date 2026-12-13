@@ -446,6 +446,39 @@ class AgentChatTest {
         assertFalse(Regex("[a-z]+_[a-z]+").containsMatchIn(line))
     }
 
+    // ---- INT-B5: the ball asks about the app that was in front ----
+
+    private val own = "app.autohost"
+
+    @Test fun `asking about the app in front adds it to the list and turns pictures on when the model allows them`() {
+        val setup = AgentChat.forScreenQuestion(
+            asked = "com.example.video", own = own, installed = setOf("com.example.video", "com.example.mail"),
+            packages = listOf("com.example.mail"), picturesAvailable = true,
+        )
+        assertEquals(listOf("com.example.mail", "com.example.video"), setup.packages)
+        assertTrue(setup.pictures)
+    }
+
+    @Test fun `AutoHost itself, a blank name and an app already listed are not added`() {
+        for (asked in listOf(own, "", "   ", "com.example.mail")) {
+            val setup = AgentChat.forScreenQuestion(asked, own, setOf(own, "com.example.mail"), listOf("com.example.mail"), true)
+            assertEquals("[$asked]", listOf("com.example.mail"), setup.packages)
+        }
+    }
+
+    @Test fun `an app known not to be installed is not added, but a list still loading rules nothing out`() {
+        val known = AgentChat.forScreenQuestion("com.example.gone", own, setOf("com.example.mail"), emptyList(), true)
+        assertEquals(emptyList<String>(), known.packages)
+        val loading = AgentChat.forScreenQuestion("com.example.video", own, emptySet(), emptyList(), true)
+        assertEquals(listOf("com.example.video"), loading.packages)
+    }
+
+    @Test fun `pictures are not switched on for a model that does not allow them, but the app is still listed`() {
+        val setup = AgentChat.forScreenQuestion("com.example.video", own, setOf("com.example.video"), emptyList(), false)
+        assertFalse(setup.pictures)
+        assertEquals(listOf("com.example.video"), setup.packages)
+    }
+
     private fun repoFile(relative: String): File {
         var dir: File? = File(System.getProperty("user.dir")).absoluteFile
         while (dir != null) {

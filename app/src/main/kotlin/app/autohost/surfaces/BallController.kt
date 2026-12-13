@@ -4,6 +4,7 @@ import android.content.Intent
 import app.autohost.AppGraph
 import app.autohost.MainActivity
 import app.autohost.capabilities.a11y.A11yBridge
+import app.autohost.core.common.ForegroundTracker
 import app.autohost.core.engine.surfaces.BallPolicy
 import app.autohost.ui.TaskCatalog
 import kotlinx.coroutines.CoroutineScope
@@ -23,6 +24,9 @@ import kotlinx.coroutines.launch
  *   (policy, grants, consent) still happens; the ball adds no way to run anything the Run button cannot.
  * - Ask the agent, Open AutoHost, Back to AutoHost: start AutoHost's own activity (the first with the route that opens the
  *   Agent tab, the others without one).
+ * - Ask about this screen (INT-B5): the same as Ask the agent, after telling the chat, in memory, which app was in front
+ *   ([app.autohost.ui2.chat.ScreenQuestion]). The chat then lists that app and turns the pictures switch on for the one
+ *   message if the model allows it; it sends nothing, so the person still types the question and taps Send.
  * - Hide the ball: turns the switch off; Settings turns it back on.
  */
 class BallController(
@@ -134,6 +138,12 @@ class BallController(
             BallPolicy.Action.StopAll -> graph.globalStop("ball")
             is BallPolicy.Action.RunTask -> scope.launch { graph.surfaceRuns.start(taskId = action.taskId, source = "ball") }
             BallPolicy.Action.AskAgent -> open(MainActivity.ROUTE_AGENT)
+            BallPolicy.Action.AskAboutScreen -> {
+                // the app in front is told to the chat in memory (never as an intent extra another app could send); the chat
+                // only prefills its setup from it and sends nothing
+                graph.screenQuestion.offer(ForegroundTracker.state.value?.pkg.orEmpty())
+                open(MainActivity.ROUTE_AGENT)
+            }
             BallPolicy.Action.OpenApp, BallPolicy.Action.BackToAutoHost -> open(null)
             BallPolicy.Action.HideBall -> {
                 prefs.setBallEnabled(false)

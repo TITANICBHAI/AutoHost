@@ -1381,6 +1381,12 @@ class AppGraph(val application: Application) {
         )
     }
 
+    /**
+     * INT-B5: the one request from the floating ball's "Ask about this screen" to the agent chat. In memory, taken once, fresh
+     * for a minute; a prefill only, it sends nothing.
+     */
+    val screenQuestion by lazy { app.autohost.ui2.chat.ScreenQuestion(clock) }
+
     /** Per-run "acts on the UI" flag — the bubble policy's `auto` mode consumes it (plan §10.3). */
     private val runUiActing = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
 

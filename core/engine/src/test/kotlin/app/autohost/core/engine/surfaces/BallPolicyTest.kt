@@ -21,11 +21,16 @@ class BallPolicyTest {
 
     // ---- what the open ball offers ----
 
-    @Test fun `with nothing running and no chosen tasks the ball offers ask open and hide in that order`() {
+    @Test fun `with nothing running and no chosen tasks the ball offers ask, ask about the screen, open and hide in that order`() {
         assertEquals(
-            listOf(Action.AskAgent, Action.OpenApp, Action.HideBall),
+            listOf(Action.AskAgent, Action.AskAboutScreen, Action.OpenApp, Action.HideBall),
             BallPolicy.actions(running = false, quick = emptyList()),
         )
+    }
+
+    @Test fun `asking about the screen is offered only by the full ball, never by the way back`() {
+        assertTrue(Action.AskAboutScreen in BallPolicy.actions(running = true, quick = listOf(daily)))
+        assertFalse(Action.AskAboutScreen in BallPolicy.actions(running = false, quick = emptyList(), mode = BallPolicy.Mode.BACK))
     }
 
     @Test fun `while a run is active Stop comes first`() {
@@ -47,6 +52,7 @@ class BallPolicyTest {
                 Action.RunTask("daily-video", "Daily video"),
                 Action.RunTask("tidy", "Tidy downloads"),
                 Action.AskAgent,
+                Action.AskAboutScreen,
                 Action.OpenApp,
                 Action.HideBall,
             ),
