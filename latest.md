@@ -1,7 +1,7 @@
-# CI digest - run 122 - branch work/s02-green - commit b1587db
+# CI digest - run 123 - branch work/s02-green - commit addb301
 tests step outcome: success
 
-## Verdict: GREEN - 2293 tests ran, 0 failed, 0 Kotlin compile errors, 0 failed Gradle tasks, 4 modules with no results
+## Verdict: GREEN - 2311 tests ran, 0 failed, 0 Kotlin compile errors, 0 failed Gradle tasks, 4 modules with no results
 
 ## Modules that produced no test results (compile error, timeout, or no tests)
 - runtime/api
@@ -10,7 +10,7 @@ tests step outcome: success
 - testing/fixture-app
 
 ## Per module (tests / failed / skipped)
-- app: 843 / 0 / 0
+- app: 860 / 0 / 0
 - capabilities/a11y: 126 / 0 / 0
 - capabilities/app: 35 / 0 / 0
 - capabilities/audio: 8 / 0 / 0
@@ -32,7 +32,7 @@ tests step outcome: success
 - core/data: 5 / 0 / 0
 - core/designsystem: 6 / 0 / 0
 - core/devapi: 26 / 0 / 2
-- core/engine: 351 / 0 / 2
+- core/engine: 352 / 0 / 2
 - core/llm: 54 / 0 / 0
 - core/model: 47 / 0 / 0
 - runtime/agent: 328 / 0 / 0
@@ -40,21 +40,21 @@ tests step outcome: success
 - runtime/js: 41 / 0 / 0
 
 ## Where the time went (finished tasks only; a task stopped by the timeout leaves no timings)
-- app: 56 s of test time
+- app: 46 s of test time
 - core/llm: 32 s of test time
 - capabilities/browser: 20 s of test time
 - core/model: 3 s of test time
 - capabilities/notifications: 2 s of test time
 - slowest: 30.0 s HttpUrlConnectionEngineTest.given a hung server when the call is cancelled then it returns within about a second [core/llm]
-- slowest: 10.7 s ScreenshotsTest.the key screens of a returning person on a phone sized screen are photographed [app]
 - slowest: 10.1 s CdpBrowserProviderTest.navigate forwards through the shell then evaluates the page [capabilities/browser]
 - slowest: 10.0 s CdpBrowserProviderTest.close removes the forward [capabilities/browser]
-- slowest: 7.9 s AddTaskDialogJourneyTest.Add a task opens a pop-up with three ways to add one and Close shuts it [app]
-- slowest: 4.4 s ScreenshotsTest.the key screens on a small screen with large system text are photographed [app]
-- slowest: 3.4 s ScreenshotsTest.the main screens in dark mode are photographed [app]
-- slowest: 3.1 s ScreenshotsTest.the app walked on a phone sized screen is photographed [app]
+- slowest: 8.8 s ScreenshotsTest.the key screens of a returning person on a phone sized screen are photographed [app]
+- slowest: 5.8 s AddTaskDialogJourneyTest.Add a task opens a pop-up with three ways to add one and Close shuts it [app]
+- slowest: 4.0 s ScreenshotsTest.the key screens on a small screen with large system text are photographed [app]
+- slowest: 3.0 s ScreenshotsTest.the main screens in dark mode are photographed [app]
+- slowest: 2.7 s ScreenshotsTest.the app walked on a small screen is photographed [app]
 
-## Style baseline (report only): 25083 ktlint/detekt findings
+## Style baseline (report only): 25128 ktlint/detekt findings
 - app/src/androidTest/kotlin/app/autohost/PythonRunEndToEndTest.kt:6:1 Unused import
 - app/src/androidTest/kotlin/app/autohost/PythonRunEndToEndTest.kt:11:1 Unused import
 - app/src/androidTest/kotlin/app/autohost/PythonRunEndToEndTest.kt:12:1 Unused import
