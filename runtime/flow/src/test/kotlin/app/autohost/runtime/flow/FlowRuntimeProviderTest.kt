@@ -640,7 +640,8 @@ class FlowRuntimeProviderTest {
             answers["device.ime.clipboard_get"] = buildJsonObject { put("text", "a cat on a skateboard") }
         }
         assertEquals("SUCCEEDED", text(outcome, "status"))
-        assertEquals(listOf("device.ime.clipboard_get", "notify.post"), callNames(binder))
+        // callNames joins the capability and the method, and the notification step's capability is itself notify.post
+        assertEquals(listOf("device.ime.clipboard_get", "notify.post.post"), callNames(binder))
         assertEquals("[a cat on a skateboard]", noteText(binder))
     }
 

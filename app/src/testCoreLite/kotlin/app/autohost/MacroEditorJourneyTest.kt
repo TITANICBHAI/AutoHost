@@ -21,7 +21,7 @@ import org.robolectric.annotation.Config
  * Composes the real quick-macro editor (opened from the Build tab) the way a person would use it, in small tests so a
  * failure names the part that broke: the editor itself, the two drop-down menus, the app picker, the task picker, every
  * step kind, and Save on an unfinished macro. A layout-time crash in any of the new fields or lists fails here, not on
- * a phone (UiJourneyTest explains why). The window is 3600 dp tall so the editor and the 12-item step menu fit without
+ * a phone (UiJourneyTest explains why). The window is 3600 dp tall so the editor and the 25-item step menu fit without
  * scrolling: this checks that the screens draw and react, not that they fit a small phone (still unverified).
  * Every wait and click names itself in its failure message, because the first CI run of this file failed with "Compose
  * did not get idle" and nothing said where. It turned out to be the pop-up dialogs the pickers first used (CI run 40:
@@ -149,7 +149,7 @@ class MacroEditorJourneyTest {
 
     // Several tests, not one: run 40 added all eleven steps in one editor and the eleventh "+ Add step" click missed, most
     // likely because the page had grown taller than the 3600 dp window (a click below the window hits nothing). The menu
-    // now has nineteen kinds, so they are split into groups of at most six, named here, and the last test of this block
+    // now has twenty-five kinds, so they are split into groups of at most six, named here, and the last test of this block
     // fails when a kind is added to the menu without joining a group.
     private val firstSix = listOf("Open app", "Wait for text", "Tap a button", "Type text", "Scroll", "Press a key")
     private val readRunFinish = listOf("Read text from the screen", "Run another task", "Finish with a result")
@@ -158,9 +158,12 @@ class MacroEditorJourneyTest {
     private val moreScreen = listOf("Scroll until you see it", "Hide the keyboard")
     private val links = listOf("Open a web link")
     private val waiting = listOf("Wait for a notification")
+    private val phoneControls = listOf(
+        "Copy to the clipboard", "Read the clipboard", "Clear an app's notifications", "Set the volume", "Set the ringer mode", "Flashlight",
+    )
 
     @Test fun `every kind of step the menu offers is added by one of the tests of this block`() {
-        val covered = (firstSix + readRunFinish + speaking + byTheScreen + moreScreen + links + waiting)
+        val covered = (firstSix + readRunFinish + speaking + byTheScreen + moreScreen + links + waiting + phoneControls)
         assertEquals(covered.size, covered.toSet().size)
         assertEquals(MacroSteps.menu().map { it.label }.toSet(), covered.toSet())
     }
@@ -228,6 +231,20 @@ class MacroEditorJourneyTest {
         waitForText("Wait up to (seconds, 1-3600)")
         waitForText("Put this right after the step that makes the app send it.", substring = true)
         assertFalse("waiting for a notification looks for nothing on the screen", shown("Pick it from the screen"))
+        assertFalse("no package names for ordinary people", shown("package", substring = true))
+    }
+
+    @Test fun `the phone controls can be added and draw their fields`() = withEditor {
+        for (label in phoneControls) addStep(label)
+        waitForText("Text to copy")
+        waitForText("Keep the text as (a name)")
+        waitForText("AutoHost's keyboard has to be switched on first.", substring = true)
+        waitForText("App: choose an app")
+        waitForText("Sound: Media (music and video)")
+        waitForText("Volume (0-100)")
+        waitForText("Mode: Vibrate only")
+        waitForText("Do not disturb access", substring = true)
+        waitForText("Flashlight: Turn it on")
         assertFalse("no package names for ordinary people", shown("package", substring = true))
     }
 
