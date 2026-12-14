@@ -1,7 +1,15 @@
-# CI digest - run 123 - branch work/s02-green - commit addb301
-tests step outcome: success
+# CI digest - run 124 - branch work/s02-green - commit f15e8ce
+tests step outcome: failure
 
-## Verdict: GREEN - 2311 tests ran, 0 failed, 0 Kotlin compile errors, 0 failed Gradle tasks, 4 modules with no results
+## Verdict: RED - 2337 tests ran, 2 failed, 0 Kotlin compile errors, 2 failed Gradle tasks, 4 modules with no results
+
+## Failed Gradle tasks
+- :runtime:flow:test
+- :app:testCoreLiteDebugUnitTest
+
+## Failing tests (first 40 of 2)
+- [app] MacroEditorJourneyTest.every kind of step the menu offers is added by one of the tests of this block - java.lang.AssertionError: expected:<[Open app, Open a web link, Wait for text, Wait for a notification, Check the screen, Tap a button, Press and hold, Type text, Clear a field, Scroll, Scroll until you see it, Press a …
+- [runtime/flow] FlowRuntimeProviderTest.reading the clipboard keeps its text under the name - java.lang.AssertionError: expected:<[device.ime.clipboard_get, notify.post]> but was:<[device.ime.clipboard_get, notify.post.post]>
 
 ## Modules that produced no test results (compile error, timeout, or no tests)
 - runtime/api
@@ -10,7 +18,7 @@ tests step outcome: success
 - testing/fixture-app
 
 ## Per module (tests / failed / skipped)
-- app: 860 / 0 / 0
+- app: 868 / 1 / 0
 - capabilities/a11y: 126 / 0 / 0
 - capabilities/app: 35 / 0 / 0
 - capabilities/audio: 8 / 0 / 0
@@ -36,25 +44,25 @@ tests step outcome: success
 - core/llm: 54 / 0 / 0
 - core/model: 47 / 0 / 0
 - runtime/agent: 328 / 0 / 0
-- runtime/flow: 129 / 0 / 24
+- runtime/flow: 147 / 1 / 24
 - runtime/js: 41 / 0 / 0
 
 ## Where the time went (finished tasks only; a task stopped by the timeout leaves no timings)
-- app: 46 s of test time
+- app: 57 s of test time
 - core/llm: 32 s of test time
 - capabilities/browser: 20 s of test time
 - core/model: 3 s of test time
 - capabilities/notifications: 2 s of test time
 - slowest: 30.0 s HttpUrlConnectionEngineTest.given a hung server when the call is cancelled then it returns within about a second [core/llm]
+- slowest: 11.1 s ScreenshotsTest.the key screens of a returning person on a phone sized screen are photographed [app]
 - slowest: 10.1 s CdpBrowserProviderTest.navigate forwards through the shell then evaluates the page [capabilities/browser]
 - slowest: 10.0 s CdpBrowserProviderTest.close removes the forward [capabilities/browser]
-- slowest: 8.8 s ScreenshotsTest.the key screens of a returning person on a phone sized screen are photographed [app]
-- slowest: 5.8 s AddTaskDialogJourneyTest.Add a task opens a pop-up with three ways to add one and Close shuts it [app]
-- slowest: 4.0 s ScreenshotsTest.the key screens on a small screen with large system text are photographed [app]
-- slowest: 3.0 s ScreenshotsTest.the main screens in dark mode are photographed [app]
-- slowest: 2.7 s ScreenshotsTest.the app walked on a small screen is photographed [app]
+- slowest: 8.0 s AddTaskDialogJourneyTest.Add a task opens a pop-up with three ways to add one and Close shuts it [app]
+- slowest: 4.5 s ScreenshotsTest.the key screens on a small screen with large system text are photographed [app]
+- slowest: 3.3 s ScreenshotsTest.the main screens in dark mode are photographed [app]
+- slowest: 3.1 s ScreenshotsTest.the app walked on a phone sized screen is photographed [app]
 
-## Style baseline (report only): 25128 ktlint/detekt findings
+## Style baseline (report only): 25478 ktlint/detekt findings
 - app/src/androidTest/kotlin/app/autohost/PythonRunEndToEndTest.kt:6:1 Unused import
 - app/src/androidTest/kotlin/app/autohost/PythonRunEndToEndTest.kt:11:1 Unused import
 - app/src/androidTest/kotlin/app/autohost/PythonRunEndToEndTest.kt:12:1 Unused import
