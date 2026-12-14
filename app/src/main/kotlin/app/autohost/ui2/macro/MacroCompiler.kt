@@ -201,6 +201,28 @@ object MacroCompiler {
                     checkFind(n, step, step.text, step.find, problems)
                 }
                 is MacroStep.HideKeyboard -> if (!PACKAGE.matches(step.pkg)) problems += "$n needs an app: choose one from the list."
+                // INT-G1: the phone controls.
+                is MacroStep.CopyToClipboard -> {
+                    if (step.text.isEmpty()) problems += "$n needs the text to copy."
+                    checkText(n, step.text, known, problems)
+                }
+                is MacroStep.ReadClipboard -> {
+                    val into = step.into.trim()
+                    if (checkName(n, "the saved text", into, problems)) {
+                        if (into in known) {
+                            problems += "$n saves the clipboard as $into, which is already used."
+                        } else {
+                            known += into
+                        }
+                    }
+                }
+                is MacroStep.SetVolume -> {
+                    if (step.stream !in MacroSteps.STREAMS) problems += "$n needs a volume to set."
+                    if (step.percent !in 0..100) problems += "$n: the volume must be between 0 and 100."
+                }
+                is MacroStep.SetRinger -> if (step.mode !in MacroSteps.RINGER_MODES) problems += "$n needs a mode."
+                is MacroStep.Flashlight -> Unit
+                is MacroStep.ClearNotifications -> if (!PACKAGE.matches(step.pkg)) problems += "$n needs an app: choose one from the list."
                 is MacroStep.RunTask -> {
                     if (!TASK_ID.matches(step.task.trim())) problems += "$n needs the task to run."
                     if (step.waitSeconds !in 1..MAX_WAIT_SECONDS) problems += "$n: wait between 1 and $MAX_WAIT_SECONDS seconds."
@@ -351,6 +373,7 @@ object MacroCompiler {
                 add(step(s, known))
                 if (s is MacroStep.RunTask && s.into.isNotBlank()) known += s.into.trim()
                 if (s is MacroStep.ReadText) known += s.into.trim()
+                if (s is MacroStep.ReadClipboard) known += s.into.trim()
             }
         }
     }
@@ -478,6 +501,14 @@ object MacroCompiler {
             putJsonObject(if (s.absent) "assertNotVisible" else "assertVisible") { putFind(s.text, s.find) }
         }
         is MacroStep.HideKeyboard -> buildJsonObject { putJsonObject("hideKeyboard") { } }
+        // INT-G1. setClipboard writes through the system clipboard (it always works); getClipboard reads through the AutoHost
+        // keyboard, the one reader Android allows while another app is in front. The volume is a percentage of the stream's range.
+        is MacroStep.CopyToClipboard -> buildJsonObject { putJsonObject("setClipboard") { put("text", expand(s.text, known)) } }
+        is MacroStep.ReadClipboard -> buildJsonObject { putJsonObject("getClipboard") { put("into", s.into.trim()) } }
+        is MacroStep.SetVolume -> buildJsonObject { putJsonObject("setVolume") { put("stream", s.stream); put("percent", s.percent) } }
+        is MacroStep.SetRinger -> buildJsonObject { putJsonObject("setRinger") { put("mode", s.mode) } }
+        is MacroStep.Flashlight -> buildJsonObject { putJsonObject("flashlight") { put("on", s.on) } }
+        is MacroStep.ClearNotifications -> buildJsonObject { putJsonObject("clearNotifications") { put("package", s.pkg.trim()) } }
         is MacroStep.RunTask -> buildJsonObject {
             putJsonObject("runTask") {
                 put("task", s.task.trim())
@@ -512,6 +543,9 @@ object MacroCompiler {
         var waitTotal = 0
         val watched = linkedSetOf<String>() // apps a step waits for a notification from: the notifications grant lists them
         var notificationWait = 0
+        var clipboardWrite = false // INT-G1: the phone controls, each a capability of its own with nothing to scope
+        var clipboardRead = false
+        var audio = false
         // The phone side refuses swipe gestures without allow_coordinates and every key except Back without allow_global
         // (CallContext.scopeFlag reads an absent flag as false for a grant that lists packages), and the flow runtime
         // scrolls with swipes. Without these flags a Scroll or a Home/Enter step failed on a phone. Asked for only when used.
@@ -532,6 +566,10 @@ object MacroCompiler {
                     notificationWait += it.seconds
                 }
                 is MacroStep.ReadText -> see += it.pkg.trim()
+                is MacroStep.CopyToClipboard -> clipboardWrite = true
+                is MacroStep.ReadClipboard -> clipboardRead = true
+                is MacroStep.SetVolume, is MacroStep.SetRinger, is MacroStep.Flashlight -> audio = true
+                is MacroStep.ClearNotifications -> watched += it.pkg.trim() // the notifications grant lists the apps it may see
                 is MacroStep.Ask -> ask = true
                 is MacroStep.Log -> Unit
                 is MacroStep.TypeText -> ui += it.pkg.trim()
@@ -594,6 +632,10 @@ object MacroCompiler {
                             },
                         )
                     }
+                    // INT-G1: the clipboard is written through the system clipboard and read through the AutoHost keyboard.
+                    if (clipboardWrite) add(buildJsonObject { put("id", "device.clipboard"); put("scope", buildJsonObject { }) })
+                    if (clipboardRead) add(buildJsonObject { put("id", "device.ime"); put("scope", buildJsonObject { }) })
+                    if (audio) add(buildJsonObject { put("id", "device.audio"); put("scope", buildJsonObject { }) })
                 }
                 putJsonArray("optional") { }
                 putJsonArray("apps") { (launch + ui + see + links + watched).forEach { add(buildJsonObject { put("package", it) }) } }

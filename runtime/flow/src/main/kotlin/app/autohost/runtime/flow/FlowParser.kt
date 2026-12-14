@@ -28,6 +28,7 @@ object FlowParser {
         "waitForAnimationToEnd", "assertVisible", "assertNotVisible", "copyTextFrom", "setClipboard",
         "takeScreenshot", "notify", "runFlow", "runTask", "repeat", "retry", "log", "setResult", "nextRun",
         "ask", "defineVariables", "waitForNotification",
+        "getClipboard", "setVolume", "setRinger", "flashlight", "clearNotifications",
     )
     val SELECTOR_KEYS: Set<String> = setOf(
         "text", "id", "desc", "class", "package", "index", "enabled", "checked", "selected",
@@ -48,6 +49,8 @@ object FlowParser {
     private val DIRECTIONS = setOf("up", "down", "left", "right")
     private val LOG_LEVELS = setOf("debug", "info", "warn", "error")
     private val ASK_KINDS = setOf("confirm", "text", "choice")
+    private val VOLUME_STREAMS = setOf("music", "ring", "notification", "alarm")
+    private val RINGER_MODES = setOf("normal", "silent", "vibrate")
     private val TOP_LEVEL_KEYS = setOf("schema", "name", "tags", "env", "onFlowStart", "onFlowComplete", "steps")
 
     private val lenient = Json { ignoreUnknownKeys = true; isLenient = true }
@@ -302,6 +305,41 @@ object FlowParser {
             reject(body, setOf("text", "secret") + MODIFIER_KEYS, where)
             Extras()
         }
+        // INT-G1: the phone controls. Each one is a single broker method on the phone itself; none of them touches an app's screen.
+        "getClipboard" -> {
+            requireStr(body, "into", where)
+            reject(body, setOf("into") + MODIFIER_KEYS, where)
+            Extras()
+        }
+        "setVolume" -> {
+            requirePercent(body, where)
+            if (body["stream"] != null) {
+                requireStr(body, "stream", where)
+                if (JsonValues.str(body.getValue("stream")) !in VOLUME_STREAMS) {
+                    die("$where: stream must be one of ${renderSorted(VOLUME_STREAMS)}")
+                }
+            }
+            reject(body, setOf("percent", "stream") + MODIFIER_KEYS, where)
+            Extras()
+        }
+        "setRinger" -> {
+            requireStr(body, "mode", where)
+            if (JsonValues.str(body.getValue("mode")) !in RINGER_MODES) {
+                die("$where: mode must be one of ${renderSorted(RINGER_MODES)}")
+            }
+            reject(body, setOf("mode") + MODIFIER_KEYS, where)
+            Extras()
+        }
+        "flashlight" -> {
+            if (body["on"] == null || JsonValues.bool(body.getValue("on")) == null) die("$where: on must be true or false")
+            reject(body, setOf("on") + MODIFIER_KEYS, where)
+            Extras()
+        }
+        "clearNotifications" -> {
+            requireStr(body, "package", where)
+            reject(body, setOf("package") + MODIFIER_KEYS, where)
+            Extras()
+        }
         "takeScreenshot" -> {
             if (body["into"] != null) requireStr(body, "into", where)
             reject(body, setOf("into") + MODIFIER_KEYS, where)
@@ -435,6 +473,14 @@ object FlowParser {
         if (value == null || JsonValues.isBool(value) || !JsonValues.isInt(value) || JsonValues.int(value) < minimum) {
             die("$where: $key must be an integer >= $minimum")
         }
+    }
+
+    /** INT-G1: a volume is a whole number from 0 to 100 (the phone's audio capability reads it as a percentage of the stream's range). */
+    private fun requirePercent(body: JsonObject, where: String) {
+        val value = body["percent"]
+        val percent = if (value == null || JsonValues.isBool(value) || !JsonValues.isInt(value)) null
+        else (value as JsonPrimitive).content.toIntOrNull()
+        if (percent == null || percent < 0 || percent > 100) die("$where: percent must be a whole number from 0 to 100")
     }
 
     private fun requireSelector(body: JsonObject, where: String) {

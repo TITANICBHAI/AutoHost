@@ -117,6 +117,7 @@ Cost = my rough count of CI-checked rounds, without a device **[opinion]**.
 | L | Workflow builder (steps → generated Python) | L | after A–E |
 | M | Floating ball with configurable actions (Ask agent, Run macro X, Stop all, Screenshot to agent) | M | built as INT-B1 to B5 (ADR-107): Stop all, Ask agent, "Ask about this screen" (opens the chat with the app and the pictures switch ready; the person still types and sends) and up to three chosen tasks, plus a Back to AutoHost button while picking from the screen; not seen on a phone |
 | N | Local model on the phone | XL | owner decision; a 2–4 GB phone is marginal |
+| O | Phone controls in macros: copy and read the clipboard, set one volume, the ringer mode, the flashlight, clear one app's notifications | S–M | built as INT-G1 (ADR-108): five new flow commands (`getClipboard`, `setVolume`, `setRinger`, `flashlight`, `clearNotifications`; `setClipboard` now writes through `device.clipboard`) and six macro steps (the menu has 25). Nothing reads what a notification says, the agent got none of these, Do Not Disturb is not set. Not run on a phone |
 
 **Rule on "script rewrites a macro" [opinion, security]:** do **not** allow it in v1. A script that can rewrite another task's steps can also widen that task's permissions (a macro's grants are scoped to the apps it names). Give scripts **inputs** (C, D). A separate `macros.edit` capability can come later behind an insecure switch with a per-call approval.
 

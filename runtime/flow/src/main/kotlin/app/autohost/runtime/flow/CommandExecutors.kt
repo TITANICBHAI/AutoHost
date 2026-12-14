@@ -28,6 +28,9 @@ internal object CommandExecutors {
     /** INT-N6b: one broker wait for a notification is at most this long, so a pause or a cancel is noticed between slices. */
     private const val NOTIFICATION_WAIT_SLICE_MS = 60_000L
 
+    /** INT-G1: one clearNotifications step dismisses at most this many, so a phone with a flooded shade cannot keep a run busy. */
+    private const val MAX_CLEARED = 100
+
     private val registry: Map<String, CommandExecutor> = mapOf(
         "launchApp" to ::launchApp,
         "stopApp" to ::stopApp,
@@ -60,6 +63,11 @@ internal object CommandExecutors {
         "nextRun" to ::nextRun,
         "ask" to ::ask,
         "defineVariables" to ::defineVariables,
+        "getClipboard" to ::getClipboard,
+        "setVolume" to ::setVolume,
+        "setRinger" to ::setRinger,
+        "flashlight" to ::flashlight,
+        "clearNotifications" to ::clearNotifications,
     )
 
     suspend fun execute(step: app.autohost.core.model.FlowStep, scope: FlowScope, ex: FlowExec,
@@ -355,7 +363,65 @@ internal object CommandExecutors {
     private suspend fun setClipboard(step: app.autohost.core.model.FlowStep, scope: FlowScope, ex: FlowExec, state: RunState, label: String) {
         val secret = argBool(step, "secret", label)
         val text = secretText(step, "text", scope, label, allowSecrets = secret)
-        FlowInterpreter.call(ex, "device.ime", "clipboard_set", buildJsonObject { put("text", text) }, label)
+        // INT-G1: the system clipboard always accepts a write; the keyboard route this used before worked only once the
+        // AutoHost keyboard was switched on, so a macro that copied text failed on a phone that had not set it up.
+        FlowInterpreter.call(ex, "device.clipboard", "set", buildJsonObject { put("text", text) }, label)
+    }
+
+    /**
+     * INT-G1: keeps what is on the clipboard under `into`. Android lets only the keyboard read the clipboard while another app
+     * is in front, so this goes through the AutoHost keyboard; without it the phone answers NEEDS_SETUP and the step fails with
+     * that. An empty clipboard gives an empty text.
+     */
+    private suspend fun getClipboard(step: app.autohost.core.model.FlowStep, scope: FlowScope, ex: FlowExec, state: RunState, label: String) {
+        val out = FlowInterpreter.call(ex, "device.ime", "clipboard_get", buildJsonObject { }, label)
+        val text = (out["text"] as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty()
+        scope.env[JsonValues.str(body(step).getValue("into"))] = JsonPrimitive(text)
+    }
+
+    /** INT-G1: sets one volume to a percentage of its range (the phone's audio capability reads `level` as 0 to 100). */
+    private suspend fun setVolume(step: app.autohost.core.model.FlowStep, scope: FlowScope, ex: FlowExec, state: RunState, label: String) {
+        val stream = (body(step)["stream"] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: "music"
+        val percent = JsonValues.int(body(step).getValue("percent"))
+        FlowInterpreter.call(ex, "device.audio", "volume", buildJsonObject {
+            put("stream", stream)
+            put("level", percent)
+        }, label)
+    }
+
+    /** INT-G1: normal, vibrate or silent. A phone that wants "Do not disturb access" for it answers NEEDS_SETUP. */
+    private suspend fun setRinger(step: app.autohost.core.model.FlowStep, scope: FlowScope, ex: FlowExec, state: RunState, label: String) {
+        val mode = JsonValues.str(body(step).getValue("mode"))
+        FlowInterpreter.call(ex, "device.audio", "ringer", buildJsonObject { put("mode", mode) }, label)
+    }
+
+    private suspend fun flashlight(step: app.autohost.core.model.FlowStep, scope: FlowScope, ex: FlowExec, state: RunState, label: String) {
+        val on = JsonValues.bool(body(step).getValue("on")) == true
+        FlowInterpreter.call(ex, "device.audio", "flashlight", buildJsonObject { put("on", on) }, label)
+    }
+
+    /**
+     * INT-G1: dismisses what one app has in the notification list now (the notifications the phone lets go: ongoing ones, like a
+     * playing song, stay). It asks for the list and then dismisses each one by the id the phone gave; nothing the notifications say
+     * is kept, and the run's `device.notifications` grant decides which apps it may see at all.
+     */
+    private suspend fun clearNotifications(step: app.autohost.core.model.FlowStep, scope: FlowScope, ex: FlowExec, state: RunState, label: String) {
+        val pkg = argString(step, "package", scope, label)
+        val shown = FlowInterpreter.call(ex, "device.notifications", "list", buildJsonObject {
+            put("package", pkg)
+            put("include_ongoing", false)
+        }, label)
+        val rows = shown["notifications"] as? JsonArray ?: JsonArray(emptyList())
+        val ids = rows.mapNotNull { row -> ((row as? JsonObject)?.get("id") as? JsonPrimitive)?.takeIf { it.isString }?.content }
+        for (id in ids.take(MAX_CLEARED)) {
+            try {
+                FlowInterpreter.call(ex, "device.notifications", "dismiss", buildJsonObject { put("id", id) }, label)
+            } catch (failure: FlowFailure) {
+                // One that went away between the list and now (replaced, or swiped by the person) is what clearing wants.
+                // Any other refusal, such as the phone saying no, still ends the step with the phone's own code.
+                if (failure.code != "NOT_FOUND") throw failure
+            }
+        }
     }
 
     private suspend fun takeScreenshot(step: app.autohost.core.model.FlowStep, scope: FlowScope, ex: FlowExec, state: RunState, label: String) {

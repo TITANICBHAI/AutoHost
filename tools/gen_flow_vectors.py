@@ -532,6 +532,112 @@ parse_error_case("parse_error_wait_for_notification_keeps_nothing", {
     "schema": 1, "steps": [{"waitForNotification": {"package": GEM, "into": "text"}}],
 })
 
+# ---------------------------------------------------------------------------
+# J. the phone controls (INT-G1): the clipboard (written through the system clipboard, read through the AutoHost
+#    keyboard), one volume, the ringer, the flashlight, and clearing one app's notifications.
+# ---------------------------------------------------------------------------
+
+# setClipboard writes through device.clipboard (it always works); getClipboard reads through device.ime (the keyboard).
+run_case("clipboard_round_trip", {
+    "schema": 1, "steps": [
+        {"setClipboard": {"text": "video idea: ${topic}"}},
+        {"getClipboard": {"into": "got"}},
+        {"log": {"message": "clipboard says ${got}"}},
+    ],
+}, PRESS_DEVICE, config={"topic": "cats"})
+
+# A clipboard nobody ever wrote to reads as an empty text, so a later ${got} never stays a literal placeholder.
+run_case("clipboard_read_of_an_empty_clipboard_is_empty_text", {
+    "schema": 1, "steps": [{"getClipboard": {"into": "got"}}, {"log": {"message": "[${got}]"}}],
+}, PRESS_DEVICE)
+
+# The volume is a percentage of the stream's range (the phone's audio capability reads `level` as 0 to 100); no stream
+# means the media volume.
+run_case("phone_volume_ringer_and_flashlight", {
+    "schema": 1, "steps": [
+        {"setVolume": {"percent": 30}},
+        {"setVolume": {"stream": "ring", "percent": 0}},
+        {"setRinger": {"mode": "vibrate"}},
+        {"flashlight": {"on": True}},
+        {"flashlight": {"on": False}},
+    ],
+}, PRESS_DEVICE)
+
+# A phone without a torch (or with the camera in use) refuses, and the step fails with the phone's own code.
+run_case("flashlight_refused_by_the_phone_fails_the_step", {
+    "schema": 1, "steps": [{"flashlight": {"on": True}}],
+}, {**PRESS_DEVICE,
+    "fail_first": {"device.audio.flashlight": [{"code": "CAPABILITY_UNAVAILABLE",
+                                                 "message": "the torch is unavailable (camera in use or no flash unit)"}]}})
+
+# Only the named app's notifications are asked for and dismissed, one by one by the id the phone gave; ongoing ones are not asked for.
+run_case("clear_notifications_dismisses_only_the_named_apps", {
+    "schema": 1, "steps": [{"clearNotifications": {"package": GEM}}],
+}, {**PRESS_DEVICE,
+    "system_notifications": [
+        {"id": "a", "package": GEM, "title": "One", "posted_at_ms": 1000},
+        {"id": "b", "package": "com.example.other", "title": "Two", "posted_at_ms": 1100},
+        {"id": "c", "package": GEM, "title": "Three", "posted_at_ms": 1200},
+    ]})
+
+# Nothing from the app is there: the step asks for the list and has nothing to dismiss.
+run_case("clear_notifications_with_nothing_there_only_asks_for_the_list", {
+    "schema": 1, "steps": [{"clearNotifications": {"package": GEM}}],
+}, PRESS_DEVICE)
+
+# Notification access is off: the very first call fails and the step ends with the phone's own code.
+run_case("clear_notifications_stops_when_notification_access_is_off", {
+    "schema": 1, "steps": [{"clearNotifications": {"package": GEM}}],
+}, {**PRESS_DEVICE,
+    "fail_first": {"device.notifications.list": [{"code": "NEEDS_SETUP", "message": "notification access is off"}]}})
+
+# One notification went away between the list and its dismissal (the phone answers NOT_FOUND): it is already gone, which
+# is what clearing wants, so the step carries on with the next one and succeeds.
+run_case("clear_notifications_skips_one_that_is_already_gone", {
+    "schema": 1, "steps": [{"clearNotifications": {"package": GEM}}],
+}, {**PRESS_DEVICE,
+    "system_notifications": [
+        {"id": "a", "package": GEM, "title": "One", "posted_at_ms": 1000},
+        {"id": "c", "package": GEM, "title": "Three", "posted_at_ms": 1200},
+    ],
+    "fail_first": {"device.notifications.dismiss": [{"code": "NOT_FOUND",
+                                                      "message": "no notification with that id in the visible scope"}]}})
+
+# Any other refusal of a dismissal (the system saying no) ends the step with the phone's own code.
+run_case("clear_notifications_stops_when_the_phone_refuses_a_dismissal", {
+    "schema": 1, "steps": [{"clearNotifications": {"package": GEM}}],
+}, {**PRESS_DEVICE,
+    "system_notifications": [
+        {"id": "a", "package": GEM, "title": "One", "posted_at_ms": 1000},
+        {"id": "c", "package": GEM, "title": "Three", "posted_at_ms": 1200},
+    ],
+    "fail_first": {"device.notifications.dismiss": [{"code": "CAPABILITY_UNAVAILABLE",
+                                                      "message": "the system refused the dismissal"}]}})
+
+parse_error_case("parse_error_set_volume_over_100", {
+    "schema": 1, "steps": [{"setVolume": {"percent": 101}}],
+})
+
+parse_error_case("parse_error_set_volume_unknown_stream", {
+    "schema": 1, "steps": [{"setVolume": {"percent": 5, "stream": "voice"}}],
+})
+
+parse_error_case("parse_error_set_ringer_unknown_mode", {
+    "schema": 1, "steps": [{"setRinger": {"mode": "loud"}}],
+})
+
+parse_error_case("parse_error_flashlight_needs_on_or_off", {
+    "schema": 1, "steps": [{"flashlight": {"on": "yes"}}],
+})
+
+parse_error_case("parse_error_get_clipboard_needs_a_name", {
+    "schema": 1, "steps": [{"getClipboard": {}}],
+})
+
+parse_error_case("parse_error_clear_notifications_needs_an_app", {
+    "schema": 1, "steps": [{"clearNotifications": {}}],
+})
+
 
 def main():
     doc = {

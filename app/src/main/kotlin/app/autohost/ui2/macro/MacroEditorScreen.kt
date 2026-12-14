@@ -351,6 +351,54 @@ private fun StepFields(
             app(step.pkg) { onChange(step.copy(pkg = it)) }
             Text("Does nothing when the keyboard is already hidden.", style = MaterialTheme.typography.bodySmall)
         }
+        // INT-G1: the phone controls.
+        is MacroStep.CopyToClipboard -> {
+            field("Text to copy", step.text) { onChange(step.copy(text = it)) }
+            Text(
+                "Use {name} to put in a value an earlier step kept. Needs no extra setup.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+        is MacroStep.ReadClipboard -> {
+            field("Keep the text as (a name)", step.into) { onChange(step.copy(into = it)) }
+            Text(
+                "Reads what was copied last, even while another app is in front. Android only lets the keyboard do that, " +
+                    "so AutoHost's keyboard has to be switched on first.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            if (step.into.isNotBlank()) {
+                Text(
+                    "Later steps can use {" + step.into.trim() + "}, and Finish can hand it to a script or another macro.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        }
+        is MacroStep.SetVolume -> {
+            Choice("Sound", step.stream, MacroSteps.STREAMS.map { it to MacroSteps.streamLabel(it) }) { onChange(step.copy(stream = it)) }
+            field("Volume (0-100)", step.percent.toString()) { onChange(step.copy(percent = it.toIntOrNull() ?: -1)) }
+            Text("0 is the quietest and 100 the loudest the phone allows for that sound.", style = MaterialTheme.typography.bodySmall)
+        }
+        is MacroStep.SetRinger -> {
+            Choice("Mode", step.mode, MacroSteps.RINGER_MODES.map { it to MacroSteps.ringerLabel(it) }) { onChange(step.copy(mode = it)) }
+            Text(
+                "On many phones, Vibrate only and Silent need \"Do not disturb access\" to be on for AutoHost. " +
+                    "The macro stops with a message when the phone says no.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+        is MacroStep.Flashlight -> {
+            Choice("Flashlight", if (step.on) "on" else "off", listOf("on" to "Turn it on", "off" to "Turn it off")) {
+                onChange(step.copy(on = it == "on"))
+            }
+        }
+        is MacroStep.ClearNotifications -> {
+            app(step.pkg) { onChange(step.copy(pkg = it)) }
+            Text(
+                "Clears the notifications of that app which can be swiped away. Ones the phone keeps, like a playing song, " +
+                    "stay. AutoHost does not read what they say. Needs \"Allow notification access\" to be on in the setup list.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
         is MacroStep.RunTask -> {
             TaskPickerButton("Task to run", step.task, tasks) { onChange(step.copy(task = it)) }
             Text("Values to hand over", style = MaterialTheme.typography.labelLarge)

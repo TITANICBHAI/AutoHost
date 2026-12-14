@@ -244,6 +244,33 @@ sealed interface MacroStep {
     /** Hide the on-screen keyboard when it is showing (the phone does it with the Back key; nothing happens when it is hidden). INT-N3b. */
     data class HideKeyboard(val pkg: String) : MacroStep { override val label get() = "Hide the keyboard" }
 
+    /** Put [text] (it can use {name} values) on the phone's clipboard, for a later step or another app to paste. INT-G1. */
+    data class CopyToClipboard(val text: String) : MacroStep { override val label get() = "Copy to the clipboard" }
+
+    /**
+     * Keep what is on the clipboard under [into] (for example text a Copy button in another app just put there), so later
+     * steps can use it as {into}. Android lets only the keyboard read the clipboard while another app is in front, so this needs
+     * the AutoHost keyboard to be switched on. INT-G1.
+     */
+    data class ReadClipboard(val into: String) : MacroStep { override val label get() = "Read the clipboard" }
+
+    /** Set one volume ([stream] is one of [MacroSteps.STREAMS]) to [percent] of its range, 0 to 100. INT-G1. */
+    data class SetVolume(val stream: String = "music", val percent: Int = 50) : MacroStep {
+        override val label get() = "Set the volume"
+    }
+
+    /** Switch the ringer to [mode], one of [MacroSteps.RINGER_MODES]. Silent and vibrate may need "Do not disturb access". INT-G1. */
+    data class SetRinger(val mode: String = "vibrate") : MacroStep { override val label get() = "Set the ringer mode" }
+
+    /** Turn the flashlight on (or off with [on] false). INT-G1. */
+    data class Flashlight(val on: Boolean = true) : MacroStep { override val label get() = "Flashlight" }
+
+    /**
+     * Clear what [pkg] has in the notification list now. Notifications the phone keeps (a playing song, a running timer) stay;
+     * nothing they say is kept. INT-G1.
+     */
+    data class ClearNotifications(val pkg: String) : MacroStep { override val label get() = "Clear an app's notifications" }
+
     /** Scroll the screen: [direction] is one of [MacroSteps.DIRECTIONS]. */
     data class Scroll(val pkg: String, val direction: String) : MacroStep { override val label get() = "Scroll" }
 
@@ -269,6 +296,12 @@ data class NamedValue(val name: String, val value: String = "")
 object MacroSteps {
     val DIRECTIONS = listOf("up", "down", "left", "right")
 
+    /** The volumes a step can set, as the phone's audio capability names them (INT-G1). */
+    val STREAMS = listOf("music", "ring", "notification", "alarm")
+
+    /** The ringer modes a step can switch to, as the phone's audio capability names them (INT-G1). */
+    val RINGER_MODES = listOf("normal", "vibrate", "silent")
+
     /** Every key the flow runtime and the phone side press (INT-N0 made lock, power_dialog and enter real on the phone). */
     val KEYS = listOf("back", "home", "recents", "enter", "notifications", "quick_settings", "lock", "power_dialog")
 
@@ -286,6 +319,23 @@ object MacroSteps {
     /** The words a person reads for [key]. */
     fun keyLabel(key: String): String = KEY_LABELS[key] ?: key
 
+    /** The words a person reads for a volume. */
+    fun streamLabel(stream: String): String = when (stream) {
+        "music" -> "Media (music and video)"
+        "ring" -> "Ringtone"
+        "notification" -> "Notifications"
+        "alarm" -> "Alarms"
+        else -> stream
+    }
+
+    /** The words a person reads for a ringer mode. */
+    fun ringerLabel(mode: String): String = when (mode) {
+        "normal" -> "Normal (it rings)"
+        "vibrate" -> "Vibrate only"
+        "silent" -> "Silent"
+        else -> mode
+    }
+
     /** The steps the editor offers, in menu order, each with its starting values. */
     fun menu(): List<MacroStep> = listOf(
         MacroStep.OpenApp(""),
@@ -302,6 +352,12 @@ object MacroSteps {
         MacroStep.PressKey("", "back"),
         MacroStep.HideKeyboard(""),
         MacroStep.ReadText("", "", ""),
+        MacroStep.CopyToClipboard(""),
+        MacroStep.ReadClipboard(""),
+        MacroStep.ClearNotifications(""),
+        MacroStep.SetVolume(),
+        MacroStep.SetRinger(),
+        MacroStep.Flashlight(),
         MacroStep.RunTask("", emptyList(), 60, ""),
         MacroStep.Finish("DONE", emptyList()),
         MacroStep.Notify("", ""),
@@ -325,7 +381,10 @@ object MacroSteps {
         is MacroStep.Check -> step.pkg
         is MacroStep.HideKeyboard -> step.pkg
         is MacroStep.WaitNotification -> step.pkg
+        is MacroStep.ClearNotifications -> step.pkg
         is MacroStep.Notify, is MacroStep.Ask, is MacroStep.Log, is MacroStep.RunTask, is MacroStep.Finish -> null
+        is MacroStep.CopyToClipboard, is MacroStep.ReadClipboard, is MacroStep.SetVolume, is MacroStep.SetRinger,
+        is MacroStep.Flashlight -> null
     }
 
     /**
@@ -346,7 +405,10 @@ object MacroSteps {
         is MacroStep.Check -> step.copy(pkg = pkg)
         is MacroStep.HideKeyboard -> step.copy(pkg = pkg)
         is MacroStep.WaitNotification -> step.copy(pkg = pkg)
+        is MacroStep.ClearNotifications -> step.copy(pkg = pkg)
         is MacroStep.OpenLink, is MacroStep.Notify, is MacroStep.Ask, is MacroStep.Log, is MacroStep.RunTask, is MacroStep.Finish -> step
+        is MacroStep.CopyToClipboard, is MacroStep.ReadClipboard, is MacroStep.SetVolume, is MacroStep.SetRinger,
+        is MacroStep.Flashlight -> step
     }
 
     /** What a step's find options are before anyone changes them: a field label matches part of the words, the others all of them. */

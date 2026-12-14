@@ -73,8 +73,11 @@ Semantics the vectors pin down:
   containsDescendants become relation terms; `index` folds every other criterion into a single
   index-relation term (the n-th match of the rest, document order — mirrors SelectorEngine).
 - commands map onto wave-1 broker methods (device.app, device.intent, device.ui, device.screenshot.capture,
-  device.ime.clipboard_set, notify.post.post, ui.prompt.ask). `scroll` synthesises a centre
+  device.clipboard.set, notify.post.post, ui.prompt.ask). `scroll` synthesises a centre
   swipe from Exec.viewport (default 1080x2400, 300 ms).
+- INT-G1, the phone controls: getClipboard {into} (device.ime.clipboard_get: Android lets only the keyboard read the
+  clipboard behind another app), setVolume {percent 0-100, stream?} and setRinger {mode} and flashlight {on}
+  (device.audio), clearNotifications {package} (device.notifications list then dismiss, at most MAX_CLEARED).
 """
 from __future__ import annotations
 
@@ -88,6 +91,7 @@ COMMANDS = frozenset({
     "waitForAnimationToEnd", "assertVisible", "assertNotVisible", "copyTextFrom", "setClipboard",
     "takeScreenshot", "notify", "runFlow", "runTask", "repeat", "retry", "log", "setResult", "nextRun",
     "ask", "defineVariables", "waitForNotification",
+    "getClipboard", "setVolume", "setRinger", "flashlight", "clearNotifications",
 })
 
 SELECTOR_KEYS = frozenset({
@@ -108,8 +112,11 @@ PRESS_KEYS = frozenset({"back", "home", "recents", "enter", "notifications", "qu
 DIRECTIONS = frozenset({"up", "down", "left", "right"})
 LOG_LEVELS = frozenset({"debug", "info", "warn", "error"})
 ASK_KINDS = frozenset({"confirm", "text", "choice"})
+VOLUME_STREAMS = frozenset({"music", "ring", "notification", "alarm"})
+RINGER_MODES = frozenset({"normal", "silent", "vibrate"})
 
 DEFAULT_TIMEOUT_S = 10.0
+MAX_CLEARED = 100  # INT-G1: one clearNotifications step dismisses at most this many
 TASK_WAIT_S = 60.0  # INT-A: how long runTask waits for the other task when the step has no timeout
 NOTIFICATION_WAIT_SLICE_MS = 60_000  # INT-N6b: one broker wait for a notification, so pause/cancel are seen between slices
 MAX_WHILE_ITERATIONS = 10_000
@@ -392,6 +399,40 @@ def _v_set_clipboard(body: dict, step: dict, where: str) -> None:
     _reject(body, {"text", "secret"} | MODIFIER_KEYS, where)
 
 
+def _v_get_clipboard(body: dict, step: dict, where: str) -> None:
+    _require_str(body, "into", where)
+    _reject(body, {"into"} | MODIFIER_KEYS, where)
+
+
+def _v_set_volume(body: dict, step: dict, where: str) -> None:
+    percent = body.get("percent")
+    if isinstance(percent, bool) or not isinstance(percent, int) or not 0 <= percent <= 100:
+        _die(f"{where}: percent must be a whole number from 0 to 100")
+    if body.get("stream") is not None:
+        _require_str(body, "stream", where)
+        if body["stream"] not in VOLUME_STREAMS:
+            _die(f"{where}: stream must be one of {sorted(VOLUME_STREAMS)}")
+    _reject(body, {"percent", "stream"} | MODIFIER_KEYS, where)
+
+
+def _v_set_ringer(body: dict, step: dict, where: str) -> None:
+    _require_str(body, "mode", where)
+    if body["mode"] not in RINGER_MODES:
+        _die(f"{where}: mode must be one of {sorted(RINGER_MODES)}")
+    _reject(body, {"mode"} | MODIFIER_KEYS, where)
+
+
+def _v_flashlight(body: dict, step: dict, where: str) -> None:
+    if not isinstance(body.get("on"), bool):
+        _die(f"{where}: on must be true or false")
+    _reject(body, {"on"} | MODIFIER_KEYS, where)
+
+
+def _v_clear_notifications(body: dict, step: dict, where: str) -> None:
+    _require_str(body, "package", where)
+    _reject(body, {"package"} | MODIFIER_KEYS, where)
+
+
 def _v_take_screenshot(body: dict, step: dict, where: str) -> None:
     if body.get("into") is not None:
         _require_str(body, "into", where)
@@ -540,6 +581,11 @@ _VALIDATORS = {
     "nextRun": _v_next_run,
     "ask": _v_ask,
     "defineVariables": _v_define_variables,
+    "getClipboard": _v_get_clipboard,
+    "setVolume": _v_set_volume,
+    "setRinger": _v_set_ringer,
+    "flashlight": _v_flashlight,
+    "clearNotifications": _v_clear_notifications,
 }
 
 # Commands whose body IS a selector plus modifiers (the executor splits the two apart).
@@ -1356,7 +1402,46 @@ def _x_copy_text_from(step: dict, scope: Scope, ex: Exec, state: dict, label: st
 def _x_set_clipboard(step: dict, scope: Scope, ex: Exec, state: dict, label: str) -> None:
     secret = _arg_bool(step, "secret", label)
     text = _secret_resolved(step["body"]["text"], scope, label, allow_secrets=secret)
-    _call(ex, "device.ime", "clipboard_set", {"text": text}, label)
+    # INT-G1: the system clipboard always accepts a write; the keyboard route needed the AutoHost keyboard switched on.
+    _call(ex, "device.clipboard", "set", {"text": text}, label)
+
+
+def _x_get_clipboard(step: dict, scope: Scope, ex: Exec, state: dict, label: str) -> None:
+    """INT-G1: keeps what is on the clipboard under `into`. Android lets only the keyboard read it while another app is
+    in front, so this goes through the AutoHost keyboard; an empty clipboard gives an empty text."""
+    out = _call(ex, "device.ime", "clipboard_get", {}, label)
+    text = out.get("text")
+    scope.env[step["body"]["into"]] = text if isinstance(text, str) else ""
+
+
+def _x_set_volume(step: dict, scope: Scope, ex: Exec, state: dict, label: str) -> None:
+    """INT-G1: one volume to a percentage of its range (the phone's audio capability reads `level` as 0 to 100)."""
+    body = step["body"]
+    _call(ex, "device.audio", "volume", {"stream": body.get("stream") or "music", "level": body["percent"]}, label)
+
+
+def _x_set_ringer(step: dict, scope: Scope, ex: Exec, state: dict, label: str) -> None:
+    _call(ex, "device.audio", "ringer", {"mode": step["body"]["mode"]}, label)
+
+
+def _x_flashlight(step: dict, scope: Scope, ex: Exec, state: dict, label: str) -> None:
+    _call(ex, "device.audio", "flashlight", {"on": step["body"]["on"]}, label)
+
+
+def _x_clear_notifications(step: dict, scope: Scope, ex: Exec, state: dict, label: str) -> None:
+    """INT-G1: dismisses what one app has in the notification list now (ongoing ones stay): the list, then each id the
+    phone gave. Nothing the notifications say is kept; the run's device.notifications grant decides which apps it may see."""
+    package = _arg_str(step, "package", scope, label)
+    shown = _call(ex, "device.notifications", "list", {"package": package, "include_ongoing": False}, label)
+    ids = [n["id"] for n in (shown.get("notifications") or []) if isinstance(n, dict) and isinstance(n.get("id"), str)]
+    for notification_id in ids[:MAX_CLEARED]:
+        try:
+            _call(ex, "device.notifications", "dismiss", {"id": notification_id}, label)
+        except StepFailure as exc:
+            # One that went away between the list and now (replaced, or swiped by the person) is what clearing wants.
+            # Any other refusal, such as the phone saying no, still ends the step with the phone's own code.
+            if exc.code != "NOT_FOUND":
+                raise
 
 
 def _x_take_screenshot(step: dict, scope: Scope, ex: Exec, state: dict, label: str) -> None:
@@ -1572,4 +1657,9 @@ _EXECUTORS = {
     "nextRun": _x_next_run,
     "ask": _x_ask,
     "defineVariables": _x_define_variables,
+    "getClipboard": _x_get_clipboard,
+    "setVolume": _x_set_volume,
+    "setRinger": _x_set_ringer,
+    "flashlight": _x_flashlight,
+    "clearNotifications": _x_clear_notifications,
 }

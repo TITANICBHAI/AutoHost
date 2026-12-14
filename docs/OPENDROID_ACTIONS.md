@@ -9,8 +9,9 @@ AutoHost. Nothing here was run on a phone: "has" means a surface exists and is c
   names** (`GET_SYSTEM_INFO` and `SET_RINGER_MODE` are defined twice). Six more `name` fields in the LLM provider classes are not
   actions and were left out. So the README's "60+" understates its own code by more than half.
 - Names only: I did not read how well each action works. Many are thin intent launchers (for example `SEARCH_AMAZON`).
-- AutoHost's side was read from `schemas/capability-specs.w1.json` (47 platform capabilities), the agent tool catalogue (20 tools),
-  the flow commands (30; 31 since INT-N6b) and the macro editor's 12 step kinds (this line was not updated as steps were added: the editor offers 19 since INT-N6c).
+- AutoHost's side was read from `schemas/capability-specs.w1.json` (47 platform capabilities), the agent tool catalogue (22 tools since
+  INT-AK1 and INT-V2), the flow commands (36: 30 at first, 31 since INT-N6b, 36 since INT-G1) and the macro editor's step kinds (25 since INT-G1;
+  this line was out of date for a while: 12 at first, 19 since INT-N6c). Updated 2026-12-14 for INT-G1; the counts were taken from the files, not remembered.
 
 ## What the status words mean
 
@@ -26,7 +27,7 @@ AutoHost. Nothing here was run on a phone: "has" means a surface exists and is c
 
 | has | platform | via | gap | no |
 |---|---|---|---|---|
-| 20 | 53 | 30 | 26 | 5 |
+| 26 | 47 | 30 | 26 | 5 |
 
 ## Every action, by area
 
@@ -34,14 +35,14 @@ AutoHost. Nothing here was run on a phone: "has" means a surface exists and is c
 |---|---|---|---|---|---|
 | Screen control (15) | CLICK_TEXT, CLICK_ID, TYPE_TEXT, TYPE_ID, SCROLL, GET_SCREEN_TEXT, PRESS_ENTER, WAIT, OPEN_APP, LOCK_SCREEN, TAKE_SCREENSHOT | CLICK_COORDINATES, CLOSE_APP, LIST_INSTALLED_APPS, CHECK_APP | | | |
 | Files (9) | | LIST_FILES, READ_FILE, WRITE_FILE, DELETE_FILE | | CREATE_DIRECTORY, COPY_FILE, MOVE_FILE, ZIP_FILES, UNZIP_FILE | |
-| Phone settings (13) | | SET_RINGER_MODE, SET_VOLUME, TOGGLE_DND, TOGGLE_FLASHLIGHT, SET_BRIGHTNESS, TOGGLE_BLUETOOTH, RESTART_DEVICE, INSTALL_APP, GET_SYSTEM_INFO, CHECK_HARDWARE, CHECK_PERMISSION | | SET_WALLPAPER, ENABLE_PRIVATE_MODE | |
-| Clipboard and browser (6) | COPY_TO_CLIPBOARD, OPEN_URL, OPEN_BROWSER | GET_CLIPBOARD, CLEAR_CLIPBOARD, CLEAR_BROWSER_DATA | | | |
+| Phone settings (13) | SET_RINGER_MODE, SET_VOLUME, TOGGLE_FLASHLIGHT | TOGGLE_DND, SET_BRIGHTNESS, TOGGLE_BLUETOOTH, RESTART_DEVICE, INSTALL_APP, GET_SYSTEM_INFO, CHECK_HARDWARE, CHECK_PERMISSION | | SET_WALLPAPER, ENABLE_PRIVATE_MODE | |
+| Clipboard and browser (6) | COPY_TO_CLIPBOARD, GET_CLIPBOARD, OPEN_URL, OPEN_BROWSER | CLEAR_CLIPBOARD, CLEAR_BROWSER_DATA | | | |
 | Talking to the person (5) | ASK_USER, CONFIRM_ACTION, SHOW_WARNING, DISPLAY_INFO | PROMPT_USER_SELECTION | | | |
 | Calls, messages, mail (10) | | MAKE_CALL, SEND_SMS, READ_MESSAGES | SEND_WHATSAPP, SEND_WHATSAPP_GROUP, SEND_TELEGRAM, OPEN_TELEGRAM, MAKE_VIDEO_CALL, SEND_EMAIL | READ_EMAILS | |
 | Calendar, alarms, notes (10) | | CREATE_CALENDAR_EVENT, LIST_CALENDAR_TODAY, LIST_CALENDAR_WEEK, ADD_NOTE, READ_NOTES, CREATE_TASK, VERIFY_CONTACT | SET_ALARM, SET_TIMER, SET_REMINDER | | |
 | Agent memory (5) | | | | READ_AND_REMEMBER_SCREEN, RECALL_MEMORY, QUERY_KNOWLEDGE_GRAPH, UPDATE_PREFERENCE | SAVE_SENSITIVE_INFO |
-| Notifications (3) | | READ_NOTIFICATIONS, DISMISS_NOTIFICATION, AUTO_REPLY_TOGGLE | | | |
-| Media (11) | | SET_VOLUME_MUSIC, TAKE_PHOTO, TAKE_PHOTO_BACKGROUND | PLAY_MUSIC, PLAY_YOUTUBE | PAUSE_MUSIC, RESUME_MUSIC, NEXT_TRACK, PREV_TRACK, RECORD_VIDEO, RECORD_SCREEN | |
+| Notifications (3) | DISMISS_NOTIFICATION | READ_NOTIFICATIONS, AUTO_REPLY_TOGGLE | | | |
+| Media (11) | SET_VOLUME_MUSIC | TAKE_PHOTO, TAKE_PHOTO_BACKGROUND | PLAY_MUSIC, PLAY_YOUTUBE | PAUSE_MUSIC, RESUME_MUSIC, NEXT_TRACK, PREV_TRACK, RECORD_VIDEO, RECORD_SCREEN | |
 | Information (13) | | WEB_SEARCH, GET_WEATHER, GET_NEWS, CHECK_STOCK, CURRENCY_CONVERT, CALCULATE, CONVERT_UNITS, DEFINE_WORD, ANALYZE_SCREENSHOT | | TRANSLATE, SUMMARIZE_URL, FACT_CHECK, GET_MORNING_BRIEFING | |
 | Macros and routines (8) | RUN_MACRO, RUN_ROUTINE | | | CREATE_MACRO, SCHEDULE_MACRO, DELETE_MACRO, LIST_MACROS | DETECT_ROUTINES, APPROVE_ROUTINE |
 | Smart home (4) | | SMART_HOME, TOGGLE_LIGHT, SET_THERMOSTAT, LOCK_DOOR | | | |
@@ -63,18 +64,26 @@ Notes on the less obvious rows:
   thing: the step *Wait for a notification* (flow command `waitForNotification`, ADR-104) waits until one named app posts a notification that is
   newer than what it already had, optionally one that mentions some words. It is a signal only; the text is not kept, on purpose.
   Not run on a phone.
+- **SET_RINGER_MODE, SET_VOLUME, SET_VOLUME_MUSIC, TOGGLE_FLASHLIGHT, GET_CLIPBOARD and DISMISS_NOTIFICATION** are **has** since INT-G1 (ADR-108), as
+  flow commands and macro steps only: the agent got none of them. GET_CLIPBOARD needs the AutoHost keyboard switched on (Android lets only the
+  keyboard read the clipboard while another app is in front). DISMISS_NOTIFICATION clears the notifications of one app that the phone lets go; it
+  does not pick them by what they say, because nothing here reads a notification's text. Changing the ringer to silent or vibrate may need
+  "Do Not Disturb access" on some phones; `TOGGLE_DND` itself stays **platform**. COPY_TO_CLIPBOARD was listed as **has** before, but the flow command
+  went through the keyboard route, which answers "needs setup" on a phone without the AutoHost keyboard (read from the code, never run); it writes
+  through the system clipboard since INT-G1. Not run on a phone.
 
 ## What this says
 
 1. On raw reach OpenDroid is wider (134 against our 22 agent tools, two of them, the system keys and the screenshot, shown only when the person allows them for a message), but 30 of its actions are app-specific launchers or intents.
    AutoHost reaches the same places by driving the app's own screens through accessibility nodes, which needs no per-app code.
-2. The biggest honest gap is not missing platform work. It is that **53 actions exist as capabilities but not as macro steps or agent tools.**
+2. The biggest honest gap is not missing platform work. It is that **47 actions exist as capabilities but not as macro steps or agent tools** (53 before INT-G1).
 3. The 26 real gaps are mostly small. The exceptions are the model-backed ones (4) and agent memory (4).
 
 ## Gaps worth closing, ranked by value for effort
 
-1. **Wire platform capabilities into macros and the agent** (53 actions): notifications read/dismiss (waiting for one is done: INT-N6c), clipboard, open link and settings,
-   volume/DND/flashlight. (The agent's system keys Home, Recents and Enter are done since INT-AK1, ADR-105: opt-in per message, off by default.)
+1. **Wire platform capabilities into macros and the agent** (47 actions left): reading notifications (waiting for one is done: INT-N6c; clearing an app's is done in macros: INT-G1), DND, brightness and the rest.
+   Done in macros only (INT-G1, ADR-108): the clipboard, one volume, the ringer mode, the flashlight; the agent has none of these on purpose for now (a clipboard read would
+   send private text to the model's provider). (The agent's system keys Home, Recents and Enter are done since INT-AK1, ADR-105: opt-in per message, off by default.)
 2. **A model-backed capability** (`ai.llm` plus Python `llm.chat`): unlocks TRANSLATE, SUMMARIZE_URL, FACT_CHECK, GET_MORNING_BRIEFING and
    screenshot understanding with a model for scripts and macros. Needs its own ADR: off by default, bring-your-own-key, opt-in per provider. (The agent's own picture tool is separate and has its ADR: 106.)
 3. **Media keys** (4 actions): play/pause/next/previous through `AudioManager`; small and useful in routines.

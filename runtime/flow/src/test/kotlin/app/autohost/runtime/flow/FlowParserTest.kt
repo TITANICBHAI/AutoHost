@@ -151,6 +151,45 @@ class FlowParserTest {
         fails("""{"task": "t", "profile": "p"}""", "unknown key")
     }
 
+    // --- INT-G1: the phone controls (the exact messages are pinned by the golden parse_error cases) ---
+
+    @Test fun `the phone controls parse with their one setting each`() {
+        val flow = parse(
+            """{"schema": 1, "steps": [
+                {"getClipboard": {"into": "pasted"}},
+                {"setVolume": {"percent": 0}},
+                {"setVolume": {"percent": 100, "stream": "alarm"}},
+                {"setRinger": {"mode": "vibrate"}},
+                {"flashlight": {"on": false}},
+                {"clearNotifications": {"package": "com.example.gem", "optional": true}}]}""",
+        )
+        assertEquals(
+            listOf("getClipboard", "setVolume", "setVolume", "setRinger", "flashlight", "clearNotifications"),
+            flow.steps.map { it.command },
+        )
+        assertTrue(flow.steps[5].optional)
+    }
+
+    @Test fun `the phone controls refuse a missing or odd setting and unknown keys`() {
+        fun fails(command: String, body: String, expect: String) {
+            val e = assertThrows(FlowParseException::class.java) {
+                parse("""{"schema": 1, "steps": [{"$command": $body}]}""")
+            }
+            assertTrue(e.message, e.message!!.contains(expect))
+        }
+        fails("setVolume", """{}""", "percent must be a whole number from 0 to 100")
+        fails("setVolume", """{"percent": -1}""", "percent must be a whole number from 0 to 100")
+        fails("setVolume", """{"percent": 50.5}""", "percent must be a whole number from 0 to 100")
+        fails("setVolume", """{"percent": "50"}""", "percent must be a whole number from 0 to 100")
+        fails("setVolume", """{"percent": true}""", "percent must be a whole number from 0 to 100")
+        fails("setVolume", """{"percent": 99999999999}""", "percent must be a whole number from 0 to 100")
+        fails("setVolume", """{"percent": 5, "level": 5}""", "unknown key")
+        fails("setRinger", """{}""", "mode must be a non-empty string")
+        fails("flashlight", """{}""", "on must be true or false")
+        fails("getClipboard", """{"into": "x", "text": "y"}""", "unknown key")
+        fails("clearNotifications", """{"package": "p", "all": true}""", "unknown key")
+    }
+
     @Test fun `parse error golden cases fail with the recorded message`() {
         val doc = Json.parseToJsonElement(
             java.io.File(System.getProperty("user.dir")).let { dir ->

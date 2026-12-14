@@ -85,7 +85,12 @@
           "nextRun",
           "ask",
           "defineVariables",
-          "waitForNotification"
+          "waitForNotification",
+          "getClipboard",
+          "setVolume",
+          "setRinger",
+          "flashlight",
+          "clearNotifications"
         ]
       },
       "description": "Exactly one command per step. Common modifiers inside the command object: optional, label, timeout, when, waitToSettle, retryTapIfNoChange.",

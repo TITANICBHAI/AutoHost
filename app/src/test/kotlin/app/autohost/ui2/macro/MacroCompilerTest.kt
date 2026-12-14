@@ -390,11 +390,11 @@ class MacroCompilerTest {
 
     @Test fun `the step menu offers every kind of step once and a new step can start with the last app`() {
         val menu = MacroSteps.menu()
-        assertEquals(19, menu.map { it.javaClass }.toSet().size)
+        assertEquals(25, menu.map { it.javaClass }.toSet().size)
         assertEquals(menu.size, menu.map { it.label }.toSet().size)
         listOf(
             MacroStep.LongPress("", ""), MacroStep.ScrollTo("", ""), MacroStep.ClearField("", ""), MacroStep.Check("", ""),
-            MacroStep.HideKeyboard(""), MacroStep.WaitNotification(""),
+            MacroStep.HideKeyboard(""), MacroStep.WaitNotification(""), MacroStep.ClearNotifications(""),
         ).forEach { step ->
             assertEquals(step.label, video, MacroSteps.packageOf(MacroSteps.withPackage(step, video)))
         }
@@ -838,6 +838,110 @@ class MacroCompilerTest {
         assertTrue(p.any { it.contains("Step 3") && it.contains("between 1 and 3600 seconds") })
         assertTrue(p.any { it.contains("Step 4") && it.contains("between 1 and 3600 seconds") })
         assertTrue("an hour with no words is fine", p.none { it.contains("Step 5") })
+        p.forEach { assertTrue(it, !it.contains("package") && !it.contains("regex")) }
+    }
+
+    // ---- INT-G1: the phone controls (clipboard, volume, ringer, flashlight, clearing an app's notifications) ----
+
+    @Test fun `the phone controls compile to flow steps the real parser accepts with what the person chose`() {
+        val c = ok(
+            macroOf(
+                MacroStep.CopyToClipboard("{topic} ideas"),
+                MacroStep.ReadClipboard("pasted"),
+                MacroStep.SetVolume("ring", 30),
+                MacroStep.SetRinger("silent"),
+                MacroStep.Flashlight(false),
+                MacroStep.ClearNotifications(gemini),
+                MacroStep.Log("got {pasted}"),
+                inputs = listOf(NamedValue("topic", "cats")),
+            ),
+        )
+        assertEquals(
+            listOf("setClipboard", "getClipboard", "setVolume", "setRinger", "flashlight", "clearNotifications", "log"),
+            FlowParser.parse(c.flowJson).steps.map { it.command },
+        )
+        assertEquals("\${topic} ideas", flowStep(c, 0, "setClipboard")["text"]!!.jsonPrimitive.content)
+        assertEquals("pasted", flowStep(c, 1, "getClipboard")["into"]!!.jsonPrimitive.content)
+        assertEquals("ring", flowStep(c, 2, "setVolume")["stream"]!!.jsonPrimitive.content)
+        assertEquals(30, flowStep(c, 2, "setVolume")["percent"]!!.jsonPrimitive.content.toInt())
+        assertEquals("silent", flowStep(c, 3, "setRinger")["mode"]!!.jsonPrimitive.content)
+        assertEquals("false", flowStep(c, 4, "flashlight")["on"]!!.jsonPrimitive.content)
+        assertEquals(gemini, flowStep(c, 5, "clearNotifications")["package"]!!.jsonPrimitive.content)
+        // what the clipboard step kept can be used by a later step
+        assertEquals("got \${pasted}", flowStep(c, 6, "log")["message"]!!.jsonPrimitive.content)
+    }
+
+    @Test fun `the phone controls ask for the rights they use, each once, and name no app unless they clear one`() {
+        val write = ok(macroOf(MacroStep.CopyToClipboard("hello"), MacroStep.CopyToClipboard("again")))
+        assertEquals(listOf("device.clipboard"), grants(write).map { it.id })
+        assertTrue(grants(write).single().scope!!.isEmpty())
+        assertEquals(listOf("device.ime"), grants(ok(macroOf(MacroStep.ReadClipboard("pasted")))).map { it.id })
+        val sound = ok(macroOf(MacroStep.SetVolume(), MacroStep.SetRinger("normal"), MacroStep.Flashlight()))
+        assertEquals(listOf("device.audio"), grants(sound).map { it.id })
+        assertTrue(neededApps(sound).isEmpty())
+        assertEquals("false", json(sound.taskJson)["execution"]!!.jsonObject["ui_exclusive"]!!.jsonPrimitive.content)
+        // clearing needs to see the app's notifications, so it shares the grant a notification wait uses
+        val clear = ok(macroOf(MacroStep.ClearNotifications(gemini), MacroStep.WaitNotification(youtube), MacroStep.ClearNotifications(gemini)))
+        assertEquals(listOf("device.notifications"), grants(clear).map { it.id })
+        assertEquals(listOf(gemini, youtube), grants(clear).single().scope!!["packages"]!!.jsonArray.map { it.jsonPrimitive.content })
+        assertEquals(listOf(gemini, youtube), neededApps(clear))
+        // the new rights come after the old ones, in a fixed order
+        val all = ok(
+            macroOf(
+                MacroStep.OpenApp(gemini), MacroStep.CopyToClipboard("a"), MacroStep.ReadClipboard("b"), MacroStep.Flashlight(),
+                MacroStep.RunTask(tool, emptyList(), 60, ""), MacroStep.Notify("t", "x"),
+            ),
+        )
+        assertEquals(
+            listOf("device.app.launch", "notify.post", "tasks.run", "device.clipboard", "device.ime", "device.audio"),
+            grants(all).map { it.id },
+        )
+    }
+
+    @Test fun `a clipboard step that is refused names the problem in plain words`() {
+        val p = MacroCompiler.validate(
+            macroOf(
+                MacroStep.CopyToClipboard(""),
+                MacroStep.CopyToClipboard("{nope}"),
+                MacroStep.ReadClipboard(""),
+                MacroStep.ReadClipboard("1st"),
+                MacroStep.ReadClipboard("saved"),
+                MacroStep.ReadClipboard("saved"),
+            ),
+        )
+        assertTrue(p.any { it.contains("Step 1 (") && it.contains("needs the text to copy") })
+        assertTrue(p.any { it.contains("Step 2 (") && it.contains("{nope}") && it.contains("not an input or a saved value") })
+        assertTrue(p.any { it.contains("Step 3 (") && it.contains("needs a name of letters") })
+        assertTrue(p.any { it.contains("Step 4 (") && it.contains("needs a name of letters") })
+        assertTrue("the first use of a name is fine", p.none { it.contains("Step 5 (") })
+        assertTrue(p.any { it.contains("Step 6 (") && it.contains("saves the clipboard as saved, which is already used") })
+        p.forEach { assertTrue(it, !it.contains("package") && !it.contains("regex")) }
+    }
+
+    @Test fun `a sound step or a clear step that is refused names the problem in plain words`() {
+        val p = MacroCompiler.validate(
+            macroOf(
+                MacroStep.SetVolume("speaker", 50),
+                MacroStep.SetVolume("music", 101),
+                MacroStep.SetVolume("alarm", -1),
+                MacroStep.SetVolume("music", 0),
+                MacroStep.SetVolume("ring", 100),
+                MacroStep.SetRinger("loud"),
+                MacroStep.SetRinger("normal"),
+                MacroStep.ClearNotifications(""),
+                MacroStep.ClearNotifications("gemini"),
+                MacroStep.ClearNotifications(gemini),
+            ),
+        )
+        assertTrue(p.any { it.contains("Step 1 (") && it.contains("needs a volume to set") })
+        assertTrue(p.any { it.contains("Step 2 (") && it.contains("between 0 and 100") })
+        assertTrue(p.any { it.contains("Step 3 (") && it.contains("between 0 and 100") })
+        assertTrue("0 and 100 are both allowed", p.none { it.contains("Step 4 (") || it.contains("Step 5 (") })
+        assertTrue(p.any { it.contains("Step 6 (") && it.contains("needs a mode") })
+        assertTrue(p.none { it.contains("Step 7 (") })
+        assertTrue(p.any { it.contains("Step 8 (") && it.contains("needs an app: choose one from the list") })
+        assertTrue(p.any { it.contains("Step 9 (") && it.contains("needs an app: choose one from the list") })
+        assertTrue(p.none { it.contains("Step 10 (") })
         p.forEach { assertTrue(it, !it.contains("package") && !it.contains("regex")) }
     }
 

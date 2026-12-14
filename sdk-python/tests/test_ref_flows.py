@@ -640,5 +640,138 @@ class RunTaskTests(unittest.TestCase):
         self.assertEqual({"pw": "${secret.pw}"}, runner.calls("tasks.run", "run")[0]["args"])
 
 
+# ---------------------------------------------------------------------------
+# INT-G1: the phone controls (clipboard, volume, ringer, flashlight, clearing an app's notifications)
+# ---------------------------------------------------------------------------
+class PhoneControlParseTests(unittest.TestCase):
+    def _bad(self, command, body, message):
+        with self.assertRaisesRegex(FlowError, message):
+            parse_flow({"schema": 1, "steps": [{command: body}]})
+
+    def test_each_control_parses_with_its_one_setting(self):
+        flow = parse_flow({"schema": 1, "steps": [
+            {"getClipboard": {"into": "pasted"}},
+            {"setVolume": {"percent": 0}},
+            {"setVolume": {"percent": 100, "stream": "alarm"}},
+            {"setRinger": {"mode": "vibrate"}},
+            {"flashlight": {"on": False}},
+            {"clearNotifications": {"package": "com.example.gem", "optional": True}}]})
+        self.assertEqual(
+            ["getClipboard", "setVolume", "setVolume", "setRinger", "flashlight", "clearNotifications"],
+            [step["command"] for step in flow["steps"]])
+
+    def test_a_volume_is_a_whole_number_from_0_to_100(self):
+        for bad in ({}, {"percent": -1}, {"percent": 101}, {"percent": 50.5}, {"percent": "50"}, {"percent": True}):
+            self._bad("setVolume", bad, "percent must be a whole number from 0 to 100")
+
+    def test_odd_settings_and_unknown_keys_are_refused(self):
+        self._bad("setVolume", {"percent": 5, "stream": "voice"}, "stream must be one of")
+        self._bad("setVolume", {"percent": 5, "level": 5}, "unknown key")
+        self._bad("setRinger", {}, "mode must be a non-empty string")
+        self._bad("setRinger", {"mode": "loud"}, "mode must be one of")
+        self._bad("flashlight", {}, "on must be true or false")
+        self._bad("flashlight", {"on": "yes"}, "on must be true or false")
+        self._bad("getClipboard", {}, "into must be a non-empty string")
+        self._bad("getClipboard", {"into": "x", "text": "y"}, "unknown key")
+        self._bad("clearNotifications", {}, "package must be a non-empty string")
+        self._bad("clearNotifications", {"package": "p", "all": True}, "unknown key")
+
+
+class PhoneControlRunTests(unittest.TestCase):
+    GEM = "com.example.gem"
+
+    def _shade(self, count):
+        return lambda args: {"count": count, "notifications": [{"id": f"n{i}"} for i in range(count)]}
+
+    def test_copying_text_uses_the_system_clipboard_and_not_the_keyboard(self):
+        runner = Runner()
+        self.assertEqual("SUCCEEDED", runner.run({"schema": 1, "steps": [{"setClipboard": {"text": "hello"}}]})["status"])
+        self.assertEqual([{"text": "hello"}], runner.calls("device.clipboard", "set"))
+        self.assertEqual([], runner.calls("device.ime", "clipboard_set"))
+
+    def test_reading_the_clipboard_keeps_the_text_and_nothing_copied_gives_an_empty_text(self):
+        flow = {"schema": 1, "steps": [
+            {"getClipboard": {"into": "pasted"}},
+            {"setResult": {"code": "ok", "data": {"text": "[${pasted}]"}}}]}
+        runner = Runner(StubBroker(handlers={("device.ime", "clipboard_get"): lambda args: {"text": "a cat"}}))
+        self.assertEqual({"text": "[a cat]"}, runner.run(flow)["result"]["data"])
+        for answer in ({"text": ""}, {"text": None}, {}):
+            empty = Runner(StubBroker(handlers={("device.ime", "clipboard_get"): lambda args, a=answer: a}))
+            self.assertEqual({"text": "[]"}, empty.run(flow)["result"]["data"])
+
+    def test_reading_without_the_keyboard_fails_with_the_phones_own_code(self):
+        broker = StubBroker(fail_first={("device.ime", "clipboard_get"): [BrokerError("NEEDS_SETUP", "keyboard not selected")]})
+        outcome = Runner(broker).run({"schema": 1, "steps": [{"getClipboard": {"into": "pasted"}}]})
+        self.assertEqual(("FAILED", "NEEDS_SETUP"), (outcome["status"], outcome["reason"]))
+
+    def test_a_volume_goes_out_as_a_percentage_and_defaults_to_the_media_volume(self):
+        runner = Runner()
+        runner.run({"schema": 1, "steps": [
+            {"setVolume": {"stream": "ring", "percent": 30}},
+            {"setVolume": {"percent": 0}},
+            {"setVolume": {"stream": "alarm", "percent": 100}}]})
+        self.assertEqual(
+            [{"stream": "ring", "level": 30}, {"stream": "music", "level": 0}, {"stream": "alarm", "level": 100}],
+            runner.calls("device.audio", "volume"))
+
+    def test_the_ringer_and_the_flashlight_send_what_was_asked(self):
+        runner = Runner()
+        runner.run({"schema": 1, "steps": [
+            {"setRinger": {"mode": "silent"}}, {"flashlight": {"on": True}}, {"flashlight": {"on": False}}]})
+        self.assertEqual([{"mode": "silent"}], runner.calls("device.audio", "ringer"))
+        self.assertEqual([{"on": True}, {"on": False}], runner.calls("device.audio", "flashlight"))
+
+    def test_a_ringer_change_that_needs_do_not_disturb_access_keeps_the_phones_code(self):
+        broker = StubBroker(fail_first={("device.audio", "ringer"): [BrokerError("NEEDS_SETUP", "do not disturb access is off")]})
+        outcome = Runner(broker).run({"schema": 1, "steps": [{"setRinger": {"mode": "silent"}}]})
+        self.assertEqual(("FAILED", "NEEDS_SETUP"), (outcome["status"], outcome["reason"]))
+
+    def test_clearing_lists_the_apps_own_notifications_and_dismisses_each_by_the_phones_id(self):
+        runner = Runner(StubBroker(handlers={("device.notifications", "list"): self._shade(3)}))
+        outcome = runner.run({"schema": 1, "steps": [{"clearNotifications": {"package": self.GEM}}]})
+        self.assertEqual("SUCCEEDED", outcome["status"])
+        self.assertEqual([{"package": self.GEM, "include_ongoing": False}], runner.calls("device.notifications", "list"))
+        self.assertEqual([{"id": "n0"}, {"id": "n1"}, {"id": "n2"}], runner.calls("device.notifications", "dismiss"))
+
+    def test_clearing_nothing_only_asks_for_the_list_and_at_most_a_hundred_are_dismissed(self):
+        runner = Runner(StubBroker(handlers={("device.notifications", "list"): self._shade(0)}))
+        runner.run({"schema": 1, "steps": [{"clearNotifications": {"package": self.GEM}}]})
+        self.assertEqual([], runner.calls("device.notifications", "dismiss"))
+        bare = Runner()
+        self.assertEqual("SUCCEEDED", bare.run({"schema": 1, "steps": [{"clearNotifications": {"package": self.GEM}}]})["status"])
+        self.assertEqual([], bare.calls("device.notifications", "dismiss"))
+        many = Runner(StubBroker(handlers={("device.notifications", "list"): self._shade(150)}))
+        many.run({"schema": 1, "steps": [{"clearNotifications": {"package": self.GEM}}]})
+        self.assertEqual(100, len(many.calls("device.notifications", "dismiss")))
+
+    def test_clearing_stops_with_the_phones_code_when_notification_access_is_off(self):
+        broker = StubBroker(fail_first={("device.notifications", "list"): [BrokerError("NEEDS_SETUP", "notification access is off")]})
+        runner = Runner(broker)
+        outcome = runner.run({"schema": 1, "steps": [{"clearNotifications": {"package": self.GEM}}]})
+        self.assertEqual(("FAILED", "NEEDS_SETUP"), (outcome["status"], outcome["reason"]))
+        self.assertEqual([], runner.calls("device.notifications", "dismiss"))
+
+    def test_a_notification_already_gone_does_not_fail_the_clear_but_another_refusal_does(self):
+        gone = BrokerError("NOT_FOUND", "no notification with that id in the visible scope")
+        broker = StubBroker(handlers={("device.notifications", "list"): self._shade(2)},
+                            fail_first={("device.notifications", "dismiss"): [gone, gone]})
+        runner = Runner(broker)
+        outcome = runner.run({"schema": 1, "steps": [{"clearNotifications": {"package": self.GEM}}]})
+        self.assertEqual("SUCCEEDED", outcome["status"])
+        self.assertEqual(2, len(runner.calls("device.notifications", "dismiss")))
+        refused = BrokerError("CAPABILITY_UNAVAILABLE", "the system refused the dismissal")
+        broker = StubBroker(handlers={("device.notifications", "list"): self._shade(2)},
+                            fail_first={("device.notifications", "dismiss"): [refused]})
+        stuck = Runner(broker)
+        outcome = stuck.run({"schema": 1, "steps": [{"clearNotifications": {"package": self.GEM}}]})
+        self.assertEqual(("FAILED", "CAPABILITY_UNAVAILABLE"), (outcome["status"], outcome["reason"]))
+        self.assertEqual(1, len(stuck.calls("device.notifications", "dismiss")))
+
+    def test_the_app_of_a_clear_step_can_come_from_a_value(self):
+        runner = Runner()
+        runner.run({"schema": 1, "env": {"app": self.GEM}, "steps": [{"clearNotifications": {"package": "${app}"}}]})
+        self.assertEqual([{"package": self.GEM, "include_ongoing": False}], runner.calls("device.notifications", "list"))
+
+
 if __name__ == "__main__":
     unittest.main()

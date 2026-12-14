@@ -612,4 +612,190 @@ class FlowRuntimeProviderTest {
         assertEquals("SUCCEEDED", text(outcome, "status"))
         assertNull(binder.calls[1].third["contains"])
     }
+
+    // --- INT-G1: the phone controls (clipboard, volume, ringer, flashlight, clearing an app's notifications) ---
+
+    private fun controlsFlow(vararg steps: String, env: String = "{}") =
+        """{"schema":1,"env":$env,"steps":[${steps.joinToString(",")}]}"""
+
+    private fun noteText(binder: FakeBinder) = text(callsTo(binder, "notify.post").single(), "text")
+
+    @Test
+    fun `copying text goes through the system clipboard and not through the keyboard`() {
+        val (binder, outcome) = runOnce(controlsFlow("""{"setClipboard":{"text":"hello"}}"""))
+        assertEquals("SUCCEEDED", text(outcome, "status"))
+        assertEquals(listOf("device.clipboard.set"), callNames(binder))
+        assertEquals(buildJsonObject { put("text", "hello") }, binder.calls.single().third)
+    }
+
+    /** Reads the clipboard into `pasted` and then says what it holds in a notification, so a test can see the saved value. */
+    private val clipboardThenNote = controlsFlow(
+        """{"getClipboard":{"into":"pasted"}}""",
+        """{"notify":{"title":"t","text":"[${'$'}{pasted}]"}}""",
+    )
+
+    @Test
+    fun `reading the clipboard keeps its text under the name`() {
+        val (binder, outcome) = runOnce(clipboardThenNote) {
+            answers["device.ime.clipboard_get"] = buildJsonObject { put("text", "a cat on a skateboard") }
+        }
+        assertEquals("SUCCEEDED", text(outcome, "status"))
+        assertEquals(listOf("device.ime.clipboard_get", "notify.post"), callNames(binder))
+        assertEquals("[a cat on a skateboard]", noteText(binder))
+    }
+
+    @Test
+    fun `an empty clipboard reads as an empty text`() {
+        val (binder, outcome) = runOnce(clipboardThenNote) {
+            answers["device.ime.clipboard_get"] = buildJsonObject { put("text", "") }
+        }
+        assertEquals("SUCCEEDED", text(outcome, "status"))
+        assertEquals("[]", noteText(binder))
+    }
+
+    @Test
+    fun `an answer with no text in it reads as an empty text too`() {
+        val (binder, outcome) = runOnce(clipboardThenNote)
+        assertEquals("SUCCEEDED", text(outcome, "status"))
+        assertEquals("[]", noteText(binder))
+    }
+
+    @Test
+    fun `reading the clipboard without the AutoHost keyboard fails with the phone's own code`() {
+        val (binder, outcome) = runOnce(controlsFlow("""{"getClipboard":{"into":"pasted"}}""")) {
+            refusals["device.ime.clipboard_get"] =
+                """{"ok":false,"error":{"code":"NEEDS_SETUP","message":"the AutoHost keyboard is not selected","retryable":false}}"""
+        }
+        assertEquals("FAILED", text(outcome, "status"))
+        assertEquals("NEEDS_SETUP", text(outcome, "reason"))
+        assertEquals(listOf("device.ime.clipboard_get"), callNames(binder))
+    }
+
+    @Test
+    fun `a volume goes out as a percentage of the chosen sound and defaults to the media volume`() {
+        val flow = controlsFlow(
+            """{"setVolume":{"stream":"ring","percent":30}}""",
+            """{"setVolume":{"percent":0}}""",
+            """{"setVolume":{"stream":"alarm","percent":100}}""",
+        )
+        val (binder, outcome) = runOnce(flow)
+        assertEquals("SUCCEEDED", text(outcome, "status"))
+        assertEquals(listOf("device.audio.volume", "device.audio.volume", "device.audio.volume"), callNames(binder))
+        assertEquals(buildJsonObject { put("stream", "ring"); put("level", 30) }, binder.calls[0].third)
+        assertEquals(buildJsonObject { put("stream", "music"); put("level", 0) }, binder.calls[1].third)
+        assertEquals(buildJsonObject { put("stream", "alarm"); put("level", 100) }, binder.calls[2].third)
+    }
+
+    @Test
+    fun `the ringer and the flashlight send what was asked for`() {
+        val flow = controlsFlow(
+            """{"setRinger":{"mode":"silent"}}""",
+            """{"flashlight":{"on":true}}""",
+            """{"flashlight":{"on":false}}""",
+        )
+        val (binder, outcome) = runOnce(flow)
+        assertEquals("SUCCEEDED", text(outcome, "status"))
+        assertEquals(listOf("device.audio.ringer", "device.audio.flashlight", "device.audio.flashlight"), callNames(binder))
+        assertEquals(buildJsonObject { put("mode", "silent") }, binder.calls[0].third)
+        assertEquals(buildJsonObject { put("on", true) }, binder.calls[1].third)
+        assertEquals(buildJsonObject { put("on", false) }, binder.calls[2].third)
+    }
+
+    @Test
+    fun `a ringer change that needs Do not disturb access fails the step with the phone's own code`() {
+        val (binder, outcome) = runOnce(controlsFlow("""{"setRinger":{"mode":"silent"}}""")) {
+            refusals["device.audio.ringer"] =
+                """{"ok":false,"error":{"code":"NEEDS_SETUP","message":"Do not disturb access is off","retryable":false}}"""
+        }
+        assertEquals("FAILED", text(outcome, "status"))
+        assertEquals("NEEDS_SETUP", text(outcome, "reason"))
+        assertEquals(listOf("device.audio.ringer"), callNames(binder))
+    }
+
+    @Test
+    fun `clearing an app's notifications lists the app's own and dismisses each one by the id the phone gave`() {
+        val (binder, outcome) = runOnce(controlsFlow("""{"clearNotifications":{"package":"$gem"}}""")) {
+            answers["device.notifications.list"] = shade(1000, 2500, 4000)
+        }
+        assertEquals("SUCCEEDED", text(outcome, "status"))
+        assertEquals(
+            listOf(
+                "device.notifications.list", "device.notifications.dismiss",
+                "device.notifications.dismiss", "device.notifications.dismiss",
+            ),
+            callNames(binder),
+        )
+        // it asks for this app only and leaves out what the phone does not let go (a playing song, a running timer)
+        assertEquals(buildJsonObject { put("package", gem); put("include_ongoing", false) }, binder.calls[0].third)
+        assertEquals(listOf("n0", "n1", "n2"), binder.calls.drop(1).map { text(it.third, "id") })
+    }
+
+    private val clearGem = controlsFlow("""{"clearNotifications":{"package":"$gem"}}""")
+
+    @Test
+    fun `clearing when the app has nothing in the list only asks for the list`() {
+        val (binder, outcome) = runOnce(clearGem) { answers["device.notifications.list"] = shade() }
+        assertEquals("SUCCEEDED", text(outcome, "status"))
+        assertEquals(listOf("device.notifications.list"), callNames(binder))
+    }
+
+    @Test
+    fun `an answer with no list in it counts as nothing to clear`() {
+        val (binder, outcome) = runOnce(clearGem)
+        assertEquals("SUCCEEDED", text(outcome, "status"))
+        assertEquals(listOf("device.notifications.list"), callNames(binder))
+    }
+
+    @Test
+    fun `clearing stops with the phone's own code when notification access is off`() {
+        val (binder, outcome) = runOnce(clearGem) {
+            refusals["device.notifications.list"] =
+                """{"ok":false,"error":{"code":"NEEDS_SETUP","message":"notification access is off","retryable":false}}"""
+        }
+        assertEquals("FAILED", text(outcome, "status"))
+        assertEquals("NEEDS_SETUP", text(outcome, "reason"))
+        assertEquals(listOf("device.notifications.list"), callNames(binder))
+    }
+
+    @Test
+    fun `at most a hundred notifications are dismissed by one clear step`() {
+        val (binder, outcome) = runOnce(clearGem) {
+            answers["device.notifications.list"] = shade(*LongArray(150) { it.toLong() })
+        }
+        assertEquals("SUCCEEDED", text(outcome, "status"))
+        assertEquals(100, binder.calls.count { it.second == "dismiss" })
+    }
+
+    @Test
+    fun `a notification already gone when it is dismissed does not fail the clear`() {
+        val gone = """{"ok":false,"error":{"code":"NOT_FOUND","message":"no notification with that id in the visible scope","retryable":false}}"""
+        val (binder, outcome) = runOnce(clearGem) {
+            answers["device.notifications.list"] = shade(1000, 2500)
+            refusals["device.notifications.dismiss"] = gone
+        }
+        assertEquals("SUCCEEDED", text(outcome, "status"))
+        // the refusal of the first one did not stop the second
+        assertEquals(2, binder.calls.count { it.second == "dismiss" })
+    }
+
+    @Test
+    fun `any other refusal of a dismissal ends the clear with the phone's own code`() {
+        val refused =
+            """{"ok":false,"error":{"code":"CAPABILITY_UNAVAILABLE","message":"the system refused the dismissal","retryable":false}}"""
+        val (binder, outcome) = runOnce(clearGem) {
+            answers["device.notifications.list"] = shade(1000, 2500)
+            refusals["device.notifications.dismiss"] = refused
+        }
+        assertEquals("FAILED", text(outcome, "status"))
+        assertEquals("CAPABILITY_UNAVAILABLE", text(outcome, "reason"))
+        assertEquals(1, binder.calls.count { it.second == "dismiss" })
+    }
+
+    @Test
+    fun `the app of a clear step can come from a value`() {
+        val flow = controlsFlow("""{"clearNotifications":{"package":"${'$'}{app}"}}""", env = """{"app":"$gem"}""")
+        val (binder, outcome) = runOnce(flow) { answers["device.notifications.list"] = shade() }
+        assertEquals("SUCCEEDED", text(outcome, "status"))
+        assertEquals(buildJsonObject { put("package", gem); put("include_ongoing", false) }, binder.calls.single().third)
+    }
 }
