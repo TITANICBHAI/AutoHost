@@ -1,7 +1,7 @@
-# CI digest - run 126 - branch work/s02-green - commit 2f75538
+# CI digest - run 127 - branch work/s02-green - commit a0777ea
 tests step outcome: success
 
-## Verdict: GREEN - 2350 tests ran, 0 failed, 0 Kotlin compile errors, 0 failed Gradle tasks, 4 modules with no results
+## Verdict: GREEN - 2359 tests ran, 0 failed, 0 Kotlin compile errors, 0 failed Gradle tasks, 4 modules with no results
 
 ## Modules that produced no test results (compile error, timeout, or no tests)
 - runtime/api
@@ -32,15 +32,15 @@ tests step outcome: success
 - core/data: 5 / 0 / 0
 - core/designsystem: 6 / 0 / 0
 - core/devapi: 26 / 0 / 2
-- core/engine: 352 / 0 / 2
+- core/engine: 358 / 0 / 2
 - core/llm: 54 / 0 / 0
 - core/model: 47 / 0 / 0
 - runtime/agent: 328 / 0 / 0
-- runtime/flow: 151 / 0 / 24
+- runtime/flow: 154 / 0 / 24
 - runtime/js: 41 / 0 / 0
 
 ## Where the time went (finished tasks only; a task stopped by the timeout leaves no timings)
-- app: 47 s of test time
+- app: 50 s of test time
 - core/llm: 32 s of test time
 - capabilities/browser: 20 s of test time
 - capabilities/notifications: 3 s of test time
@@ -49,12 +49,12 @@ tests step outcome: success
 - slowest: 10.1 s CdpBrowserProviderTest.navigate forwards through the shell then evaluates the page [capabilities/browser]
 - slowest: 10.0 s CdpBrowserProviderTest.close removes the forward [capabilities/browser]
 - slowest: 9.2 s ScreenshotsTest.the key screens of a returning person on a phone sized screen are photographed [app]
-- slowest: 5.9 s AddTaskDialogJourneyTest.Add a task opens a pop-up with three ways to add one and Close shuts it [app]
-- slowest: 3.9 s ScreenshotsTest.the key screens on a small screen with large system text are photographed [app]
-- slowest: 2.9 s ScreenshotsTest.the app walked on a phone sized screen is photographed [app]
-- slowest: 2.9 s ScreenshotsTest.the main screens in dark mode are photographed [app]
+- slowest: 6.9 s AddTaskDialogJourneyTest.Add a task opens a pop-up with three ways to add one and Close shuts it [app]
+- slowest: 4.0 s ScreenshotsTest.the key screens on a small screen with large system text are photographed [app]
+- slowest: 3.0 s ScreenshotsTest.the main screens in dark mode are photographed [app]
+- slowest: 2.9 s ScreenshotsTest.the app walked on a small screen is photographed [app]
 
-## Style baseline (report only): 25579 ktlint/detekt findings
+## Style baseline (report only): 25610 ktlint/detekt findings
 - plugin-sdk/src/main/java/app/autohost/plugin/PluginCapabilityService.kt:37:1 Class body should not start with blank line
 - plugin-sdk/src/main/java/app/autohost/plugin/PluginCapabilityService.kt:47:27 Newline expected after opening parenthesis
 - plugin-sdk/src/main/java/app/autohost/plugin/PluginCapabilityService.kt:47:47 Parameter should start on a newline
