@@ -8,6 +8,7 @@ import app.autohost.core.model.Envelope
 import app.autohost.core.model.ErrorCode
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
@@ -22,8 +23,24 @@ import kotlinx.serialization.json.put
  *
  * Scope: `tasks.run` grant `{ "tasks": ["id", …] }` — the grant must exist (fail closed for a
  * DANGEROUS-ish capability) and name the target task; a missing/empty list denies everything.
+ *
+ * INT-G3: the same grant also lets a script ask which tasks it may run (`list`) and what one of them looks like from
+ * outside (`read`: name, description and, for a flow, the inputs it accepts). Both answer only for tasks the grant
+ * names, and neither ever shows a task's steps.
  */
-class TasksRunProvider(private val runner: ChainRunner) : CapabilityProvider {
+class TasksRunProvider(
+    private val runner: ChainRunner,
+    private val catalog: TaskCatalog? = null,
+) : CapabilityProvider {
+
+    /** INT-G3: what the app can tell about an installed task. */
+    interface TaskCatalog {
+        /** The installed task's outside face, or null when it is not installed. */
+        suspend fun describe(taskId: String): TaskInfo?
+    }
+
+    /** INT-G3: a task as a script may see it. [inputs] is the names a flow accepts through `args` with their defaults; null when unknown or not a flow. */
+    data class TaskInfo(val id: String, val name: String, val description: String, val inputs: JsonObject?)
 
     /** The app-side run chain: start + await terminal status. */
     interface ChainRunner {
@@ -50,10 +67,10 @@ class TasksRunProvider(private val runner: ChainRunner) : CapabilityProvider {
     override fun availability(env: DeviceEnv): Availability = Availability.Available
 
     override fun permissionFor(method: String, args: JsonObject): String? =
-        if (method == "run") "tasks.run" else null
+        if (method == "run" || method == "list" || method == "read") "tasks.run" else null
 
     override suspend fun invoke(ctx: CallContext, method: String, args: JsonObject): Envelope {
-        if (method != "run") {
+        if (method != "run" && method != "list" && method != "read") {
             return Envelope.err(ErrorCode.INVALID_ARGS, "unknown tasks.run method '$method'")
         }
         val grant = ctx.grants[PERMISSION]
@@ -62,10 +79,11 @@ class TasksRunProvider(private val runner: ChainRunner) : CapabilityProvider {
                 "the run has no tasks.run grant (chain targets are declared in Permission Review)",
                 fixAction = "OPEN_PERMISSION_REVIEW",
             )
-        val task = (args["task"] as? JsonPrimitive)?.content
-            ?: return Envelope.err(ErrorCode.INVALID_ARGS, "\"task\" is required")
         val allowed = (grant["tasks"] as? kotlinx.serialization.json.JsonArray)
             ?.mapNotNull { (it as? JsonPrimitive)?.content } ?: emptyList()
+        if (method == "list") return list(allowed)
+        val task = (args["task"] as? JsonPrimitive)?.content
+            ?: return Envelope.err(ErrorCode.INVALID_ARGS, "\"task\" is required")
         if (task !in allowed) {
             return Envelope.err(
                 ErrorCode.SCOPE_VIOLATION,
@@ -73,6 +91,7 @@ class TasksRunProvider(private val runner: ChainRunner) : CapabilityProvider {
                 fixAction = "OPEN_PERMISSION_REVIEW",
             )
         }
+        if (method == "read") return read(task)
         val depth = ctx.runChainDepth()
         if (depth >= MAX_CHAIN_DEPTH) {
             return Envelope.err(
@@ -102,6 +121,37 @@ class TasksRunProvider(private val runner: ChainRunner) : CapabilityProvider {
         }
     }
 
+    /** INT-G3: the installed tasks [allowed] names, in the grant's order, at most [MAX_LISTED]; no steps, no inputs. */
+    private suspend fun list(allowed: List<String>): Envelope {
+        val catalog = catalog ?: return noCatalog()
+        val rows = ArrayList<TaskInfo>()
+        for (id in allowed.distinct()) {
+            if (rows.size >= MAX_LISTED) break
+            catalog.describe(id)?.let { rows.add(it) }
+        }
+        return Envelope.ok(buildJsonObject {
+            put("tasks", buildJsonArray { rows.forEach { add(it.toJson(withInputs = false)) } })
+        })
+    }
+
+    /** INT-G3: one task the grant names, with the inputs a flow accepts. */
+    private suspend fun read(task: String): Envelope {
+        val catalog = catalog ?: return noCatalog()
+        val info = catalog.describe(task)
+            ?: return Envelope.err(ErrorCode.NOT_FOUND, "task \"$task\" is not installed")
+        return Envelope.ok(info.toJson(withInputs = true))
+    }
+
+    private fun noCatalog(): Envelope =
+        Envelope.err(ErrorCode.CAPABILITY_UNAVAILABLE, "this build cannot describe tasks")
+
+    private fun TaskInfo.toJson(withInputs: Boolean): JsonObject = buildJsonObject {
+        put("id", id)
+        put("name", name)
+        if (description.isNotEmpty()) put("description", description)
+        if (withInputs && inputs != null) put("inputs", inputs)
+    }
+
     /** Chain depth of the current run, embedded by the runner at start time. */
     private fun CallContext.runChainDepth(): Int = grants[PERMISSION]?.get("__chain_depth")?.let {
         (it as? JsonPrimitive)?.content?.toIntOrNull()
@@ -111,6 +161,9 @@ class TasksRunProvider(private val runner: ChainRunner) : CapabilityProvider {
         const val PERMISSION = "tasks.run"
         const val MAX_CHAIN_DEPTH = 3
         const val MAX_AWAIT_MS = 10L * 60 * 1000
+
+        /** INT-G3: most tasks `list` hands back. */
+        const val MAX_LISTED = 100
 
         /**
          * INT-R: the text handed back to the caller as `result`. A child that finished with `{code, data}` (every

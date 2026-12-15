@@ -8,6 +8,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
@@ -68,6 +69,19 @@ class SettingsAndChainProvidersTest {
             put("__chain_depth", JsonPrimitive(depth.toString()))
         },
     )
+
+    private fun grantsNaming(vararg tasks: String) = mapOf(
+        "tasks.run" to buildJsonObject { put("tasks", JsonArray(tasks.map { JsonPrimitive(it) })) },
+    )
+
+    private class FakeCatalog(vararg tasks: TasksRunProvider.TaskInfo) : TasksRunProvider.TaskCatalog {
+        private val byId = tasks.associateBy { it.id }
+        val asked = mutableListOf<String>()
+        override suspend fun describe(taskId: String): TasksRunProvider.TaskInfo? {
+            asked.add(taskId)
+            return byId[taskId]
+        }
+    }
 
     @Test fun `chain start waits and reports the terminal status`() = runBlocking {
         val runner = FakeRunner()
@@ -172,6 +186,76 @@ class SettingsAndChainProvidersTest {
         )
         assertTrue(runner.starts.isEmpty())
         assertTrue(runner.parents.isEmpty())
+    }
+
+    // ---- INT-G3: list and read ----------------------------------------------------------------
+
+    private val gemini = TasksRunProvider.TaskInfo("gemini-send", "Send to Gemini", "Quick macro", buildJsonObject { put("prompt", "Make a video") })
+    private val clipper = TasksRunProvider.TaskInfo("clip-it", "Clip it", "", null)
+    private val secret = TasksRunProvider.TaskInfo("not-granted", "Not granted", "", null)
+
+    @Test fun `list shows the installed tasks the grant names and nothing else`() = runBlocking {
+        val catalog = FakeCatalog(gemini, clipper, secret)
+        val provider = TasksRunProvider(FakeRunner(), catalog)
+        val result = provider.invoke(
+            CallContext("r", "t", null, grantsNaming("gemini-send", "clip-it", "gone", "clip-it"), 0),
+            "list", buildJsonObject { },
+        )
+        val rows = result.result!!.jsonObject["tasks"]!!.jsonArray.map { it.jsonObject }
+        assertEquals(listOf("gemini-send", "clip-it"), rows.map { it["id"]!!.jsonPrimitive.content })
+        assertEquals("Send to Gemini", rows[0]["name"]!!.jsonPrimitive.content)
+        assertEquals("Quick macro", rows[0]["description"]!!.jsonPrimitive.content)
+        assertTrue("an empty description is left out", "description" !in rows[1])
+        assertTrue("list never carries the inputs", rows.none { "inputs" in it })
+        assertTrue("a task the grant does not name is never looked up", "not-granted" !in catalog.asked)
+    }
+
+    @Test fun `list needs the grant and stops at one hundred`() = runBlocking {
+        val none = TasksRunProvider(FakeRunner(), FakeCatalog())
+        assertEquals(ErrorCode.PERMISSION_DENIED.name, none.invoke(ctx(), "list", buildJsonObject { }).error?.code)
+
+        val many = (1..150).map { TasksRunProvider.TaskInfo("t$it", "Task $it", "", null) }
+        val big = TasksRunProvider(FakeRunner(), FakeCatalog(*many.toTypedArray()))
+        val rows = big.invoke(
+            CallContext("r", "t", null, grantsNaming(*many.map { it.id }.toTypedArray()), 0),
+            "list", buildJsonObject { },
+        ).result!!.jsonObject["tasks"]!!.jsonArray
+        assertEquals(TasksRunProvider.MAX_LISTED, rows.size)
+    }
+
+    @Test fun `read gives one granted task with the inputs its flow accepts`() = runBlocking {
+        val provider = TasksRunProvider(FakeRunner(), FakeCatalog(gemini, clipper))
+        val ctx = CallContext("r", "t", null, grantsNaming("gemini-send", "clip-it"), 0)
+        val info = provider.invoke(ctx, "read", buildJsonObject { put("task", "gemini-send") }).result!!.jsonObject
+        assertEquals("gemini-send", info["id"]!!.jsonPrimitive.content)
+        assertEquals("Make a video", info["inputs"]!!.jsonObject["prompt"]!!.jsonPrimitive.content)
+        val plain = provider.invoke(ctx, "read", buildJsonObject { put("task", "clip-it") }).result!!.jsonObject
+        assertTrue("a task whose inputs are not known shows none", "inputs" !in plain)
+    }
+
+    @Test fun `read refuses a task the grant does not name and one that is not installed`() = runBlocking {
+        val catalog = FakeCatalog(gemini, secret)
+        val provider = TasksRunProvider(FakeRunner(), catalog)
+        val ctx = CallContext("r", "t", null, grantsNaming("gemini-send", "gone"), 0)
+        assertEquals(ErrorCode.SCOPE_VIOLATION.name, provider.invoke(ctx, "read", buildJsonObject { put("task", "not-granted") }).error?.code)
+        assertEquals(ErrorCode.NOT_FOUND.name, provider.invoke(ctx, "read", buildJsonObject { put("task", "gone") }).error?.code)
+        assertEquals(ErrorCode.INVALID_ARGS.name, provider.invoke(ctx, "read", buildJsonObject { }).error?.code)
+        assertTrue("a refused read never asks about a task outside the grant", "not-granted" !in catalog.asked)
+    }
+
+    @Test fun `a build with no catalog says so instead of listing nothing`() = runBlocking {
+        val provider = TasksRunProvider(FakeRunner())
+        val ctx = CallContext("r", "t", null, grantsNaming("gemini-send"), 0)
+        assertEquals(ErrorCode.CAPABILITY_UNAVAILABLE.name, provider.invoke(ctx, "list", buildJsonObject { }).error?.code)
+        assertEquals(ErrorCode.CAPABILITY_UNAVAILABLE.name, provider.invoke(ctx, "read", buildJsonObject { put("task", "gemini-send") }).error?.code)
+    }
+
+    @Test fun `run list and read are all asked for under the tasks run permission`() {
+        val provider = TasksRunProvider(FakeRunner())
+        for (method in listOf("run", "list", "read")) {
+            assertEquals(method, "tasks.run", provider.permissionFor(method, buildJsonObject { }))
+        }
+        assertEquals(null, provider.permissionFor("delete", buildJsonObject { }))
     }
 
     private fun ctx() = CallContext("r", "t", null, emptyMap(), 0)

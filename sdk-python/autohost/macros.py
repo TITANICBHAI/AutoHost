@@ -10,9 +10,17 @@ shows in the run log. What the macro hands back is whatever it set with `setResu
     macros.run("gemini-open")
     idea = macros.run("gemini-copy-idea").data["idea"]
     macros.run("gemini-send", {"prompt": "Make a short video about " + idea})
+
+INT-G3: a script can look before it runs. `macros.list()` gives the macros this task's grant names that are installed
+here, and `macros.read(id)` gives one: its name, its description and the inputs it accepts with their defaults.
+Neither shows a macro's steps, and neither changes anything.
+
+    for m in macros.list():
+        print(m.id, m.name, sorted(m.inputs))
 """
 from __future__ import annotations
 
+import builtins
 import json
 import math
 from dataclasses import dataclass, field
@@ -37,6 +45,27 @@ class MacroResult:
     @property
     def ok(self) -> bool:
         return self.status == "SUCCEEDED"
+
+
+@dataclass(frozen=True)
+class MacroInfo:
+    """A macro as a script may see it from outside: its id, its name, a short description and the inputs it accepts.
+
+    `inputs` maps each variable name the macro declares to its default (text, a number or true/false). It is empty
+    when the macro takes none. The steps are never part of it.
+    """
+
+    id: str
+    name: str
+    description: str = ""
+    inputs: dict[str, Any] = field(default_factory=dict)
+
+
+def _info(raw: dict[str, Any]) -> MacroInfo:
+    inputs = raw.get("inputs")
+    return MacroInfo(id=str(raw.get("id", "")), name=str(raw.get("name", "")),
+                     description=str(raw.get("description", "")),
+                     inputs=dict(inputs) if isinstance(inputs, dict) else {})
 
 
 def _decode(text: str | None) -> tuple[str | None, dict[str, Any]]:
@@ -90,3 +119,25 @@ def run(macro: str, inputs: dict[str, Any] | None = None, *, profile: str | None
             raise NeedsUser("NEEDS_INPUT", "macro %r is waiting for you" % macro)
         raise Fatal("macro %r ended %s" % (macro, result.status or "without a status"))
     return result
+
+
+def list() -> builtins.list[MacroInfo]:
+    """The macros this task's grant names that are installed here, in the grant's order (at most 100).
+
+    The grant names tasks, and a macro is a task, so this lists whatever the grant names. Each entry carries the name
+    and the description but not the inputs; read() gives those.
+    """
+    rows = tasks.list().get("tasks")
+    if not isinstance(rows, builtins.list):
+        return []
+    return [_info(row) for row in rows if isinstance(row, dict)]
+
+
+def read(macro: str) -> MacroInfo:
+    """One macro the grant names: its name, its description and the inputs it accepts with their defaults.
+
+    Raises ScopeViolation for a macro the grant does not name and NotFound for one that is not installed.
+    """
+    if not macro:
+        raise InvalidArgs("macro is required")
+    return _info(tasks.read(macro))

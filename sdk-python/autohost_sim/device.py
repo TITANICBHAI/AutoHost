@@ -123,6 +123,9 @@ class FakeDevice:
         self.settings_table: dict = {}
         self.chain_results: dict[str, dict] = {}
         self.chain_calls: list[dict] = []  # every tasks.run call a script made, arguments included
+        # INT-G3: the tasks the grant names that are installed, as tasks.run list/read show them:
+        # id -> {"name": str, "description": str (optional), "inputs": {name: default} (optional, a flow's env)}
+        self.task_catalog: dict[str, dict] = {}
         self.raw_api_switch = False
         self.raw_bridge_authorized = False
         self.hook_names: list[str] = []
@@ -1646,7 +1649,27 @@ class FakeDevice:
                     "path": self.settings_write_path, "verified": True}
         raise SimError("INVALID_ARGS", f"unknown device.settings method '{method}'")
 
+    @staticmethod
+    def _task_info(task_id: str, entry: dict, with_inputs: bool) -> dict:
+        """A catalog entry the way the host shows a task: never its steps; inputs only for read."""
+        info: dict = {"id": task_id, "name": entry.get("name", task_id)}
+        if entry.get("description"):
+            info["description"] = entry["description"]
+        if with_inputs and entry.get("inputs") is not None:
+            info["inputs"] = dict(entry["inputs"])
+        return info
+
     def _tasks_run(self, method: str, a: dict) -> Any:
+        if method == "list":
+            return {"tasks": [self._task_info(task_id, entry, False)
+                              for task_id, entry in tuple(self.task_catalog.items())[:100]]}
+        if method == "read":
+            wanted = a.get("task", "")
+            if not wanted:
+                raise SimError("INVALID_ARGS", "\"task\" is required")
+            if wanted not in self.task_catalog:
+                raise SimError("NOT_FOUND", f"task \"{wanted}\" is not installed")
+            return self._task_info(wanted, self.task_catalog[wanted], True)
         if method != "run":
             raise SimError("INVALID_ARGS", f"unknown tasks.run method '{method}'")
         task = a.get("task", "")

@@ -1302,7 +1302,41 @@ class AppGraph(val application: Application) {
      */
     private val chainChildren = app.autohost.core.engine.host.ChainChildren()
 
-    private val tasksRunProvider = app.autohost.core.engine.host.TasksRunProvider(chainRunner)
+    /**
+     * INT-G3: what `tasks.run list` and `read` may tell a script about a task its grant names: the name, the description
+     * and, for a flow, the inputs it accepts with their defaults. The steps never leave through here. A flow file that
+     * is missing, too big, outside its own folder or not accepted by the parser simply shows no inputs.
+     */
+    private val taskCatalog = object : app.autohost.core.engine.host.TasksRunProvider.TaskCatalog {
+        override suspend fun describe(taskId: String): app.autohost.core.engine.host.TasksRunProvider.TaskInfo? {
+            val version = data.tasks.latestVersion(taskId) ?: return null
+            val manifest = try {
+                AhJson.json.decodeFromString(TaskManifest.serializer(), version.manifestJson)
+            } catch (e: kotlinx.serialization.SerializationException) {
+                return null
+            }
+            val inputs = if (manifest.runtime.type == "flow") {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    try {
+                        val folder = File(version.bundlePath).canonicalFile
+                        val file = File(folder, manifest.runtime.entry).canonicalFile
+                        if (file.isFile && file.path.startsWith(folder.path + File.separator) && file.length() <= 1_000_000L) {
+                            app.autohost.runtime.flow.FlowInterface.inputsOf(file.readText())
+                        } else {
+                            null
+                        }
+                    } catch (e: java.io.IOException) {
+                        null
+                    }
+                }
+            } else {
+                null
+            }
+            return app.autohost.core.engine.host.TasksRunProvider.TaskInfo(taskId, manifest.name, manifest.description, inputs)
+        }
+    }
+
+    private val tasksRunProvider = app.autohost.core.engine.host.TasksRunProvider(chainRunner, taskCatalog)
 
     /** P8-08: the webhook endpoint → `external` trigger rules (Settings → Webhooks, S23). */
     val webhooks: app.autohost.webhook.WebhookController by lazy {

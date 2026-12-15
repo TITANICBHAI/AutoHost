@@ -1936,7 +1936,7 @@
     },
     {
       "id": "tasks.run",
-      "summary": "Start another task/profile and await its result (chaining). Depth/cycle limited; counts toward locks.",
+      "summary": "Start another task/profile and await its result (chaining). Depth/cycle limited; counts toward locks. Also lists the tasks this grant names and reads what inputs one accepts (never its steps).",
       "permissions": [
         {
           "id": "tasks.run",
@@ -1968,6 +1968,36 @@
           ],
           "risk": "medium",
           "timeoutMs": 600000,
+          "requires": "tasks.run"
+        },
+        {
+          "name": "list",
+          "description": "The installed tasks this grant names: id, name and description for each, at most 100. A task the grant does not name never shows.",
+          "params": {},
+          "returns": "{tasks:[TaskInfo]}",
+          "errors": [
+            "PERMISSION_DENIED",
+            "CAPABILITY_UNAVAILABLE"
+          ],
+          "risk": "low",
+          "timeoutMs": 10000,
+          "requires": "tasks.run"
+        },
+        {
+          "name": "read",
+          "description": "What one task this grant names looks like from outside: id, name, description and, for a flow, the inputs it accepts with their defaults. Never its steps.",
+          "params": {
+            "task": "string"
+          },
+          "returns": "TaskInfo",
+          "errors": [
+            "PERMISSION_DENIED",
+            "SCOPE_VIOLATION",
+            "NOT_FOUND",
+            "CAPABILITY_UNAVAILABLE"
+          ],
+          "risk": "low",
+          "timeoutMs": 10000,
           "requires": "tasks.run"
         }
       ]

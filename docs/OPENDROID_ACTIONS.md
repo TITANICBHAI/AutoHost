@@ -11,8 +11,8 @@ AutoHost. Nothing here was run on a phone: "has" means a surface exists and is c
 - Names only: I did not read how well each action works. Many are thin intent launchers (for example `SEARCH_AMAZON`).
 - AutoHost's side was read from `schemas/capability-specs.w1.json` (47 platform capabilities), the agent tool catalogue (22 tools since
   INT-AK1 and INT-V2), the flow commands (37: 30 at first, 31 since INT-N6b, 36 since INT-G1, 37 since INT-G2) and the macro editor's step kinds
-  (26 since INT-G2; this line was out of date for a while: 12 at first, 19 since INT-N6c, 25 since INT-G1). Updated 2026-12-14 for INT-G1 and
-  2026-12-15 for INT-G2; the counts were taken from the files, not remembered.
+  (26 since INT-G2; this line was out of date for a while: 12 at first, 19 since INT-N6c, 25 since INT-G1). Updated 2026-12-14 for INT-G1,
+  2026-12-15 for INT-G2 and 2026-12-15 for INT-G3; the counts were taken from the files, not remembered.
 
 ## What the status words mean
 
@@ -28,7 +28,7 @@ AutoHost. Nothing here was run on a phone: "has" means a surface exists and is c
 
 | has | platform | via | gap | no |
 |---|---|---|---|---|
-| 30 | 47 | 30 | 22 | 5 |
+| 30 | 48 | 30 | 21 | 5 |
 
 ## Every action, by area
 
@@ -45,7 +45,7 @@ AutoHost. Nothing here was run on a phone: "has" means a surface exists and is c
 | Notifications (3) | DISMISS_NOTIFICATION | READ_NOTIFICATIONS, AUTO_REPLY_TOGGLE | | | |
 | Media (11) | SET_VOLUME_MUSIC, PAUSE_MUSIC, RESUME_MUSIC, NEXT_TRACK, PREV_TRACK | TAKE_PHOTO, TAKE_PHOTO_BACKGROUND | PLAY_MUSIC, PLAY_YOUTUBE | RECORD_VIDEO, RECORD_SCREEN | |
 | Information (13) | | WEB_SEARCH, GET_WEATHER, GET_NEWS, CHECK_STOCK, CURRENCY_CONVERT, CALCULATE, CONVERT_UNITS, DEFINE_WORD, ANALYZE_SCREENSHOT | | TRANSLATE, SUMMARIZE_URL, FACT_CHECK, GET_MORNING_BRIEFING | |
-| Macros and routines (8) | RUN_MACRO, RUN_ROUTINE | | | CREATE_MACRO, SCHEDULE_MACRO, DELETE_MACRO, LIST_MACROS | DETECT_ROUTINES, APPROVE_ROUTINE |
+| Macros and routines (8) | RUN_MACRO, RUN_ROUTINE | LIST_MACROS | | CREATE_MACRO, SCHEDULE_MACRO, DELETE_MACRO | DETECT_ROUTINES, APPROVE_ROUTINE |
 | Smart home (4) | | SMART_HOME, TOGGLE_LIGHT, SET_THERMOSTAT, LOCK_DOOR | | | |
 | Food, shopping, rides, social (19) | | | ORDER_FOOD, ORDER_GROCERY, SEARCH_AMAZON, SEARCH_FLIPKART, ADD_TO_CART, BOOK_UBER, BOOK_OLA, GET_DIRECTIONS, CHECK_TRAFFIC, CHECK_FLIGHT, TRACK_DELIVERY, and the 8 SOCIAL_* actions | | |
 | Money (3) | | SPLIT_BILL | | | PAY_UPI, CHECK_BALANCE |
@@ -76,23 +76,27 @@ Notes on the less obvious rows:
   (*Play, pause or skip*) only: the agent got none of them. It presses the phone's media button through `AudioManager`, and Android hands the press to
   whichever player it treats as current; AutoHost cannot see whether a player reacted, so "sent" is all it can say. It does not read what is playing.
   Python gets the same press as `audio.media_key`. Not run on a phone.
+- **LIST_MACROS** is **platform** since INT-G3 (ADR-110): a script calls `macros.list()` for the macros its permission names and `macros.read(id)` for
+  one macro's name, description and the inputs it accepts with their defaults (also `tasks.list` and `tasks.read`). Neither shows a macro's steps,
+  neither answers for a task the permission does not name, and neither changes anything. It is not a macro step and not an agent tool. Macros made
+  in the editor all carry the description "Quick macro", so the description says little until the editor asks for a real one. Not run on a phone.
 
 ## What this says
 
 1. On raw reach OpenDroid is wider (134 against our 22 agent tools, two of them, the system keys and the screenshot, shown only when the person allows them for a message), but 30 of its actions are app-specific launchers or intents.
    AutoHost reaches the same places by driving the app's own screens through accessibility nodes, which needs no per-app code.
-2. The biggest honest gap is not missing platform work. It is that **47 actions exist as capabilities but not as macro steps or agent tools** (53 before INT-G1).
-3. The 22 real gaps are mostly small. The exceptions are the model-backed ones (4) and agent memory (4).
+2. The biggest honest gap is not missing platform work. It is that **48 actions exist as capabilities but not as macro steps or agent tools** (53 before INT-G1).
+3. The 21 real gaps are mostly small. The exceptions are the model-backed ones (4) and agent memory (4).
 
 ## Gaps worth closing, ranked by value for effort
 
-1. **Wire platform capabilities into macros and the agent** (47 actions left): reading notifications (waiting for one is done: INT-N6c; clearing an app's is done in macros: INT-G1), DND, brightness and the rest.
+1. **Wire platform capabilities into macros and the agent** (48 actions left): reading notifications (waiting for one is done: INT-N6c; clearing an app's is done in macros: INT-G1), DND, brightness and the rest.
    Done in macros only (INT-G1, ADR-108): the clipboard, one volume, the ringer mode, the flashlight; the agent has none of these on purpose for now (a clipboard read would
    send private text to the model's provider). (The agent's system keys Home, Recents and Enter are done since INT-AK1, ADR-105: opt-in per message, off by default.)
 2. **A model-backed capability** (`ai.llm` plus Python `llm.chat`): unlocks TRANSLATE, SUMMARIZE_URL, FACT_CHECK, GET_MORNING_BRIEFING and
    screenshot understanding with a model for scripts and macros. Needs its own ADR: off by default, bring-your-own-key, opt-in per provider. (The agent's own picture tool is separate and has its ADR: 106.)
 3. **Media keys** (4 actions): done in macros, flows and Python since INT-G2 (ADR-109): play, pause, next, previous and stop through `AudioManager`; the agent has none for now.
-4. **Macro management from Python and the agent** (4 actions): list, read, create-from-template, delete, with the user's approval.
+4. **Macro management from Python and the agent** (3 actions left): listing and reading are done for Python since INT-G3 (ADR-110); creating from a template, scheduling and deleting are not built and need an owner decision first (what a script may change, with whose permissions), then the user's approval on each change.
 5. **Shared-storage file operations** (5 actions): make folder, copy, move, zip, unzip in `files.shared`.
 6. Low value for now: wallpaper, screen and video recording, private browsing.
 7. Defer: agent memory (a privacy design is needed first). Not building: payments, balance checks, stored sensitive info, routine profiling.

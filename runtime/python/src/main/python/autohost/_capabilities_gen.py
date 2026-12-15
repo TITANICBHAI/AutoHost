@@ -1948,6 +1948,36 @@ CATALOG = [
         "returns": "{run_id:string, status:string, result:string?}",
         "risk": "medium",
         "timeoutMs": 600000
+      },
+      {
+        "description": "The installed tasks this grant names: id, name and description for each, at most 100. A task the grant does not name never shows.",
+        "errors": [
+          "PERMISSION_DENIED",
+          "CAPABILITY_UNAVAILABLE"
+        ],
+        "name": "list",
+        "params": {},
+        "requires": "tasks.run",
+        "returns": "{tasks:[TaskInfo]}",
+        "risk": "low",
+        "timeoutMs": 10000
+      },
+      {
+        "description": "What one task this grant names looks like from outside: id, name, description and, for a flow, the inputs it accepts with their defaults. Never its steps.",
+        "errors": [
+          "PERMISSION_DENIED",
+          "SCOPE_VIOLATION",
+          "NOT_FOUND",
+          "CAPABILITY_UNAVAILABLE"
+        ],
+        "name": "read",
+        "params": {
+          "task": "string"
+        },
+        "requires": "tasks.run",
+        "returns": "TaskInfo",
+        "risk": "low",
+        "timeoutMs": 10000
       }
     ],
     "minSdk": 29,
@@ -1959,7 +1989,7 @@ CATALOG = [
         }
       }
     ],
-    "summary": "Start another task/profile and await its result (chaining). Depth/cycle limited; counts toward locks.",
+    "summary": "Start another task/profile and await its result (chaining). Depth/cycle limited; counts toward locks. Also lists the tasks this grant names and reads what inputs one accepts (never its steps).",
     "tiers": [
       "host"
     ]
