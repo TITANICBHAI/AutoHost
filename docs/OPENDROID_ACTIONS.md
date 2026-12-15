@@ -10,8 +10,9 @@ AutoHost. Nothing here was run on a phone: "has" means a surface exists and is c
   actions and were left out. So the README's "60+" understates its own code by more than half.
 - Names only: I did not read how well each action works. Many are thin intent launchers (for example `SEARCH_AMAZON`).
 - AutoHost's side was read from `schemas/capability-specs.w1.json` (47 platform capabilities), the agent tool catalogue (22 tools since
-  INT-AK1 and INT-V2), the flow commands (36: 30 at first, 31 since INT-N6b, 36 since INT-G1) and the macro editor's step kinds (25 since INT-G1;
-  this line was out of date for a while: 12 at first, 19 since INT-N6c). Updated 2026-12-14 for INT-G1; the counts were taken from the files, not remembered.
+  INT-AK1 and INT-V2), the flow commands (37: 30 at first, 31 since INT-N6b, 36 since INT-G1, 37 since INT-G2) and the macro editor's step kinds
+  (26 since INT-G2; this line was out of date for a while: 12 at first, 19 since INT-N6c, 25 since INT-G1). Updated 2026-12-14 for INT-G1 and
+  2026-12-15 for INT-G2; the counts were taken from the files, not remembered.
 
 ## What the status words mean
 
@@ -27,7 +28,7 @@ AutoHost. Nothing here was run on a phone: "has" means a surface exists and is c
 
 | has | platform | via | gap | no |
 |---|---|---|---|---|
-| 26 | 47 | 30 | 26 | 5 |
+| 30 | 47 | 30 | 22 | 5 |
 
 ## Every action, by area
 
@@ -42,7 +43,7 @@ AutoHost. Nothing here was run on a phone: "has" means a surface exists and is c
 | Calendar, alarms, notes (10) | | CREATE_CALENDAR_EVENT, LIST_CALENDAR_TODAY, LIST_CALENDAR_WEEK, ADD_NOTE, READ_NOTES, CREATE_TASK, VERIFY_CONTACT | SET_ALARM, SET_TIMER, SET_REMINDER | | |
 | Agent memory (5) | | | | READ_AND_REMEMBER_SCREEN, RECALL_MEMORY, QUERY_KNOWLEDGE_GRAPH, UPDATE_PREFERENCE | SAVE_SENSITIVE_INFO |
 | Notifications (3) | DISMISS_NOTIFICATION | READ_NOTIFICATIONS, AUTO_REPLY_TOGGLE | | | |
-| Media (11) | SET_VOLUME_MUSIC | TAKE_PHOTO, TAKE_PHOTO_BACKGROUND | PLAY_MUSIC, PLAY_YOUTUBE | PAUSE_MUSIC, RESUME_MUSIC, NEXT_TRACK, PREV_TRACK, RECORD_VIDEO, RECORD_SCREEN | |
+| Media (11) | SET_VOLUME_MUSIC, PAUSE_MUSIC, RESUME_MUSIC, NEXT_TRACK, PREV_TRACK | TAKE_PHOTO, TAKE_PHOTO_BACKGROUND | PLAY_MUSIC, PLAY_YOUTUBE | RECORD_VIDEO, RECORD_SCREEN | |
 | Information (13) | | WEB_SEARCH, GET_WEATHER, GET_NEWS, CHECK_STOCK, CURRENCY_CONVERT, CALCULATE, CONVERT_UNITS, DEFINE_WORD, ANALYZE_SCREENSHOT | | TRANSLATE, SUMMARIZE_URL, FACT_CHECK, GET_MORNING_BRIEFING | |
 | Macros and routines (8) | RUN_MACRO, RUN_ROUTINE | | | CREATE_MACRO, SCHEDULE_MACRO, DELETE_MACRO, LIST_MACROS | DETECT_ROUTINES, APPROVE_ROUTINE |
 | Smart home (4) | | SMART_HOME, TOGGLE_LIGHT, SET_THERMOSTAT, LOCK_DOOR | | | |
@@ -71,13 +72,17 @@ Notes on the less obvious rows:
   "Do Not Disturb access" on some phones; `TOGGLE_DND` itself stays **platform**. COPY_TO_CLIPBOARD was listed as **has** before, but the flow command
   went through the keyboard route, which answers "needs setup" on a phone without the AutoHost keyboard (read from the code, never run); it writes
   through the system clipboard since INT-G1. Not run on a phone.
+- **PAUSE_MUSIC, RESUME_MUSIC, NEXT_TRACK and PREV_TRACK** are **has** since INT-G2 (ADR-109), as a flow command (`mediaKey`) and one macro step
+  (*Play, pause or skip*) only: the agent got none of them. It presses the phone's media button through `AudioManager`, and Android hands the press to
+  whichever player it treats as current; AutoHost cannot see whether a player reacted, so "sent" is all it can say. It does not read what is playing.
+  Python gets the same press as `audio.media_key`. Not run on a phone.
 
 ## What this says
 
 1. On raw reach OpenDroid is wider (134 against our 22 agent tools, two of them, the system keys and the screenshot, shown only when the person allows them for a message), but 30 of its actions are app-specific launchers or intents.
    AutoHost reaches the same places by driving the app's own screens through accessibility nodes, which needs no per-app code.
 2. The biggest honest gap is not missing platform work. It is that **47 actions exist as capabilities but not as macro steps or agent tools** (53 before INT-G1).
-3. The 26 real gaps are mostly small. The exceptions are the model-backed ones (4) and agent memory (4).
+3. The 22 real gaps are mostly small. The exceptions are the model-backed ones (4) and agent memory (4).
 
 ## Gaps worth closing, ranked by value for effort
 
@@ -86,7 +91,7 @@ Notes on the less obvious rows:
    send private text to the model's provider). (The agent's system keys Home, Recents and Enter are done since INT-AK1, ADR-105: opt-in per message, off by default.)
 2. **A model-backed capability** (`ai.llm` plus Python `llm.chat`): unlocks TRANSLATE, SUMMARIZE_URL, FACT_CHECK, GET_MORNING_BRIEFING and
    screenshot understanding with a model for scripts and macros. Needs its own ADR: off by default, bring-your-own-key, opt-in per provider. (The agent's own picture tool is separate and has its ADR: 106.)
-3. **Media keys** (4 actions): play/pause/next/previous through `AudioManager`; small and useful in routines.
+3. **Media keys** (4 actions): done in macros, flows and Python since INT-G2 (ADR-109): play, pause, next, previous and stop through `AudioManager`; the agent has none for now.
 4. **Macro management from Python and the agent** (4 actions): list, read, create-from-template, delete, with the user's approval.
 5. **Shared-storage file operations** (5 actions): make folder, copy, move, zip, unzip in `files.shared`.
 6. Low value for now: wallpaper, screen and video recording, private browsing.

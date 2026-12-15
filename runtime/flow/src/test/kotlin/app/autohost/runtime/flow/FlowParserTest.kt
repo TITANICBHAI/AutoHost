@@ -190,6 +190,27 @@ class FlowParserTest {
         fails("clearNotifications", """{"package": "p", "all": true}""", "unknown key")
     }
 
+    // --- INT-G2: media keys (the exact messages are pinned by the golden parse_error cases) ---
+
+    @Test fun `a media key step parses with each of the six buttons`() {
+        val keys = listOf("play_pause", "play", "pause", "next", "previous", "stop")
+        val steps = keys.joinToString(",") { key -> "{\"mediaKey\": {\"key\": \"$key\"}}" }
+        val flow = parse("{\"schema\": 1, \"steps\": [$steps]}")
+        assertEquals(keys.map { "mediaKey" }, flow.steps.map { it.command })
+    }
+
+    @Test fun `a media key step refuses a missing or unknown button and unknown keys`() {
+        fun fails(body: String, expect: String) {
+            val e = assertThrows(FlowParseException::class.java) {
+                parse("""{"schema": 1, "steps": [{"mediaKey": $body}]}""")
+            }
+            assertTrue(e.message, e.message!!.contains(expect))
+        }
+        fails("""{}""", "key must be a non-empty string")
+        fails("""{"key": "rewind"}""", "key must be one of ['next', 'pause', 'play', 'play_pause', 'previous', 'stop']")
+        fails("""{"key": "next", "times": 2}""", "unknown key")
+    }
+
     @Test fun `parse error golden cases fail with the recorded message`() {
         val doc = Json.parseToJsonElement(
             java.io.File(System.getProperty("user.dir")).let { dir ->

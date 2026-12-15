@@ -150,6 +150,32 @@ class AndroidAudio(private val appContext: Context) : AudioProvider.System {
         false
     }
 
+    /**
+     * One media button press (down, then up) through the system's media dispatcher. Android sends it
+     * to the player it treats as current, and does not say whether any player reacted, so `true`
+     * only means the press was handed over.
+     */
+    override fun mediaKey(key: String): Boolean = try {
+        val am = audioManager
+        val code = when (key) {
+            "play" -> android.view.KeyEvent.KEYCODE_MEDIA_PLAY
+            "pause" -> android.view.KeyEvent.KEYCODE_MEDIA_PAUSE
+            "next" -> android.view.KeyEvent.KEYCODE_MEDIA_NEXT
+            "previous" -> android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS
+            "stop" -> android.view.KeyEvent.KEYCODE_MEDIA_STOP
+            else -> android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
+        }
+        if (am == null) {
+            false
+        } else {
+            am.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, code))
+            am.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, code))
+            true
+        }
+    } catch (e: Exception) {
+        false
+    }
+
     private fun streamConstant(stream: String): Int = when (stream) {
         "ring" -> AudioManager.STREAM_RING
         "notification" -> AudioManager.STREAM_NOTIFICATION

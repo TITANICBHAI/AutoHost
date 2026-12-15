@@ -68,6 +68,7 @@ internal object CommandExecutors {
         "setRinger" to ::setRinger,
         "flashlight" to ::flashlight,
         "clearNotifications" to ::clearNotifications,
+        "mediaKey" to ::mediaKey,
     )
 
     suspend fun execute(step: app.autohost.core.model.FlowStep, scope: FlowScope, ex: FlowExec,
@@ -398,6 +399,12 @@ internal object CommandExecutors {
     private suspend fun flashlight(step: app.autohost.core.model.FlowStep, scope: FlowScope, ex: FlowExec, state: RunState, label: String) {
         val on = JsonValues.bool(body(step).getValue("on")) == true
         FlowInterpreter.call(ex, "device.audio", "flashlight", buildJsonObject { put("on", on) }, label)
+    }
+
+    /** INT-G2: one media button (play/pause, next, ...). The phone answers that the key was sent, not that a player reacted. */
+    private suspend fun mediaKey(step: app.autohost.core.model.FlowStep, scope: FlowScope, ex: FlowExec, state: RunState, label: String) {
+        val key = JsonValues.str(body(step).getValue("key"))
+        FlowInterpreter.call(ex, "device.audio", "media_key", buildJsonObject { put("key", key) }, label)
     }
 
     /**

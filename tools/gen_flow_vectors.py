@@ -638,6 +638,33 @@ parse_error_case("parse_error_clear_notifications_needs_an_app", {
     "schema": 1, "steps": [{"clearNotifications": {}}],
 })
 
+# ---------------------------------------------------------------------------
+# K. media keys (INT-G2): one media button per step. The phone says the key was sent, not that a player reacted.
+# ---------------------------------------------------------------------------
+run_case("media_keys_press_one_button_per_step", {
+    "schema": 1, "steps": [
+        {"mediaKey": {"key": "pause"}},
+        {"mediaKey": {"key": "next"}},
+        {"mediaKey": {"key": "previous"}},
+        {"mediaKey": {"key": "play_pause"}},
+    ],
+}, PRESS_DEVICE)
+
+# A phone that does not take the press answers CAPABILITY_UNAVAILABLE and the step fails with that code.
+run_case("media_key_refused_by_the_phone_fails_the_step", {
+    "schema": 1, "steps": [{"mediaKey": {"key": "stop"}}],
+}, {**PRESS_DEVICE,
+    "fail_first": {"device.audio.media_key": [{"code": "CAPABILITY_UNAVAILABLE",
+                                                "message": "this device did not accept the media button"}]}})
+
+parse_error_case("parse_error_media_key_unknown_key", {
+    "schema": 1, "steps": [{"mediaKey": {"key": "rewind"}}],
+})
+
+parse_error_case("parse_error_media_key_needs_a_key", {
+    "schema": 1, "steps": [{"mediaKey": {}}],
+})
+
 
 def main():
     doc = {

@@ -390,7 +390,7 @@ class MacroCompilerTest {
 
     @Test fun `the step menu offers every kind of step once and a new step can start with the last app`() {
         val menu = MacroSteps.menu()
-        assertEquals(25, menu.map { it.javaClass }.toSet().size)
+        assertEquals(26, menu.map { it.javaClass }.toSet().size)
         assertEquals(menu.size, menu.map { it.label }.toSet().size)
         listOf(
             MacroStep.LongPress("", ""), MacroStep.ScrollTo("", ""), MacroStep.ClearField("", ""), MacroStep.Check("", ""),
@@ -942,6 +942,27 @@ class MacroCompilerTest {
         assertTrue(p.any { it.contains("Step 8 (") && it.contains("needs an app: choose one from the list") })
         assertTrue(p.any { it.contains("Step 9 (") && it.contains("needs an app: choose one from the list") })
         assertTrue(p.none { it.contains("Step 10 (") })
+        p.forEach { assertTrue(it, !it.contains("package") && !it.contains("regex")) }
+    }
+
+    // ---- INT-G2: the media buttons (play, pause, next, previous, stop) ----
+
+    @Test fun `a media button step compiles to a flow step the real parser accepts and asks only for the audio right`() {
+        val c = ok(macroOf(MacroStep.MediaKey("pause"), MacroStep.MediaKey("next"), MacroStep.MediaKey("play_pause")))
+        assertEquals(listOf("mediaKey", "mediaKey", "mediaKey"), FlowParser.parse(c.flowJson).steps.map { it.command })
+        assertEquals("pause", flowStep(c, 0, "mediaKey")["key"]!!.jsonPrimitive.content)
+        assertEquals("next", flowStep(c, 1, "mediaKey")["key"]!!.jsonPrimitive.content)
+        assertEquals("play_pause", flowStep(c, 2, "mediaKey")["key"]!!.jsonPrimitive.content)
+        assertEquals(listOf("device.audio"), grants(c).map { it.id })
+        assertTrue(neededApps(c).isEmpty())
+        assertEquals(MacroSteps.MEDIA_KEYS.toSet(), setOf("pause", "play", "next", "previous", "stop", "play_pause"))
+    }
+
+    @Test fun `a media button step that is refused names the problem in plain words`() {
+        val p = MacroCompiler.validate(macroOf(MacroStep.MediaKey("rewind"), MacroStep.MediaKey(""), MacroStep.MediaKey("stop")))
+        assertTrue(p.any { it.contains("Step 1 (") && it.contains("needs a button") })
+        assertTrue(p.any { it.contains("Step 2 (") && it.contains("needs a button") })
+        assertTrue(p.none { it.contains("Step 3 (") })
         p.forEach { assertTrue(it, !it.contains("package") && !it.contains("regex")) }
     }
 

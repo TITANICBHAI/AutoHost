@@ -32,6 +32,9 @@ class AudioProvider(private val system: System) : CapabilityProvider {
         fun setTorch(on: Boolean): Boolean
         fun torchAvailable(): Boolean
         fun playTone(tone: String): Boolean
+
+        /** Sends one media button press (down + up) to whichever player the phone treats as current. */
+        fun mediaKey(key: String): Boolean
     }
 
     override val capabilityId: String = "device.audio"
@@ -129,6 +132,18 @@ class AudioProvider(private val system: System) : CapabilityProvider {
             }
             Envelope.ok(buildJsonObject { put("played", system.playTone(tone)) })
         }
+        "media_key" -> {
+            val key = (args["key"] as? JsonPrimitive)?.content
+                ?: return Envelope.err(ErrorCode.INVALID_ARGS, "\"key\" is required")
+            if (key !in MEDIA_KEYS) {
+                return Envelope.err(ErrorCode.INVALID_ARGS, "key must be ${MEDIA_KEYS.joinToString("|")}")
+            }
+            if (!system.mediaKey(key)) {
+                Envelope.err(ErrorCode.CAPABILITY_UNAVAILABLE, "this device did not accept the media button")
+            } else {
+                Envelope.ok(buildJsonObject { put("sent", true) })
+            }
+        }
             else -> Envelope.err(ErrorCode.INVALID_ARGS, "unknown device.audio method '$method'")
         }
     }
@@ -137,7 +152,8 @@ class AudioProvider(private val system: System) : CapabilityProvider {
         val STREAMS = setOf("music", "ring", "notification", "alarm")
         val RINGER_MODES = setOf("normal", "silent", "vibrate")
         val TONES = setOf("beep", "confirm", "alert")
+        val MEDIA_KEYS = setOf("play_pause", "play", "pause", "next", "previous", "stop")
         const val MAX_TTS_CHARS = 4_000
-        val METHODS = setOf("volume", "ringer", "dnd", "speak", "vibrate", "flashlight", "play_sound")
+        val METHODS = setOf("volume", "ringer", "dnd", "speak", "vibrate", "flashlight", "play_sound", "media_key")
     }
 }

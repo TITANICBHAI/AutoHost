@@ -391,6 +391,14 @@ private fun StepFields(
                 onChange(step.copy(on = it == "on"))
             }
         }
+        is MacroStep.MediaKey -> {
+            Choice("Button", step.key, MacroSteps.MEDIA_KEYS.map { it to MacroSteps.mediaKeyLabel(it) }) { onChange(step.copy(key = it)) }
+            Text(
+                "Presses that button for whichever player the phone is using now: music, a podcast or a video. " +
+                    "AutoHost can only send the press; it cannot see whether a player reacted.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
         is MacroStep.ClearNotifications -> {
             app(step.pkg) { onChange(step.copy(pkg = it)) }
             Text(

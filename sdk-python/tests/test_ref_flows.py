@@ -676,6 +676,14 @@ class PhoneControlParseTests(unittest.TestCase):
         self._bad("clearNotifications", {}, "package must be a non-empty string")
         self._bad("clearNotifications", {"package": "p", "all": True}, "unknown key")
 
+    def test_a_media_key_is_one_of_six_buttons(self):
+        keys = ("play_pause", "play", "pause", "next", "previous", "stop")
+        flow = parse_flow({"schema": 1, "steps": [{"mediaKey": {"key": key}} for key in keys]})
+        self.assertEqual(["mediaKey"] * 6, [step["command"] for step in flow["steps"]])
+        self._bad("mediaKey", {}, "key must be a non-empty string")
+        self._bad("mediaKey", {"key": "rewind"}, "key must be one of")
+        self._bad("mediaKey", {"key": "next", "times": 2}, "unknown key")
+
 
 class PhoneControlRunTests(unittest.TestCase):
     GEM = "com.example.gem"
@@ -725,6 +733,17 @@ class PhoneControlRunTests(unittest.TestCase):
         broker = StubBroker(fail_first={("device.audio", "ringer"): [BrokerError("NEEDS_SETUP", "do not disturb access is off")]})
         outcome = Runner(broker).run({"schema": 1, "steps": [{"setRinger": {"mode": "silent"}}]})
         self.assertEqual(("FAILED", "NEEDS_SETUP"), (outcome["status"], outcome["reason"]))
+
+    def test_a_media_key_goes_out_as_one_button_press_per_step(self):
+        runner = Runner()
+        outcome = runner.run({"schema": 1, "steps": [{"mediaKey": {"key": "pause"}}, {"mediaKey": {"key": "next"}}]})
+        self.assertEqual("SUCCEEDED", outcome["status"])
+        self.assertEqual([{"key": "pause"}, {"key": "next"}], runner.calls("device.audio", "media_key"))
+
+    def test_a_media_key_the_phone_does_not_take_keeps_the_phones_code(self):
+        broker = StubBroker(fail_first={("device.audio", "media_key"): [BrokerError("CAPABILITY_UNAVAILABLE", "not taken")]})
+        outcome = Runner(broker).run({"schema": 1, "steps": [{"mediaKey": {"key": "stop"}}]})
+        self.assertEqual(("FAILED", "CAPABILITY_UNAVAILABLE"), (outcome["status"], outcome["reason"]))
 
     def test_clearing_lists_the_apps_own_notifications_and_dismisses_each_by_the_phones_id(self):
         runner = Runner(StubBroker(handlers={("device.notifications", "list"): self._shade(3)}))

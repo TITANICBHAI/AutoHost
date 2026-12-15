@@ -1691,6 +1691,21 @@ CATALOG = [
         "returns": "{played:bool}",
         "risk": "low",
         "timeoutMs": 10000
+      },
+      {
+        "description": "Press a media button (play/pause, play, pause, next, previous, stop) for whichever player the phone treats as current. The result says the key was sent, not that a player reacted.",
+        "errors": [
+          "INVALID_ARGS",
+          "CAPABILITY_UNAVAILABLE"
+        ],
+        "name": "media_key",
+        "params": {
+          "key": "'play_pause|play|pause|next|previous|stop'"
+        },
+        "requires": "device.audio",
+        "returns": "{sent:bool}",
+        "risk": "low",
+        "timeoutMs": 10000
       }
     ],
     "minSdk": 29,
@@ -1700,7 +1715,7 @@ CATALOG = [
         "scope": {}
       }
     ],
-    "summary": "Volume, ringer, DND status (honest), TTS, vibrate, flashlight. DND changes need policy access (setup action).",
+    "summary": "Volume, ringer, DND status (honest), TTS, vibrate, flashlight, media keys. DND changes need policy access (setup action).",
     "tiers": [
       "T0"
     ]

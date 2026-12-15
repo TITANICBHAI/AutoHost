@@ -266,6 +266,12 @@ sealed interface MacroStep {
     data class Flashlight(val on: Boolean = true) : MacroStep { override val label get() = "Flashlight" }
 
     /**
+     * Press one media button ([key] is one of [MacroSteps.MEDIA_KEYS]) for whichever player the phone treats as current. The phone
+     * says the press was sent, not that a player reacted. INT-G2.
+     */
+    data class MediaKey(val key: String = "pause") : MacroStep { override val label get() = "Play, pause or skip" }
+
+    /**
      * Clear what [pkg] has in the notification list now. Notifications the phone keeps (a playing song, a running timer) stay;
      * nothing they say is kept. INT-G1.
      */
@@ -302,6 +308,9 @@ object MacroSteps {
     /** The ringer modes a step can switch to, as the phone's audio capability names them (INT-G1). */
     val RINGER_MODES = listOf("normal", "vibrate", "silent")
 
+    /** The media buttons a step can press, as the phone's audio capability names them (INT-G2). */
+    val MEDIA_KEYS = listOf("pause", "play", "next", "previous", "stop", "play_pause")
+
     /** Every key the flow runtime and the phone side press (INT-N0 made lock, power_dialog and enter real on the phone). */
     val KEYS = listOf("back", "home", "recents", "enter", "notifications", "quick_settings", "lock", "power_dialog")
 
@@ -336,6 +345,17 @@ object MacroSteps {
         else -> mode
     }
 
+    /** The words a person reads for a media button. */
+    fun mediaKeyLabel(key: String): String = when (key) {
+        "pause" -> "Pause"
+        "play" -> "Play"
+        "next" -> "Next track"
+        "previous" -> "Previous track"
+        "stop" -> "Stop"
+        "play_pause" -> "Play or pause (switches)"
+        else -> key
+    }
+
     /** The steps the editor offers, in menu order, each with its starting values. */
     fun menu(): List<MacroStep> = listOf(
         MacroStep.OpenApp(""),
@@ -358,6 +378,7 @@ object MacroSteps {
         MacroStep.SetVolume(),
         MacroStep.SetRinger(),
         MacroStep.Flashlight(),
+        MacroStep.MediaKey(),
         MacroStep.RunTask("", emptyList(), 60, ""),
         MacroStep.Finish("DONE", emptyList()),
         MacroStep.Notify("", ""),
@@ -384,7 +405,7 @@ object MacroSteps {
         is MacroStep.ClearNotifications -> step.pkg
         is MacroStep.Notify, is MacroStep.Ask, is MacroStep.Log, is MacroStep.RunTask, is MacroStep.Finish -> null
         is MacroStep.CopyToClipboard, is MacroStep.ReadClipboard, is MacroStep.SetVolume, is MacroStep.SetRinger,
-        is MacroStep.Flashlight -> null
+        is MacroStep.Flashlight, is MacroStep.MediaKey -> null
     }
 
     /**
@@ -408,7 +429,7 @@ object MacroSteps {
         is MacroStep.ClearNotifications -> step.copy(pkg = pkg)
         is MacroStep.OpenLink, is MacroStep.Notify, is MacroStep.Ask, is MacroStep.Log, is MacroStep.RunTask, is MacroStep.Finish -> step
         is MacroStep.CopyToClipboard, is MacroStep.ReadClipboard, is MacroStep.SetVolume, is MacroStep.SetRinger,
-        is MacroStep.Flashlight -> step
+        is MacroStep.Flashlight, is MacroStep.MediaKey -> step
     }
 
     /** What a step's find options are before anyone changes them: a field label matches part of the words, the others all of them. */

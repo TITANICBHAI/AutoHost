@@ -113,6 +113,7 @@ class FakeDevice:
         self.vibrate_log: list[int] = []
         self.torch_on = False
         self.torch_available = True
+        self.media_key_log: list[str] = []
         self.played_tones: list[str] = []
         self.battery_state = {"level": 80, "charging": False, "plugged": "none", "health": "good"}
         self.wake_lock_held = False
@@ -1567,6 +1568,12 @@ class FakeDevice:
                 raise SimError("INVALID_ARGS", "tone must be beep|confirm|alert")
             self.played_tones.append(tone)
             return {"played": True}
+        if method == "media_key":
+            key = a.get("key")
+            if key not in ("play_pause", "play", "pause", "next", "previous", "stop"):
+                raise SimError("INVALID_ARGS", "key must be play_pause|play|pause|next|previous|stop")
+            self.media_key_log.append(key)
+            return {"sent": True}
         raise SimError("INVALID_ARGS", f"unknown device.audio method '{method}'")
 
     def _device_power(self, method: str, a: dict) -> Any:

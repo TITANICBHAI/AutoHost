@@ -714,6 +714,35 @@ class FlowRuntimeProviderTest {
     }
 
     @Test
+    fun `media keys press one button per step`() {
+        val flow = controlsFlow(
+            """{"mediaKey":{"key":"pause"}}""",
+            """{"mediaKey":{"key":"next"}}""",
+            """{"mediaKey":{"key":"play_pause"}}""",
+        )
+        val (binder, outcome) = runOnce(flow)
+        assertEquals("SUCCEEDED", text(outcome, "status"))
+        assertEquals(
+            listOf("device.audio.media_key", "device.audio.media_key", "device.audio.media_key"),
+            callNames(binder),
+        )
+        assertEquals(buildJsonObject { put("key", "pause") }, binder.calls[0].third)
+        assertEquals(buildJsonObject { put("key", "next") }, binder.calls[1].third)
+        assertEquals(buildJsonObject { put("key", "play_pause") }, binder.calls[2].third)
+    }
+
+    @Test
+    fun `a media key the phone does not take fails the step with the phone's own code`() {
+        val (binder, outcome) = runOnce(controlsFlow("""{"mediaKey":{"key":"stop"}}""")) {
+            refusals["device.audio.media_key"] =
+                """{"ok":false,"error":{"code":"CAPABILITY_UNAVAILABLE","message":"this device did not accept the media button","retryable":false}}"""
+        }
+        assertEquals("FAILED", text(outcome, "status"))
+        assertEquals("CAPABILITY_UNAVAILABLE", text(outcome, "reason"))
+        assertEquals(listOf("device.audio.media_key"), callNames(binder))
+    }
+
+    @Test
     fun `clearing an app's notifications lists the app's own and dismisses each one by the id the phone gave`() {
         val (binder, outcome) = runOnce(controlsFlow("""{"clearNotifications":{"package":"$gem"}}""")) {
             answers["device.notifications.list"] = shade(1000, 2500, 4000)

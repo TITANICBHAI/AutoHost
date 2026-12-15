@@ -149,7 +149,7 @@ class MacroEditorJourneyTest {
 
     // Several tests, not one: run 40 added all eleven steps in one editor and the eleventh "+ Add step" click missed, most
     // likely because the page had grown taller than the 3600 dp window (a click below the window hits nothing). The menu
-    // now has twenty-five kinds, so they are split into groups of at most six, named here, and the last test of this block
+    // now has twenty-six kinds, so they are split into groups of at most six, named here, and the last test of this block
     // fails when a kind is added to the menu without joining a group.
     private val firstSix = listOf("Open app", "Wait for text", "Tap a button", "Type text", "Scroll", "Press a key")
     private val readRunFinish = listOf("Read text from the screen", "Run another task", "Finish with a result")
@@ -161,9 +161,10 @@ class MacroEditorJourneyTest {
     private val phoneControls = listOf(
         "Copy to the clipboard", "Read the clipboard", "Clear an app's notifications", "Set the volume", "Set the ringer mode", "Flashlight",
     )
+    private val music = listOf("Play, pause or skip")
 
     @Test fun `every kind of step the menu offers is added by one of the tests of this block`() {
-        val covered = (firstSix + readRunFinish + speaking + byTheScreen + moreScreen + links + waiting + phoneControls)
+        val covered = (firstSix + readRunFinish + speaking + byTheScreen + moreScreen + links + waiting + phoneControls + music)
         assertEquals(covered.size, covered.toSet().size)
         assertEquals(MacroSteps.menu().map { it.label }.toSet(), covered.toSet())
     }
@@ -245,6 +246,13 @@ class MacroEditorJourneyTest {
         waitForText("Mode: Vibrate only")
         waitForText("Do not disturb access", substring = true)
         waitForText("Flashlight: Turn it on")
+        assertFalse("no package names for ordinary people", shown("package", substring = true))
+    }
+
+    @Test fun `the media button step can be added and draws its field`() = withEditor {
+        for (label in music) addStep(label)
+        waitForText("Button: Pause")
+        waitForText("Presses that button for whichever player", substring = true)
         assertFalse("no package names for ordinary people", shown("package", substring = true))
     }
 

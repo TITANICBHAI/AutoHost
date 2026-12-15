@@ -29,6 +29,7 @@ object FlowParser {
         "takeScreenshot", "notify", "runFlow", "runTask", "repeat", "retry", "log", "setResult", "nextRun",
         "ask", "defineVariables", "waitForNotification",
         "getClipboard", "setVolume", "setRinger", "flashlight", "clearNotifications",
+        "mediaKey",
     )
     val SELECTOR_KEYS: Set<String> = setOf(
         "text", "id", "desc", "class", "package", "index", "enabled", "checked", "selected",
@@ -51,6 +52,7 @@ object FlowParser {
     private val ASK_KINDS = setOf("confirm", "text", "choice")
     private val VOLUME_STREAMS = setOf("music", "ring", "notification", "alarm")
     private val RINGER_MODES = setOf("normal", "silent", "vibrate")
+    private val MEDIA_KEYS = setOf("play_pause", "play", "pause", "next", "previous", "stop")
     private val TOP_LEVEL_KEYS = setOf("schema", "name", "tags", "env", "onFlowStart", "onFlowComplete", "steps")
 
     private val lenient = Json { ignoreUnknownKeys = true; isLenient = true }
@@ -333,6 +335,14 @@ object FlowParser {
         "flashlight" -> {
             if (body["on"] == null || JsonValues.bool(body.getValue("on")) == null) die("$where: on must be true or false")
             reject(body, setOf("on") + MODIFIER_KEYS, where)
+            Extras()
+        }
+        "mediaKey" -> {
+            requireStr(body, "key", where)
+            if (JsonValues.str(body.getValue("key")) !in MEDIA_KEYS) {
+                die("$where: key must be one of ${renderSorted(MEDIA_KEYS)}")
+            }
+            reject(body, setOf("key") + MODIFIER_KEYS, where)
             Extras()
         }
         "clearNotifications" -> {

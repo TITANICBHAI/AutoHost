@@ -147,6 +147,16 @@ class AudioTests(unittest.TestCase):
         with self.assertRaises(errors.CapabilityUnavailable):
             audio.flashlight(True)
 
+    def test_media_keys_are_sent_one_at_a_time(self):
+        for key in audio.MEDIA_KEYS:
+            self.assertTrue(audio.media_key(key)["sent"])
+        self.assertEqual(["play_pause", "play", "pause", "next", "previous", "stop"], self.device.media_key_log)
+
+    def test_media_key_rejects_an_unknown_key(self):
+        with self.assertRaises(errors.InvalidArgs):
+            audio.media_key("rewind")
+        self.assertEqual([], self.device.media_key_log)
+
 
 class PowerTests(unittest.TestCase):
     def setUp(self):

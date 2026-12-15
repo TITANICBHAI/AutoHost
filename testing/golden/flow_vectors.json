@@ -5611,6 +5611,230 @@
       "expected": {
         "error": "flow invalid: steps[0]: package must be a non-empty string, got nothing"
       }
+    },
+    {
+      "kind": "run",
+      "name": "media_keys_press_one_button_per_step",
+      "flow": {
+        "schema": 1,
+        "steps": [
+          {
+            "mediaKey": {
+              "key": "pause"
+            }
+          },
+          {
+            "mediaKey": {
+              "key": "next"
+            }
+          },
+          {
+            "mediaKey": {
+              "key": "previous"
+            }
+          },
+          {
+            "mediaKey": {
+              "key": "play_pause"
+            }
+          }
+        ]
+      },
+      "expected": {
+        "outcome": {
+          "status": "SUCCEEDED",
+          "result": {
+            "code": "OK",
+            "data": {}
+          }
+        },
+        "calls": [
+          [
+            "device.audio",
+            "media_key",
+            {
+              "key": "pause"
+            }
+          ],
+          [
+            "device.audio",
+            "media_key",
+            {
+              "key": "next"
+            }
+          ],
+          [
+            "device.audio",
+            "media_key",
+            {
+              "key": "previous"
+            }
+          ],
+          [
+            "device.audio",
+            "media_key",
+            {
+              "key": "play_pause"
+            }
+          ]
+        ],
+        "events": []
+      },
+      "device": {
+        "screens": {
+          "home": {
+            "package": "com.example.app",
+            "nodes": [
+              {
+                "cls": "android.widget.TextView",
+                "id": "fx_title",
+                "text": "Example app"
+              },
+              {
+                "cls": "android.widget.Button",
+                "clickable": true,
+                "id": "fx_btn_continue",
+                "text": "Continue"
+              }
+            ],
+            "on_click": {
+              "fx_btn_continue": "done"
+            }
+          },
+          "done": {
+            "package": "com.example.app",
+            "nodes": [
+              {
+                "cls": "android.widget.TextView",
+                "id": "fx_done",
+                "text": "Done"
+              }
+            ]
+          }
+        },
+        "launch_map": {
+          "com.example.app": "home"
+        }
+      }
+    },
+    {
+      "kind": "run",
+      "name": "media_key_refused_by_the_phone_fails_the_step",
+      "flow": {
+        "schema": 1,
+        "steps": [
+          {
+            "mediaKey": {
+              "key": "stop"
+            }
+          }
+        ]
+      },
+      "expected": {
+        "outcome": {
+          "status": "FAILED",
+          "reason": "CAPABILITY_UNAVAILABLE",
+          "message": "this device did not accept the media button"
+        },
+        "calls": [
+          [
+            "device.audio",
+            "media_key",
+            {
+              "key": "stop"
+            }
+          ]
+        ],
+        "events": [
+          {
+            "type": "evidence",
+            "data": {
+              "step": "mediaKey",
+              "command": "mediaKey",
+              "code": "CAPABILITY_UNAVAILABLE",
+              "retryable": false,
+              "message": "this device did not accept the media button",
+              "selector": null
+            }
+          }
+        ]
+      },
+      "device": {
+        "screens": {
+          "home": {
+            "package": "com.example.app",
+            "nodes": [
+              {
+                "cls": "android.widget.TextView",
+                "id": "fx_title",
+                "text": "Example app"
+              },
+              {
+                "cls": "android.widget.Button",
+                "clickable": true,
+                "id": "fx_btn_continue",
+                "text": "Continue"
+              }
+            ],
+            "on_click": {
+              "fx_btn_continue": "done"
+            }
+          },
+          "done": {
+            "package": "com.example.app",
+            "nodes": [
+              {
+                "cls": "android.widget.TextView",
+                "id": "fx_done",
+                "text": "Done"
+              }
+            ]
+          }
+        },
+        "launch_map": {
+          "com.example.app": "home"
+        },
+        "fail_first": {
+          "device.audio.media_key": [
+            {
+              "code": "CAPABILITY_UNAVAILABLE",
+              "message": "this device did not accept the media button"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "kind": "parse_error",
+      "name": "parse_error_media_key_unknown_key",
+      "flow": {
+        "schema": 1,
+        "steps": [
+          {
+            "mediaKey": {
+              "key": "rewind"
+            }
+          }
+        ]
+      },
+      "expected": {
+        "error": "flow invalid: steps[0]: key must be one of ['next', 'pause', 'play', 'play_pause', 'previous', 'stop']"
+      }
+    },
+    {
+      "kind": "parse_error",
+      "name": "parse_error_media_key_needs_a_key",
+      "flow": {
+        "schema": 1,
+        "steps": [
+          {
+            "mediaKey": {}
+          }
+        ]
+      },
+      "expected": {
+        "error": "flow invalid: steps[0]: key must be a non-empty string, got nothing"
+      }
     }
   ]
 }

@@ -1598,7 +1598,7 @@
     },
     {
       "id": "device.audio",
-      "summary": "Volume, ringer, DND status (honest), TTS, vibrate, flashlight. DND changes need policy access (setup action).",
+      "summary": "Volume, ringer, DND status (honest), TTS, vibrate, flashlight, media keys. DND changes need policy access (setup action).",
       "permissions": [
         {
           "id": "device.audio",
@@ -1706,6 +1706,21 @@
           "returns": "{played:bool}",
           "errors": [
             "INVALID_ARGS"
+          ],
+          "risk": "low",
+          "timeoutMs": 10000,
+          "requires": "device.audio"
+        },
+        {
+          "name": "media_key",
+          "description": "Press a media button (play/pause, play, pause, next, previous, stop) for whichever player the phone treats as current. The result says the key was sent, not that a player reacted.",
+          "params": {
+            "key": "'play_pause|play|pause|next|previous|stop'"
+          },
+          "returns": "{sent:bool}",
+          "errors": [
+            "INVALID_ARGS",
+            "CAPABILITY_UNAVAILABLE"
           ],
           "risk": "low",
           "timeoutMs": 10000,

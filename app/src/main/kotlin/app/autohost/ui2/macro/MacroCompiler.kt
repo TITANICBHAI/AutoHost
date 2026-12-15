@@ -222,6 +222,7 @@ object MacroCompiler {
                 }
                 is MacroStep.SetRinger -> if (step.mode !in MacroSteps.RINGER_MODES) problems += "$n needs a mode."
                 is MacroStep.Flashlight -> Unit
+                is MacroStep.MediaKey -> if (step.key !in MacroSteps.MEDIA_KEYS) problems += "$n needs a button."
                 is MacroStep.ClearNotifications -> if (!PACKAGE.matches(step.pkg)) problems += "$n needs an app: choose one from the list."
                 is MacroStep.RunTask -> {
                     if (!TASK_ID.matches(step.task.trim())) problems += "$n needs the task to run."
@@ -508,6 +509,7 @@ object MacroCompiler {
         is MacroStep.SetVolume -> buildJsonObject { putJsonObject("setVolume") { put("stream", s.stream); put("percent", s.percent) } }
         is MacroStep.SetRinger -> buildJsonObject { putJsonObject("setRinger") { put("mode", s.mode) } }
         is MacroStep.Flashlight -> buildJsonObject { putJsonObject("flashlight") { put("on", s.on) } }
+        is MacroStep.MediaKey -> buildJsonObject { putJsonObject("mediaKey") { put("key", s.key) } }
         is MacroStep.ClearNotifications -> buildJsonObject { putJsonObject("clearNotifications") { put("package", s.pkg.trim()) } }
         is MacroStep.RunTask -> buildJsonObject {
             putJsonObject("runTask") {
@@ -568,7 +570,7 @@ object MacroCompiler {
                 is MacroStep.ReadText -> see += it.pkg.trim()
                 is MacroStep.CopyToClipboard -> clipboardWrite = true
                 is MacroStep.ReadClipboard -> clipboardRead = true
-                is MacroStep.SetVolume, is MacroStep.SetRinger, is MacroStep.Flashlight -> audio = true
+                is MacroStep.SetVolume, is MacroStep.SetRinger, is MacroStep.Flashlight, is MacroStep.MediaKey -> audio = true
                 is MacroStep.ClearNotifications -> watched += it.pkg.trim() // the notifications grant lists the apps it may see
                 is MacroStep.Ask -> ask = true
                 is MacroStep.Log -> Unit

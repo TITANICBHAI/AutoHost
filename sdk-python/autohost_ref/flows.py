@@ -78,6 +78,8 @@ Semantics the vectors pin down:
 - INT-G1, the phone controls: getClipboard {into} (device.ime.clipboard_get: Android lets only the keyboard read the
   clipboard behind another app), setVolume {percent 0-100, stream?} and setRinger {mode} and flashlight {on}
   (device.audio), clearNotifications {package} (device.notifications list then dismiss, at most MAX_CLEARED).
+- INT-G2: mediaKey {key: play_pause|play|pause|next|previous|stop} presses one media button (device.audio.media_key).
+  The phone says the key was sent; it cannot say whether a player reacted.
 """
 from __future__ import annotations
 
@@ -92,6 +94,7 @@ COMMANDS = frozenset({
     "takeScreenshot", "notify", "runFlow", "runTask", "repeat", "retry", "log", "setResult", "nextRun",
     "ask", "defineVariables", "waitForNotification",
     "getClipboard", "setVolume", "setRinger", "flashlight", "clearNotifications",
+    "mediaKey",
 })
 
 SELECTOR_KEYS = frozenset({
@@ -114,6 +117,7 @@ LOG_LEVELS = frozenset({"debug", "info", "warn", "error"})
 ASK_KINDS = frozenset({"confirm", "text", "choice"})
 VOLUME_STREAMS = frozenset({"music", "ring", "notification", "alarm"})
 RINGER_MODES = frozenset({"normal", "silent", "vibrate"})
+MEDIA_KEYS = frozenset({"play_pause", "play", "pause", "next", "previous", "stop"})
 
 DEFAULT_TIMEOUT_S = 10.0
 MAX_CLEARED = 100  # INT-G1: one clearNotifications step dismisses at most this many
@@ -428,6 +432,13 @@ def _v_flashlight(body: dict, step: dict, where: str) -> None:
     _reject(body, {"on"} | MODIFIER_KEYS, where)
 
 
+def _v_media_key(body: dict, step: dict, where: str) -> None:
+    _require_str(body, "key", where)
+    if body["key"] not in MEDIA_KEYS:
+        _die(f"{where}: key must be one of {sorted(MEDIA_KEYS)}")
+    _reject(body, {"key"} | MODIFIER_KEYS, where)
+
+
 def _v_clear_notifications(body: dict, step: dict, where: str) -> None:
     _require_str(body, "package", where)
     _reject(body, {"package"} | MODIFIER_KEYS, where)
@@ -586,6 +597,7 @@ _VALIDATORS = {
     "setRinger": _v_set_ringer,
     "flashlight": _v_flashlight,
     "clearNotifications": _v_clear_notifications,
+    "mediaKey": _v_media_key,
 }
 
 # Commands whose body IS a selector plus modifiers (the executor splits the two apart).
@@ -1428,6 +1440,11 @@ def _x_flashlight(step: dict, scope: Scope, ex: Exec, state: dict, label: str) -
     _call(ex, "device.audio", "flashlight", {"on": step["body"]["on"]}, label)
 
 
+def _x_media_key(step: dict, scope: Scope, ex: Exec, state: dict, label: str) -> None:
+    """INT-G2: one media button. The phone answers that the key was sent, not that a player reacted."""
+    _call(ex, "device.audio", "media_key", {"key": step["body"]["key"]}, label)
+
+
 def _x_clear_notifications(step: dict, scope: Scope, ex: Exec, state: dict, label: str) -> None:
     """INT-G1: dismisses what one app has in the notification list now (ongoing ones stay): the list, then each id the
     phone gave. Nothing the notifications say is kept; the run's device.notifications grant decides which apps it may see."""
@@ -1662,4 +1679,5 @@ _EXECUTORS = {
     "setRinger": _x_set_ringer,
     "flashlight": _x_flashlight,
     "clearNotifications": _x_clear_notifications,
+    "mediaKey": _x_media_key,
 }
