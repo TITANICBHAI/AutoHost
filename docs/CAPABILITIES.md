@@ -20,7 +20,7 @@
 | `device.clipboard` | T0 | 29 | Read (focus-gated) and set the system clipboard; background reads go through the IME. | `get`, `set` | device.clipboard |
 | `device.intent` | T0 | 29 | Start activities and broadcasts behind an allowlist carried by the grant. | `open_url`, `open_settings`, `start_activity`, `broadcast` | device.intent |
 | `device.events` | T0 | 29 | Read-side window into the host EventHub ring buffer; reactive use is via trigger rules. | `recent` | device.events |
-| `files.shared` | T0 | 29 | User-picked folders (SAF) and MediaStore reads/writes. Trees must be granted; media ops need the media scope flag plus the storage permission (lazy). | `list`, `read`, `write`, `delete`, `media_list`, `media_read`, `media_write`, `media_delete` | files.shared |
+| `files.shared` | T0 | 29 | User-picked folders (SAF) and MediaStore reads/writes. Trees must be granted; media ops need the media scope flag plus the storage permission (lazy). | `list`, `read`, `write`, `delete`, `mkdir`, `copy`, `move`, `zip`, `unzip`, `media_list`, `media_read`, `media_write`, `media_delete` | files.shared |
 | `net.ws` | T0 | 29 | Outbound WebSocket client (RFC 6455) with size/time caps and the net.http domain allowlist. | `connect`, `send`, `recv`, `close` | net.ws |
 | `net.server` | T0 | 29 | Local webhook endpoint: POST /hook/<name> fires the matching `external` trigger. Localhost by default; LAN opt-in with token. | `status`, `hook_names` | net.server |
 | `device.audio` | T0 | 29 | Volume, ringer, DND status (honest), TTS, vibrate, flashlight, media keys. DND changes need policy access (setup action). | `volume`, `ringer`, `dnd`, `speak`, `vibrate`, `flashlight`, `play_sound`, `media_key` | device.audio |

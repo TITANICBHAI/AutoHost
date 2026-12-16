@@ -12,7 +12,7 @@ AutoHost. Nothing here was run on a phone: "has" means a surface exists and is c
 - AutoHost's side was read from `schemas/capability-specs.w1.json` (47 platform capabilities), the agent tool catalogue (22 tools since
   INT-AK1 and INT-V2), the flow commands (37: 30 at first, 31 since INT-N6b, 36 since INT-G1, 37 since INT-G2) and the macro editor's step kinds
   (26 since INT-G2; this line was out of date for a while: 12 at first, 19 since INT-N6c, 25 since INT-G1). Updated 2026-12-14 for INT-G1,
-  2026-12-15 for INT-G2 and 2026-12-15 for INT-G3; the counts were taken from the files, not remembered.
+  2026-12-15 for INT-G2, 2026-12-15 for INT-G3 and 2026-12-16 for INT-G4; the counts were taken from the files, not remembered.
 
 ## What the status words mean
 
@@ -28,14 +28,14 @@ AutoHost. Nothing here was run on a phone: "has" means a surface exists and is c
 
 | has | platform | via | gap | no |
 |---|---|---|---|---|
-| 30 | 48 | 30 | 21 | 5 |
+| 30 | 53 | 30 | 16 | 5 |
 
 ## Every action, by area
 
 | Area (count) | has | platform | via | gap | no |
 |---|---|---|---|---|---|
 | Screen control (15) | CLICK_TEXT, CLICK_ID, TYPE_TEXT, TYPE_ID, SCROLL, GET_SCREEN_TEXT, PRESS_ENTER, WAIT, OPEN_APP, LOCK_SCREEN, TAKE_SCREENSHOT | CLICK_COORDINATES, CLOSE_APP, LIST_INSTALLED_APPS, CHECK_APP | | | |
-| Files (9) | | LIST_FILES, READ_FILE, WRITE_FILE, DELETE_FILE | | CREATE_DIRECTORY, COPY_FILE, MOVE_FILE, ZIP_FILES, UNZIP_FILE | |
+| Files (9) | | LIST_FILES, READ_FILE, WRITE_FILE, DELETE_FILE, CREATE_DIRECTORY, COPY_FILE, MOVE_FILE, ZIP_FILES, UNZIP_FILE | | | |
 | Phone settings (13) | SET_RINGER_MODE, SET_VOLUME, TOGGLE_FLASHLIGHT | TOGGLE_DND, SET_BRIGHTNESS, TOGGLE_BLUETOOTH, RESTART_DEVICE, INSTALL_APP, GET_SYSTEM_INFO, CHECK_HARDWARE, CHECK_PERMISSION | | SET_WALLPAPER, ENABLE_PRIVATE_MODE | |
 | Clipboard and browser (6) | COPY_TO_CLIPBOARD, GET_CLIPBOARD, OPEN_URL, OPEN_BROWSER | CLEAR_CLIPBOARD, CLEAR_BROWSER_DATA | | | |
 | Talking to the person (5) | ASK_USER, CONFIRM_ACTION, SHOW_WARNING, DISPLAY_INFO | PROMPT_USER_SELECTION | | | |
@@ -80,24 +80,29 @@ Notes on the less obvious rows:
   one macro's name, description and the inputs it accepts with their defaults (also `tasks.list` and `tasks.read`). Neither shows a macro's steps,
   neither answers for a task the permission does not name, and neither changes anything. It is not a macro step and not an agent tool. Macros made
   in the editor all carry the description "Quick macro", so the description says little until the editor asks for a real one. Not run on a phone.
+- **CREATE_DIRECTORY, COPY_FILE, MOVE_FILE, ZIP_FILES and UNZIP_FILE** are **platform** since INT-G4 (ADR-111): a script calls `files.shared.mkdir`, `copy`,
+  `move`, `zip` and `unzip` inside a folder the person picked. The bytes are streamed inside the app (no 5 MB limit, nothing passes through Python), nothing
+  is replaced unless the script passes `overwrite=True`, and an archive is treated as untrusted: unzip refuses, before it writes anything, an entry that
+  points outside the target folder, more than 1,000 entries or more than 256 MB unpacked. They are not macro steps (a macro cannot pick a folder yet) and
+  not agent tools. Copy and move take one file; a folder goes through zip. The Android streams have no JVM test and nothing was run on a phone.
 
 ## What this says
 
 1. On raw reach OpenDroid is wider (134 against our 22 agent tools, two of them, the system keys and the screenshot, shown only when the person allows them for a message), but 30 of its actions are app-specific launchers or intents.
    AutoHost reaches the same places by driving the app's own screens through accessibility nodes, which needs no per-app code.
-2. The biggest honest gap is not missing platform work. It is that **48 actions exist as capabilities but not as macro steps or agent tools** (53 before INT-G1).
-3. The 21 real gaps are mostly small. The exceptions are the model-backed ones (4) and agent memory (4).
+2. The biggest honest gap is not missing platform work. It is that **53 actions exist as capabilities but not as macro steps or agent tools** (53 before INT-G1 too, 47 right after it: since then the platform side of LIST_MACROS and of the five file operations was built).
+3. The 16 real gaps are mostly small. The exceptions are the model-backed ones (4) and agent memory (4).
 
 ## Gaps worth closing, ranked by value for effort
 
-1. **Wire platform capabilities into macros and the agent** (48 actions left): reading notifications (waiting for one is done: INT-N6c; clearing an app's is done in macros: INT-G1), DND, brightness and the rest.
+1. **Wire platform capabilities into macros and the agent** (53 actions left, the five file operations among them: they need a folder picker in the macro editor first): reading notifications (waiting for one is done: INT-N6c; clearing an app's is done in macros: INT-G1), DND, brightness and the rest.
    Done in macros only (INT-G1, ADR-108): the clipboard, one volume, the ringer mode, the flashlight; the agent has none of these on purpose for now (a clipboard read would
    send private text to the model's provider). (The agent's system keys Home, Recents and Enter are done since INT-AK1, ADR-105: opt-in per message, off by default.)
 2. **A model-backed capability** (`ai.llm` plus Python `llm.chat`): unlocks TRANSLATE, SUMMARIZE_URL, FACT_CHECK, GET_MORNING_BRIEFING and
    screenshot understanding with a model for scripts and macros. Needs its own ADR: off by default, bring-your-own-key, opt-in per provider. (The agent's own picture tool is separate and has its ADR: 106.)
 3. **Media keys** (4 actions): done in macros, flows and Python since INT-G2 (ADR-109): play, pause, next, previous and stop through `AudioManager`; the agent has none for now.
 4. **Macro management from Python and the agent** (3 actions left): listing and reading are done for Python since INT-G3 (ADR-110); creating from a template, scheduling and deleting are not built and need an owner decision first (what a script may change, with whose permissions), then the user's approval on each change.
-5. **Shared-storage file operations** (5 actions): make folder, copy, move, zip, unzip in `files.shared`.
+5. **Shared-storage file operations** (5 actions): done for Python since INT-G4 (ADR-111): make folder, copy, move, zip and unzip in `files.shared`; not macro steps yet, not agent tools.
 6. Low value for now: wallpaper, screen and video recording, private browsing.
 7. Defer: agent memory (a privacy design is needed first). Not building: payments, balance checks, stored sensitive info, routine profiling.
 

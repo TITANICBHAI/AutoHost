@@ -6,6 +6,7 @@ import app.autohost.core.broker.DeviceEnv
 import app.autohost.core.model.Availability
 import app.autohost.core.model.Envelope
 import app.autohost.core.model.ErrorCode
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
@@ -21,8 +22,13 @@ import kotlinx.serialization.json.put
  * - MediaStore methods without the `media` scope flag are `SCOPE_VIOLATION`; missing runtime
  *   permission surfaces as `NEEDS_SETUP(RUNTIME_PERMISSION: …)` with the P8-14 fix.
  * - Reads over [SharedFilesPolicy.MAX_TRANSFER_BYTES] truncate and report `truncated: true`.
+ *
+ * INT-G4 adds `mkdir`, `copy`, `move`, `zip` and `unzip` (see [SharedFileOps], ADR-111): they work inside one granted
+ * tree, stream their bytes, and treat an archive as untrusted.
  */
 class FilesSharedProvider(private val system: System) : CapabilityProvider {
+
+    private val ops = SharedFileOps(system)
 
     /** SAF + MediaStore framework seam (AndroidSharedFiles in production). */
     interface System {
@@ -37,6 +43,15 @@ class FilesSharedProvider(private val system: System) : CapabilityProvider {
         fun mediaWrite(name: String, bytes: ByteArray, mediaType: String): String?
         fun mediaDelete(id: String): Boolean
         fun hasMediaReadPermission(): Boolean
+
+        /** INT-G4: a stream over a document's bytes; null when it is missing or cannot be opened. The caller closes it. */
+        fun openRead(treeUri: String, segments: List<String>): java.io.InputStream? = null
+
+        /** INT-G4: a stream that creates or replaces a document (its folder must exist); null when refused. The caller closes it. */
+        fun openWrite(treeUri: String, segments: List<String>): java.io.OutputStream? = null
+
+        /** INT-G4: makes one folder called [name] inside the existing folder [parent]; false when refused. */
+        fun createDirectory(treeUri: String, parent: List<String>, name: String): Boolean = false
 
         data class Entry(val name: String, val isDir: Boolean, val size: Long)
         data class MediaRow(val id: String, val displayName: String, val mediaType: String, val size: Long)
@@ -105,6 +120,40 @@ class FilesSharedProvider(private val system: System) : CapabilityProvider {
                 } else {
                     errNotFound(tree)
                 }
+            }
+            "mkdir" -> withTree(ctx, grant, args) { tree, segments -> ops.mkdir(tree, segments) }
+            "copy", "move" -> withTree(ctx, grant, args) { tree, segments ->
+                if (args["to"] == null) return@withTree Envelope.err(ErrorCode.INVALID_ARGS, "\"to\" is required")
+                val to = SharedFilesPolicy.safeRelative((args["to"] as? JsonPrimitive)?.content)
+                    ?: return@withTree escapes()
+                if (method == "copy") ops.copy(tree, segments, to, overwriteOf(args))
+                else ops.move(tree, segments, to, overwriteOf(args))
+            }
+            "zip" -> withTree(ctx, grant, args) { tree, _ ->
+                val listed = args["paths"] as? JsonArray
+                    ?: return@withTree Envelope.err(ErrorCode.INVALID_ARGS, "\"paths\" must be a list of files or folders")
+                if (listed.size > SharedFilesPolicy.MAX_ZIP_PATHS) {
+                    return@withTree Envelope.err(
+                        ErrorCode.INVALID_ARGS,
+                        "name at most ${SharedFilesPolicy.MAX_ZIP_PATHS} paths, or zip a folder instead",
+                    )
+                }
+                val sources = ArrayList<List<String>>()
+                for (item in listed) {
+                    val text = (item as? JsonPrimitive)?.content
+                        ?: return@withTree Envelope.err(ErrorCode.INVALID_ARGS, "\"paths\" must be a list of text paths")
+                    sources.add(SharedFilesPolicy.safeRelative(text) ?: return@withTree escapes())
+                }
+                if (args["to"] == null) return@withTree Envelope.err(ErrorCode.INVALID_ARGS, "\"to\" is required")
+                val to = SharedFilesPolicy.safeRelative((args["to"] as? JsonPrimitive)?.content)
+                    ?: return@withTree escapes()
+                ops.zip(tree, sources, to, overwriteOf(args))
+            }
+            "unzip" -> withTree(ctx, grant, args) { tree, segments ->
+                if (args["to"] == null) return@withTree Envelope.err(ErrorCode.INVALID_ARGS, "\"to\" is required")
+                val to = SharedFilesPolicy.safeRelative((args["to"] as? JsonPrimitive)?.content)
+                    ?: return@withTree escapes()
+                ops.unzip(tree, segments, to, overwriteOf(args))
             }
             "media_list" -> withMedia(ctx, grant) {
                 val type = (args["media_type"] as? JsonPrimitive)?.content ?: "files"
@@ -223,9 +272,17 @@ class FilesSharedProvider(private val system: System) : CapabilityProvider {
     private fun errNotFound(what: String) =
         Envelope.err(ErrorCode.NOT_FOUND, "no such document under $what")
 
+    private fun escapes() = Envelope.err(ErrorCode.SCOPE_VIOLATION, "path escapes the picked tree (.. / absolute)")
+
+    private fun overwriteOf(args: JsonObject): Boolean =
+        (args["overwrite"] as? JsonPrimitive)?.content?.toBooleanStrictOrNull() == true
+
     companion object {
         const val PERMISSION = "files.shared"
-        val METHODS = setOf("list", "read", "write", "delete", "media_list", "media_read", "media_write", "media_delete")
+        val METHODS = setOf(
+            "list", "read", "write", "delete", "mkdir", "copy", "move", "zip", "unzip",
+            "media_list", "media_read", "media_write", "media_delete",
+        )
         val MEDIA_TYPES = setOf("images", "video", "audio", "files")
     }
 }

@@ -1385,6 +1385,103 @@ CATALOG = [
         "timeoutMs": 10000
       },
       {
+        "description": "Make a folder, and any missing parents, inside a granted tree. Safe to repeat.",
+        "errors": [
+          "SCOPE_VIOLATION",
+          "INVALID_ARGS",
+          "CAPABILITY_UNAVAILABLE"
+        ],
+        "name": "mkdir",
+        "params": {
+          "path": "string",
+          "tree": "string"
+        },
+        "requires": "files.shared",
+        "returns": "{created:bool}",
+        "risk": "low",
+        "timeoutMs": 10000
+      },
+      {
+        "description": "Copy one file inside a granted tree, streamed so size is no problem. Refuses to replace a file unless overwrite is true.",
+        "errors": [
+          "SCOPE_VIOLATION",
+          "NOT_FOUND",
+          "INVALID_ARGS",
+          "CAPABILITY_UNAVAILABLE"
+        ],
+        "name": "copy",
+        "params": {
+          "overwrite": "bool?",
+          "path": "string",
+          "to": "string",
+          "tree": "string"
+        },
+        "requires": "files.shared",
+        "returns": "{copied:int}",
+        "risk": "medium",
+        "timeoutMs": 120000
+      },
+      {
+        "description": "Move or rename one file inside a granted tree: copies it, then removes the original. Refuses to replace a file unless overwrite is true.",
+        "errors": [
+          "SCOPE_VIOLATION",
+          "NOT_FOUND",
+          "INVALID_ARGS",
+          "CAPABILITY_UNAVAILABLE"
+        ],
+        "name": "move",
+        "params": {
+          "overwrite": "bool?",
+          "path": "string",
+          "to": "string",
+          "tree": "string"
+        },
+        "requires": "files.shared",
+        "returns": "{moved:bool}",
+        "risk": "medium",
+        "timeoutMs": 120000
+      },
+      {
+        "description": "Zip files and folders of a granted tree into one archive in the same tree (at most 1000 entries and 256 MB). Refuses to replace a file unless overwrite is true.",
+        "errors": [
+          "SCOPE_VIOLATION",
+          "NOT_FOUND",
+          "INVALID_ARGS",
+          "CAPABILITY_UNAVAILABLE"
+        ],
+        "name": "zip",
+        "params": {
+          "overwrite": "bool?",
+          "paths": "[string]",
+          "to": "string",
+          "tree": "string"
+        },
+        "requires": "files.shared",
+        "returns": "{files:int,bytes:int}",
+        "risk": "medium",
+        "timeoutMs": 120000
+      },
+      {
+        "description": "Unzip an archive into a folder of the same tree. The archive is untrusted: an entry that points outside the folder, more than 1000 entries or more than 256 MB unpacked make it refuse before anything is written. Refuses to replace a file unless overwrite is true.",
+        "errors": [
+          "SCOPE_VIOLATION",
+          "NOT_FOUND",
+          "INVALID_ARGS",
+          "CAPABILITY_UNAVAILABLE"
+        ],
+        "name": "unzip",
+        "params": {
+          "overwrite": "bool?",
+          "path": "string",
+          "to": "string",
+          "tree": "string"
+        },
+        "requires": "files.shared",
+        "returns": "{files:int,bytes:int}",
+        "risk": "medium",
+        "timeoutMs": 120000
+      },
+      {
         "description": "Newest MediaStore rows for a media type.",
         "errors": [
           "SCOPE_VIOLATION",

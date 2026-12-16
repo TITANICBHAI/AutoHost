@@ -86,6 +86,8 @@ class FakeDevice:
         self.files: dict[str, Any] = {}
         # P8 part 2: granted SAF trees {tree_uri: {relpath: bytes-or-str}} + media rows.
         self.trees: dict[str, dict] = {}
+        # INT-G4: folders made on purpose (mkdir, unzip), so an empty one still shows in a listing.
+        self.tree_dirs: dict[str, set[str]] = {}
         self.media_rows: list[dict] = []
         self.media_permission = True
         self.clipboard: str | None = None
@@ -1413,9 +1415,13 @@ class FakeDevice:
         if path.startswith("/") or "\\" in path or ":" in path:
             return None
         segs = [s for s in path.split("/") if s]
-        if any(s in (".", "..") for s in segs):
+        if any(s in (".", "..") for s in segs) or any(len(s) > 255 for s in segs):
             return None
         return segs
+
+    @staticmethod
+    def _raw(content: Any) -> bytes:
+        return content if isinstance(content, bytes) else str(content).encode("utf-8")
 
     def _tree_pick(self, tree: str) -> dict:
         if tree not in self.trees:
@@ -1432,12 +1438,14 @@ class FakeDevice:
                 raise SimError("SCOPE_VIOLATION", "path escapes the picked tree (.. / absolute)")
             key = "/".join(segs)
             if method == "list":
-                names = sorted({k.split("/")[len(segs)] for k in store if key == "" or k.startswith(key + "/")})
+                known = [*store, *self.tree_dirs.get(tree, ())]
+                prefix = key + "/" if key else ""
+                names = sorted({k[len(prefix):].split("/")[0] for k in known if k.startswith(prefix) and len(k) > len(prefix)})
                 entries = []
                 for n in names:
                     full = f"{key}/{n}" if key else n
-                    is_dir = any(k.startswith(full + "/") for k in store)
-                    entries.append({"name": n, "dir": is_dir, "size": 0 if is_dir else len(str(store.get(full, "")))})
+                    is_dir = full in self.tree_dirs.get(tree, ()) or any(k.startswith(full + "/") for k in known)
+                    entries.append({"name": n, "dir": is_dir, "size": 0 if is_dir else len(self._raw(store.get(full, "")))})
                 return {"entries": entries, "truncated": False}
             if method == "read":
                 if key not in store:
@@ -1455,6 +1463,8 @@ class FakeDevice:
                 raise SimError("NOT_FOUND", f"{key} does not exist in the tree")
             store.pop(key)
             return {"deleted": True}
+        if method in ("mkdir", "copy", "move", "zip", "unzip"):
+            return self._files_shared_ops(method, a)
         if method in ("media_list", "media_read", "media_write", "media_delete"):
             grant_media = self.media_scope
             if not grant_media:
@@ -1484,6 +1494,303 @@ class FakeDevice:
                     return {"deleted": True}
             raise SimError("NOT_FOUND", f"media row {a.get('id')} does not exist")
         raise SimError("INVALID_ARGS", f"unknown files.shared method '{method}'")
+
+    # ---- INT-G4: mkdir / copy / move / zip / unzip (mirrors capabilities/files SharedFileOps, ADR-111) ------
+
+    # The caps of SharedFilesPolicy. A test may lower them on its own device to keep the archives small.
+    archive_max_entries = 1_000
+    archive_max_bytes = 256 * 1024 * 1024
+    archive_max_depth = 32
+    zip_max_paths = 200
+
+    def _archive_entry(self, name: str) -> list[str] | None:
+        """Where an archive entry lands, relative to the folder it is unpacked into; None when it could point outside."""
+        if name.startswith("/"):
+            return None
+        clean = name[:-1] if name.endswith("/") else name
+        while clean.startswith("./"):
+            clean = clean[2:]
+        if clean == ".":
+            clean = ""
+        return self._segments(clean)
+
+    def _files_shared_ops(self, method: str, a: dict) -> Any:
+        import io
+        import zipfile
+        import zlib
+
+        tree = a.get("tree", "")
+        store = self._tree_pick(tree)
+        dirs = self.tree_dirs.setdefault(tree, set())
+        overwrite = a.get("overwrite") is True or a.get("overwrite") == "true"
+        megabytes = self.archive_max_bytes // (1024 * 1024)
+
+        def shown(text: str) -> str:
+            return "".join(ch for ch in text if ch >= " ")[:60]
+
+        def path_of(value: Any) -> list[str]:
+            segs = self._segments(value if isinstance(value, str) else "")
+            if segs is None:
+                raise SimError("SCOPE_VIOLATION", "path escapes the picked tree (.. / absolute)")
+            return segs
+
+        def target() -> list[str]:
+            if a.get("to") is None:
+                raise SimError("INVALID_ARGS", '"to" is required')
+            return path_of(a.get("to"))
+
+        def kind(segs: list[str]) -> str | None:
+            key = "/".join(segs)
+            if not key:
+                return "dir"
+            if key in store:
+                return "file"
+            prefix = key + "/"
+            if key in dirs or any(k.startswith(prefix) for k in (*store, *dirs)):
+                return "dir"
+            return None
+
+        def children(segs: list[str]) -> list[str]:
+            prefix = "/".join(segs) + "/" if segs else ""
+            known = (*store, *dirs)
+            return sorted({k[len(prefix):].split("/")[0] for k in known if k.startswith(prefix) and len(k) > len(prefix)})
+
+        def not_found(segs: list[str]) -> SimError:
+            return SimError("NOT_FOUND", f'nothing at "{"/".join(segs)}" in the tree')
+
+        def make_folders(segs: list[str]) -> bool | None:
+            """True = something was made, False = already there, None = a file is in the way."""
+            made = False
+            for i in range(1, len(segs) + 1):
+                here = kind(segs[:i])
+                if here == "file":
+                    return None
+                if here is None:
+                    dirs.add("/".join(segs[:i]))
+                    made = True
+            return made
+
+        def refuse_taken(segs: list[str]) -> None:
+            there = kind(segs)
+            if there is None:
+                return
+            name = "/".join(segs)
+            if there == "dir":
+                raise SimError("INVALID_ARGS", f'"{name}" is a folder, so a file cannot go there')
+            if not overwrite:
+                raise SimError("INVALID_ARGS", f'"{name}" already exists; pass overwrite=true to replace it')
+
+        if method == "mkdir":
+            folder = path_of(a.get("path"))
+            if not folder:
+                raise SimError("INVALID_ARGS", '"path" is required: the folder to make')
+            created = make_folders(folder)
+            if created is None:
+                raise SimError("CAPABILITY_UNAVAILABLE", "a file is in the way, or the document tree refused the folder")
+            return {"created": created}
+
+        if method in ("copy", "move"):
+            source = path_of(a.get("path"))
+            to = target()
+            if not source or not to:
+                raise SimError("INVALID_ARGS", '"path" and "to" must each name a file')
+            here = kind(source)
+            if here is None:
+                raise not_found(source)
+            if here == "dir":
+                raise SimError("INVALID_ARGS", '"path" is a folder; copy and move work on one file at a time')
+            if source == to:
+                raise SimError("INVALID_ARGS", '"to" is the file that "path" already names')
+            refuse_taken(to)
+            if make_folders(to[:-1]) is None:
+                raise SimError("CAPABILITY_UNAVAILABLE", 'could not make the folder that "to" sits in')
+            data = self._raw(store["/".join(source)])
+            store["/".join(to)] = data
+            if method == "copy":
+                return {"copied": len(data)}
+            dirs.update("/".join(source[:i]) for i in range(1, len(source)))  # the folder it sat in stays
+            del store["/".join(source)]
+            return {"moved": True}
+
+        if method == "zip":
+            listed = a.get("paths")
+            if not isinstance(listed, list):
+                raise SimError("INVALID_ARGS", '"paths" must be a list of files or folders')
+            if len(listed) > self.zip_max_paths:
+                raise SimError("INVALID_ARGS", f"name at most {self.zip_max_paths} paths, or zip a folder instead")
+            sources: list[list[str]] = []
+            for item in listed:
+                if not isinstance(item, str):
+                    raise SimError("INVALID_ARGS", '"paths" must be a list of text paths')
+                sources.append(path_of(item))
+            to = target()
+            if not sources:
+                raise SimError("INVALID_ARGS", '"paths" must name at least one file or folder')
+            if not to:
+                raise SimError("INVALID_ARGS", '"to" must name the archive to make')
+            plan: list[tuple[str, list[str], bool]] = []
+            names: set[str] = set()
+
+            def collect(segs: list[str], entry_name: str, here: str | None, depth: int) -> None:
+                if len(plan) >= self.archive_max_entries:
+                    raise SimError("INVALID_ARGS", f"more than {self.archive_max_entries} entries; zip fewer at a time")
+                if here == "file":
+                    plan.append((entry_name, segs, False))
+                    return
+                if depth >= self.archive_max_depth:
+                    raise SimError("INVALID_ARGS", "folders are nested too deeply to zip")
+                plan.append((entry_name + "/", segs, True))
+                for child in children(segs):
+                    collect(segs + [child], f"{entry_name}/{child}", kind(segs + [child]), depth + 1)
+
+            for source in sources:
+                if not source:
+                    raise SimError("INVALID_ARGS", 'a path in "paths" is empty; name a file or a folder inside the tree')
+                if len(to) >= len(source) and to[: len(source)] == source:
+                    raise SimError("INVALID_ARGS", "the archive cannot be made inside something it contains")
+                top = kind(source)
+                if top is None:
+                    raise not_found(source)
+                if source[-1] in names:
+                    raise SimError("INVALID_ARGS", f'two items are both called "{source[-1]}"; an archive could hold only one')
+                names.add(source[-1])
+                collect(source, source[-1], top, 0)
+            declared = sum(len(self._raw(store["/".join(segs)])) for _, segs, is_dir in plan if not is_dir)
+            if declared > self.archive_max_bytes:
+                raise SimError("INVALID_ARGS", f"that is more than {megabytes} MB; zip less at a time")
+            refuse_taken(to)
+            if make_folders(to[:-1]) is None:
+                raise SimError("CAPABILITY_UNAVAILABLE", 'could not make the folder that "to" sits in')
+            buffer = io.BytesIO()
+            files = packed = 0
+            with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+                for entry_name, segs, is_dir in plan:
+                    if is_dir:
+                        archive.writestr(entry_name, b"")
+                        continue
+                    data = self._raw(store["/".join(segs)])
+                    archive.writestr(entry_name, data)
+                    files += 1
+                    packed += len(data)
+            store["/".join(to)] = buffer.getvalue()
+            return {"files": files, "bytes": packed}
+
+        # unzip: the archive is untrusted. Read it once without writing anything, then write.
+        source = path_of(a.get("path"))
+        to = target()
+        if not source:
+            raise SimError("INVALID_ARGS", '"path" must name the archive to unpack')
+        here = kind(source)
+        if here is None:
+            raise not_found(source)
+        if here == "dir":
+            raise SimError("INVALID_ARGS", '"path" is a folder, not an archive')
+        try:
+            archive = zipfile.ZipFile(io.BytesIO(self._raw(store["/".join(source)])))
+        except zipfile.BadZipFile:
+            raise SimError("INVALID_ARGS", "the archive has no entries, or it is not a zip file") from None
+        unpack: list[tuple[list[str], bool, bytes]] = []
+        files_used: set[str] = set()
+        folders_used: set[str] = set()
+        unpacked = 0
+
+        def clash(inside: list[str], is_dir: bool) -> str | None:
+            for i in range(1, len(inside)):
+                prefix = "/".join(inside[:i])
+                if prefix in files_used:
+                    return prefix
+                folders_used.add(prefix)
+            key = "/".join(inside)
+            if is_dir:
+                if key in files_used:
+                    return key
+                folders_used.add(key)
+            else:
+                if key in files_used or key in folders_used:
+                    return key
+                files_used.add(key)
+            return None
+
+        def drain(info: Any, budget: int) -> bytes:
+            """What the entry really unpacks to, counted as it is read and never from the size the archive claims."""
+            out = bytearray()
+            try:
+                with archive.open(info) as handle:
+                    while True:
+                        chunk = handle.read(65536)
+                        if not chunk:
+                            break
+                        out += chunk
+                        if len(out) > budget:
+                            raise SimError("INVALID_ARGS", f"the archive unpacks to more than {megabytes} MB; nothing was unpacked")
+            except (zipfile.BadZipFile, RuntimeError, NotImplementedError, EOFError, zlib.error):
+                raise SimError("INVALID_ARGS", "that is not a readable zip archive; nothing was unpacked") from None
+            return bytes(out)
+
+        with archive:
+            for info in archive.infolist():
+                inside = self._archive_entry(info.filename)
+                if inside is None:
+                    raise SimError(
+                        "INVALID_ARGS",
+                        f'the archive has an entry ("{shown(info.filename)}") that points outside the folder; nothing was unpacked',
+                    )
+                is_dir = info.is_dir()
+                payload = b"" if is_dir else drain(info, self.archive_max_bytes - unpacked)
+                unpacked += len(payload)
+                if not inside:
+                    if not is_dir:
+                        raise SimError("INVALID_ARGS", "the archive has a file with no name; nothing was unpacked")
+                    continue
+                if len(unpack) >= self.archive_max_entries:
+                    raise SimError(
+                        "INVALID_ARGS",
+                        f"the archive holds more than {self.archive_max_entries} entries; nothing was unpacked",
+                    )
+                twice = clash(inside, is_dir)
+                if twice is not None:
+                    raise SimError(
+                        "INVALID_ARGS",
+                        f'the archive uses "{shown(twice)}" twice, or as both a file and a folder; nothing was unpacked',
+                    )
+                unpack.append((to + inside, is_dir, payload))
+        if not unpack:
+            raise SimError("INVALID_ARGS", "the archive has no entries, or it is not a zip file")
+        for segs, is_dir, _payload in unpack:
+            for depth in range(1, len(segs)):
+                above = kind(segs[:depth])
+                if above is None:
+                    break
+                if above == "file":
+                    raise SimError(
+                        "INVALID_ARGS",
+                        f'"{shown("/".join(segs[:depth]))}" is a file, so a folder cannot go there; nothing was unpacked',
+                    )
+            there = kind(segs)
+            if there is None:
+                continue
+            name = shown("/".join(segs))
+            if is_dir:
+                if there == "file":
+                    raise SimError("INVALID_ARGS", f'"{name}" is a file, so a folder cannot go there; nothing was unpacked')
+                continue
+            if there == "dir":
+                raise SimError("INVALID_ARGS", f'"{name}" is a folder, so a file cannot go there; nothing was unpacked')
+            if not overwrite:
+                raise SimError(
+                    "INVALID_ARGS",
+                    f'"{name}" already exists; pass overwrite=true to replace it; nothing was unpacked',
+                )
+        files = written = 0
+        for segs, is_dir, payload in unpack:
+            if is_dir:
+                make_folders(segs)
+                continue
+            make_folders(segs[:-1])
+            store["/".join(segs)] = payload
+            files += 1
+            written += len(payload)
+        return {"files": files, "bytes": written}
 
     def _net_ws(self, method: str, a: dict) -> Any:
         url = a.get("url", "")

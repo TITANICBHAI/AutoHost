@@ -22,6 +22,12 @@ object SharedFilesPolicy {
     const val MAX_TRANSFER_BYTES = 5 * 1024 * 1024 // 5 MB per op
     const val MAX_LIST_ENTRIES = 2_000
 
+    /** INT-G4: an archive is untrusted data, so zip and unzip are bounded in entries, unpacked bytes and depth. */
+    const val MAX_ARCHIVE_ENTRIES = 1_000
+    const val MAX_ARCHIVE_BYTES = 256L * 1024 * 1024
+    const val MAX_ARCHIVE_DEPTH = 32
+    const val MAX_ZIP_PATHS = 200
+
     sealed class TreeVerdict {
         /** The named tree is granted — carries the exact granted URI string. */
         data class Allowed(val treeUri: String) : TreeVerdict()
@@ -57,6 +63,20 @@ object SharedFilesPolicy {
         if (segments.any { it == "." || it == ".." }) return null
         if (segments.any { it.length > 255 }) return null
         return segments
+    }
+
+    /**
+     * INT-G4: where an archive entry lands, relative to the folder the archive is unpacked into. A leading "./" and a
+     * trailing "/" are dropped. Null when the name could point outside that folder (.. , absolute, a backslash, a
+     * colon, an over-long part). An empty list means the entry names the folder itself; the caller skips that for a
+     * directory entry and refuses it for a file.
+     */
+    fun archiveEntry(name: String): List<String>? {
+        if (name.startsWith("/")) return null
+        var clean = name.removeSuffix("/")
+        while (clean.startsWith("./")) clean = clean.removePrefix("./")
+        if (clean == ".") clean = ""
+        return safeRelative(clean)
     }
 
     /** Reads over the cap are truncated and reported honestly; callers decide whether to fail. */
