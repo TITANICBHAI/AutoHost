@@ -1,4 +1,4 @@
-# CI digest - run 130 - branch work/s02-green - commit f58c279
+# CI digest - run 131 - branch work/s02-green - commit 875f78f
 tests step outcome: success
 
 ## Verdict: GREEN - 2401 tests ran, 0 failed, 0 Kotlin compile errors, 0 failed Gradle tasks, 4 modules with no results
@@ -55,23 +55,23 @@ tests step outcome: success
 - slowest: 2.9 s ScreenshotsTest.the app walked on a phone sized screen is photographed [app]
 
 ## Style baseline (report only): 25948 ktlint/detekt findings
-- capabilities/app/src/main/kotlin/app/autohost/capabilities/app/AppManagePolicy.kt:9:1 Class body should not start with blank line
-- capabilities/app/src/main/kotlin/app/autohost/capabilities/app/AppManagePolicy.kt:13:58 A multiline expression should start on a new line
-- capabilities/app/src/main/kotlin/app/autohost/capabilities/app/AppManagePolicy.kt:13:58 Newline expected before expression body
-- capabilities/app/src/main/kotlin/app/autohost/capabilities/app/AppManagePolicy.kt:20:48 A multiline expression should start on a new line
-- capabilities/app/src/main/kotlin/app/autohost/capabilities/app/AppManagePolicy.kt:20:48 Newline expected before expression body
-- capabilities/app/src/main/kotlin/app/autohost/capabilities/app/AppManagePolicy.kt:27:49 A multiline expression should start on a new line
-- capabilities/app/src/main/kotlin/app/autohost/capabilities/app/AppManagePolicy.kt:27:49 Newline expected before expression body
-- capabilities/app/src/main/kotlin/app/autohost/capabilities/app/AppManageProvider.kt:3:1 Imports must be ordered in lexicographic order without any empty lines in-between with "java", "javax", "kotlin"
-- capabilities/app/src/main/kotlin/app/autohost/capabilities/app/AppManageProvider.kt:43:1 Class body should not start with blank line
-- capabilities/app/src/main/kotlin/app/autohost/capabilities/app/AppManageProvider.kt:54:1 Exceeded max line length (120) (cannot be auto-corrected)
-- capabilities/app/src/main/kotlin/app/autohost/capabilities/app/AppManageProvider.kt:54:80 Unnecessary long whitespace
-- capabilities/app/src/main/kotlin/app/autohost/capabilities/app/AppManageProvider.kt:61:32 Newline expected after opening parenthesis
-- capabilities/app/src/main/kotlin/app/autohost/capabilities/app/AppManageProvider.kt:61:48 Parameter should start on a newline
-- capabilities/app/src/main/kotlin/app/autohost/capabilities/app/AppManageProvider.kt:61:64 Newline expected before closing parenthesis
-- capabilities/app/src/main/kotlin/app/autohost/capabilities/app/AppManageProvider.kt:61:76 First line of body expression fits on same line as function signature
-- capabilities/app/src/main/kotlin/app/autohost/capabilities/app/AppManageProvider.kt:64:33 Newline expected after opening parenthesis
-- capabilities/app/src/main/kotlin/app/autohost/capabilities/app/AppManageProvider.kt:64:51 Parameter should start on a newline
-- capabilities/app/src/main/kotlin/app/autohost/capabilities/app/AppManageProvider.kt:64:67 Parameter should start on a newline
-- capabilities/app/src/main/kotlin/app/autohost/capabilities/app/AppManageProvider.kt:64:83 Newline expected before closing parenthesis
-- capabilities/app/src/main/kotlin/app/autohost/capabilities/app/AppManageProvider.kt:84:1 Exceeded max line length (120) (cannot be auto-corrected)
+- app/src/androidTest/kotlin/app/autohost/PythonRunEndToEndTest.kt:6:1 Unused import
+- app/src/androidTest/kotlin/app/autohost/PythonRunEndToEndTest.kt:11:1 Unused import
+- app/src/androidTest/kotlin/app/autohost/PythonRunEndToEndTest.kt:12:1 Unused import
+- app/src/androidTest/kotlin/app/autohost/PythonRunEndToEndTest.kt:32:1 Class body should not start with blank line
+- app/src/androidTest/kotlin/app/autohost/PythonRunEndToEndTest.kt:35:32 Newline expected after opening parenthesis
+- app/src/androidTest/kotlin/app/autohost/PythonRunEndToEndTest.kt:35:48 Parameter should start on a newline
+- app/src/androidTest/kotlin/app/autohost/PythonRunEndToEndTest.kt:35:62 Newline expected before closing parenthesis
+- app/src/androidTest/kotlin/app/autohost/PythonRunEndToEndTest.kt:54:61 A multiline expression should start on a new line
+- app/src/androidTest/kotlin/app/autohost/PythonRunEndToEndTest.kt:54:61 Newline expected before expression body
+- app/src/androidTest/kotlin/app/autohost/PythonRunEndToEndTest.kt:56:24 A multiline expression should start on a new line
+- app/src/androidTest/kotlin/app/autohost/PythonRunEndToEndTest.kt:66:1 Exceeded max line length (120) (cannot be auto-corrected)
+- app/src/androidTest/kotlin/app/autohost/PythonRunEndToEndTest.kt:68:22 A multiline expression should start on a new line
+- app/src/androidTest/kotlin/app/autohost/PythonRunEndToEndTest.kt:91:65 A multiline expression should start on a new line
+- app/src/androidTest/kotlin/app/autohost/PythonRunEndToEndTest.kt:91:65 Newline expected before expression body
+- app/src/androidTest/kotlin/app/autohost/PythonRunEndToEndTest.kt:93:24 A multiline expression should start on a new line
+- app/src/androidTest/kotlin/app/autohost/PythonRunEndToEndTest.kt:100:1 Exceeded max line length (120) (cannot be auto-corrected)
+- app/src/androidTest/kotlin/app/autohost/PythonRunEndToEndTest.kt:102:22 A multiline expression should start on a new line
+- app/src/androidTest/kotlin/app/autohost/PythonRunEndToEndTest.kt:123:39 Newline expected after opening parenthesis
+- app/src/androidTest/kotlin/app/autohost/PythonRunEndToEndTest.kt:123:56 Parameter should start on a newline
+- app/src/androidTest/kotlin/app/autohost/PythonRunEndToEndTest.kt:123:71 Parameter should start on a newline
