@@ -37,7 +37,7 @@ object GetStarted {
         ),
         GetStartedStep(
             StepId.NOTIFICATIONS, "Allow notification access",
-            "Only needed for tasks that read or answer notifications.",
+            "Only needed for tasks that read or answer notifications. Switch AutoHost on. If the switch is greyed out (Android 13 and newer), open AutoHost in App info, tap the three dots and choose Allow restricted settings.",
             Level.OPTIONAL, live.notificationAccessOn, "OPEN_NOTIFICATION_LISTENER_SETTINGS", "Open",
         ),
         GetStartedStep(

@@ -48,7 +48,7 @@ data class PhonePlan(
                     )
                     Readiness.Toggle.NOTIFICATION_ACCESS -> SetupStep(
                         t, "Allow notification access",
-                        "Lets tasks read and answer notifications.",
+                        "Lets tasks read and answer notifications. Switch AutoHost on in the list.",
                         "OPEN_NOTIFICATION_LISTENER_SETTINGS", n,
                     )
                     Readiness.Toggle.KEYBOARD -> SetupStep(

@@ -184,11 +184,16 @@
         </service>
 
         <!-- P8-01: notification listener (device.notifications, plan §6.1 W2). The system binds it
-             when the user grants notification access; posted/removed feed the EventHub. -->
+             when the user grants notification access; posted/removed feed the EventHub.
+             INT-K1: android:permission is what makes Android list the app on its Notification access screen; a
+             listener without it is skipped there, so the person could never switch it on. The permission can only be
+             held by the system, so exporting the service lets nobody else bind it. The label is the app name so the
+             entry is easy to find. -->
         <service
             android:name="app.autohost.capabilities.notifications.AutoHostNotificationListener"
-            android:exported="false"
-            android:label="AutoHost notification listener">
+            android:exported="true"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
             <intent-filter>
                 <action android:name="android.service.notification.NotificationListenerService" />
             </intent-filter>
