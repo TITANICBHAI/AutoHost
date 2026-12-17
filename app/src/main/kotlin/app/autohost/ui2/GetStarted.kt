@@ -40,10 +40,17 @@ object GetStarted {
             "Only needed for tasks that read or answer notifications. Switch AutoHost on. If the switch is greyed out (Android 13 and newer), open AutoHost in App info, tap the three dots and choose Allow restricted settings.",
             Level.OPTIONAL, live.notificationAccessOn, "OPEN_NOTIFICATION_LISTENER_SETTINGS", "Open",
         ),
+        // INT-K2: Android lists a keyboard in its switcher only after it is switched on in the keyboard list, so the step
+        // first asks for that and then for the choice. The action is the same; the fix button picks the right screen.
         GetStartedStep(
-            StepId.KEYBOARD, "Choose the AutoHost keyboard",
-            "Only needed for tasks that type text or use the clipboard in the background.",
-            Level.OPTIONAL, live.keyboardSelected, "SELECT_IME", "Choose",
+            StepId.KEYBOARD,
+            if (keyboardOn(live)) "Choose the AutoHost keyboard" else "Turn on the AutoHost keyboard",
+            if (keyboardOn(live)) {
+                "Only needed for tasks that type text or use the clipboard in the background. It has no keys of its own: to type yourself, tap Switch keyboard on its bar."
+            } else {
+                "Only needed for tasks that type text or use the clipboard in the background. Android needs it switched on in its keyboard list first: switch AutoHost Keyboard on, come back, then choose it."
+            },
+            Level.OPTIONAL, live.keyboardSelected, "SELECT_IME", if (keyboardOn(live)) "Choose" else "Turn on",
         ),
         GetStartedStep(
             StepId.AI_MODEL, "Add an AI model (your own key)",
@@ -56,6 +63,9 @@ object GetStarted {
             Level.RECOMMENDED, facts.hasTasks, "ADD_TASK", "Add",
         ),
     )
+
+    /** True once the keyboard is switched on in Android's keyboard list, whether or not it is the one in use. */
+    private fun keyboardOn(live: LiveAccess): Boolean = live.keyboardEnabled || live.keyboardSelected
 
     fun requiredLeft(steps: List<GetStartedStep>): Int = steps.count { it.level == Level.REQUIRED && !it.done }
 

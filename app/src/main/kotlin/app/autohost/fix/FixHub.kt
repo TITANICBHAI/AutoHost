@@ -7,6 +7,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import app.autohost.capabilities.ime.ImeSetup
 import app.autohost.capabilities.notifications.AutoHostNotificationListener
 
 /**
@@ -71,9 +72,19 @@ object FixHub {
     fun launch(activity: Activity, action: String, taskId: String? = null, requestCode: Int = 4100): Boolean {
         if (action in IN_APP_ROUTES) return true // navigator handles it; nothing to launch here
         if (action == "SELECT_IME") {
+            // INT-K2: Android's switcher lists only keyboards that are switched on. A keyboard that never was cannot be
+            // chosen there, so the first press opens the keyboard list and the next one the switcher.
             val imm = activity.getSystemService(Context.INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager
-            imm?.showInputMethodPicker()
-            return true
+            val enabled = imm?.enabledInputMethodList.orEmpty().map { it.packageName }
+            val chosen = Settings.Secure.getString(activity.contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)
+            return when (ImeSetup.state(enabled, chosen, activity.packageName)) {
+                ImeSetup.State.NOT_ON -> start(activity, Intent(Settings.ACTION_INPUT_METHOD_SETTINGS), requestCode)
+                ImeSetup.State.ON -> {
+                    imm?.showInputMethodPicker()
+                    true
+                }
+                ImeSetup.State.CHOSEN -> true
+            }
         }
         val intent = intent(activity, action, taskId) ?: return false
         if (start(activity, intent, requestCode)) return true

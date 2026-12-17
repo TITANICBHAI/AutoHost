@@ -61,4 +61,13 @@ class PhonePlanTest {
     @Test fun `every verdict has a plain line`() {
         Verdict.entries.forEach { assertTrue(it.line().isNotBlank()) }
     }
+
+    @Test fun `the keyboard step asks to switch it on before choosing it`() {
+        val off = PhonePlan.build(LiveAccess(), 30).steps.single { it.toggle == Readiness.Toggle.KEYBOARD }
+        assertTrue(off.title.startsWith("Turn on"))
+        val on = PhonePlan.build(LiveAccess(keyboardEnabled = true), 30).steps.single { it.toggle == Readiness.Toggle.KEYBOARD }
+        assertTrue(on.title.startsWith("Choose"))
+        assertEquals("SELECT_IME", off.fixAction)
+        assertEquals("SELECT_IME", on.fixAction)
+    }
 }

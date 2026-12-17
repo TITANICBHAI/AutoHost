@@ -77,6 +77,8 @@ data class LiveAccess(
     val secureSettingsGranted: Boolean = false,
     val unsafeSwitchesOn: Set<String> = emptySet(),
     val batteryExempt: Boolean = false,
+    /** INT-K2: the AutoHost keyboard is switched on in the system's keyboard list (it may or may not be the one in use). */
+    val keyboardEnabled: Boolean = false,
 )
 
 /** The answer shown next to a feature: ready, will ask, needs one setup step, or needs the optional advanced access. */

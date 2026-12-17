@@ -85,7 +85,8 @@ object ImeBridge {
 /** Pure mapping from a boolean "is selected" to the availability decision (unit-tested). */
 object ImeSelector {
     const val SETUP_REASON = "IME_NOT_SELECTED"
-    const val FIX_ACTION = "OPEN_IME_PICKER"
+    // INT-K2: this was "OPEN_IME_PICKER", a name the app never routed; FixHub handles "SELECT_IME" (the other keyboard users already say it).
+    const val FIX_ACTION = "SELECT_IME"
 
     fun isAutoHostSelected(ourId: String?): Boolean {
         val selected = ourId ?: return false

@@ -51,11 +51,19 @@ data class PhonePlan(
                         "Lets tasks read and answer notifications. Switch AutoHost on in the list.",
                         "OPEN_NOTIFICATION_LISTENER_SETTINGS", n,
                     )
-                    Readiness.Toggle.KEYBOARD -> SetupStep(
-                        t, "Choose the AutoHost keyboard",
-                        "Lets tasks type text reliably and use the clipboard in the background.",
-                        "SELECT_IME", n,
-                    )
+                    Readiness.Toggle.KEYBOARD -> {
+                        // INT-K2: switched on first (Android's keyboard list), then chosen (its switcher).
+                        val on = live.keyboardEnabled || live.keyboardSelected
+                        SetupStep(
+                            t, if (on) "Choose the AutoHost keyboard" else "Turn on the AutoHost keyboard",
+                            if (on) {
+                                "Lets tasks type text reliably and use the clipboard in the background. It has no keys of its own; its bar has a button back to your keyboard."
+                            } else {
+                                "Lets tasks type text reliably and use the clipboard in the background. Switch it on in Android's keyboard list first, then come back and choose it."
+                            },
+                            "SELECT_IME", n,
+                        )
+                    }
                 }
             }
             val advanced = groups.flatMap { it.rows }.any { it.verdict == Verdict.NEEDS_ADVANCED }

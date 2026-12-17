@@ -51,4 +51,23 @@ class GetStartedTest {
         assertEquals(steps.count { it.done }, done)
         assertEquals(setOf("OPEN_ACCESSIBILITY_SETTINGS", "BATTERY_EXEMPTION", "OPEN_NOTIFICATION_LISTENER_SETTINGS", "SELECT_IME", "OPEN_AI_SETTINGS", "ADD_TASK"), steps.map { it.action }.toSet())
     }
+
+    @Test fun `the keyboard step asks to turn it on first and to choose it second`() {
+        val off = GetStarted.steps(LiveAccess(), SetupFacts()).single { it.id == StepId.KEYBOARD }
+        assertEquals("Turn on", off.button)
+        assertTrue(off.title.startsWith("Turn on"))
+        assertFalse(off.done)
+        val on = GetStarted.steps(LiveAccess(keyboardEnabled = true), SetupFacts()).single { it.id == StepId.KEYBOARD }
+        assertEquals("Choose", on.button)
+        assertTrue(on.title.startsWith("Choose"))
+        assertFalse(on.done)
+        assertEquals("SELECT_IME", off.action)
+        assertEquals("SELECT_IME", on.action)
+    }
+
+    @Test fun `choosing the keyboard finishes its step`() {
+        val chosen = GetStarted.steps(LiveAccess(keyboardSelected = true), SetupFacts()).single { it.id == StepId.KEYBOARD }
+        assertTrue(chosen.done)
+        assertEquals("Choose", chosen.button)
+    }
 }
