@@ -429,9 +429,10 @@ class AppGraph(val application: Application) {
         val anyUrlOk: Boolean = false,
     )
 
-    @Volatile
-    var aiFacts = AiFactsSnapshot()
-        private set
+    /** INT-L0: the facts sit in a holder that keeps the answer of the read that STARTED last (see LatestWins). */
+    private val aiFactsHolder = app.autohost.ai.LatestWins(AiFactsSnapshot())
+
+    val aiFacts: AiFactsSnapshot get() = aiFactsHolder.value
 
     /**
      * P14-06: recomputes the AI facts from the settings screen's state. Fail-closed: no facts
@@ -446,6 +447,23 @@ class AppGraph(val application: Application) {
     }
 
     suspend fun refreshAiFacts(enabled: Boolean, profiles: List<app.autohost.core.llm.ProviderProfile>, cleartextLoopback: Boolean) {
+        val ticket = aiFactsHolder.start()
+        aiFactsHolder.publish(ticket, aiFactsFor(enabled, profiles))
+    }
+
+    /**
+     * INT-L0: reads the saved AI settings (the master switch and the models) once, when the app starts. The facts used to stay
+     * blank, which means everything off, until the AI settings screen had been opened, so after a restart the Agent tab said AI
+     * was off and refused to start. A refresh from the AI settings screen that starts later always wins over this read, even
+     * when this one finishes after it. Public so a test can run it.
+     */
+    suspend fun loadAiFactsFromSettings() {
+        val ticket = aiFactsHolder.start()
+        val enabled = data.settings.bool(app.autohost.ai.AppProfileStore.SETTING_ENABLED)
+        aiFactsHolder.publish(ticket, aiFactsFor(enabled, aiProfileStore.loadProfiles()))
+    }
+
+    private suspend fun aiFactsFor(enabled: Boolean, profiles: List<app.autohost.core.llm.ProviderProfile>): AiFactsSnapshot {
         val anyKey = profiles.any { aiProfileStore.hasApiKey(it.id) }
         val urlEnv = app.autohost.core.llm.BaseUrlValidator.UrlEnv(
             cleartextLoopbackEnabled = loopbackCleartextAllowed(),
@@ -455,7 +473,7 @@ class AppGraph(val application: Application) {
             app.autohost.core.llm.BaseUrlValidator.validate(it.baseUrl, urlEnv) is
                 app.autohost.core.llm.BaseUrlValidator.Verdict.Accepted
         }
-        aiFacts = AiFactsSnapshot(enabled = enabled, anyProfileReady = anyKey, anyUrlOk = anyUrl)
+        return AiFactsSnapshot(enabled = enabled, anyProfileReady = anyKey, anyUrlOk = anyUrl)
     }
 
     /** The one ProfileStore over the settings repo + SecretStore (the screen and the facts share it). */
@@ -1456,6 +1474,16 @@ class AppGraph(val application: Application) {
         AndroidSystemState.init(application)
         // P9-08: the exclusive-session toggle loads async; a11y reconnects close any live session.
         appScope.launch { loadUiAutomationToggle() }
+        // INT-L0: the AI facts come from the saved settings at start (they stayed blank until AI settings had been opened)
+        appScope.launch {
+            try {
+                loadAiFactsFromSettings()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                AhLog.e("app", "reading the saved AI settings failed: ${e.javaClass.name}") // the facts stay blank: fail closed
+            }
+        }
         appScope.launch {
             app.autohost.capabilities.a11y.A11yBridge.service.collect { service ->
                 uiAutomationController.onA11yEvent(service != null)
