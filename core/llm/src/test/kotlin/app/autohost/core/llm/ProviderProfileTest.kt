@@ -40,4 +40,36 @@ class ProviderProfileTest {
         assertTrue(on.sendScreenshots)
         assertEquals(off, on.copy(sendScreenshots = false))
     }
+
+    // INT-L1 (ADR-113): the per-provider switch that lets Python scripts ask that model
+
+    @Test
+    fun `scripts may not use a model unless the person turned that on`() {
+        assertFalse(profile().allowScripts)
+    }
+
+    @Test
+    fun `a profile saved before the scripts switch existed loads with it off`() {
+        val old = """{"id":"p1","label":"L","baseUrl":"https://api.example.com/v1","model":"m","sendScreenshots":true}"""
+        val loaded = ProviderProfile.decode(old)
+        assertFalse(loaded.allowScripts)
+        assertTrue("the pictures switch it did have is kept", loaded.sendScreenshots)
+    }
+
+    @Test
+    fun `the scripts switch survives a save and a load, one profile at a time`() {
+        val back = ProviderProfile.decodeAll(
+            ProviderProfile.encodeAll(listOf(profile("p1").copy(allowScripts = true), profile("p2"))),
+        )
+        assertEquals(listOf(true, false), back.map { it.allowScripts })
+    }
+
+    @Test
+    fun `the scripts switch and the pictures switch do not move each other`() {
+        val scripts = profile().copy(allowScripts = true)
+        assertFalse(scripts.sendScreenshots)
+        val both = scripts.copy(sendScreenshots = true)
+        assertTrue(both.allowScripts)
+        assertEquals(scripts, both.copy(sendScreenshots = false))
+    }
 }

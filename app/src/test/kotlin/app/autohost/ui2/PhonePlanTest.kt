@@ -52,6 +52,13 @@ class PhonePlanTest {
         assertEquals("OPEN_INSECURE_SWITCH", PhonePlan.fixActionFor(FeatureCatalog.need("device.sms")!!, live))
     }
 
+    @Test fun `the AI model switch opens AI settings and the other switches open Settings`() {
+        val ai = FeatureCatalog.need("ai.llm")!!
+        assertEquals("OPEN_AI_SETTINGS", PhonePlan.fixActionFor(ai, LiveAccess()))
+        assertNull("nothing to press once a model is ready for scripts", PhonePlan.fixActionFor(ai, LiveAccess(unsafeSwitchesOn = setOf("ai.llm"))))
+        assertEquals("OPEN_INSECURE_SWITCH", PhonePlan.fixActionFor(FeatureCatalog.need("net.reverse")!!, LiveAccess()))
+    }
+
     @Test fun `routes follow the phone's android version and never put a computer first`() {
         val plan = PhonePlan.build(LiveAccess(), 29)
         assertEquals(AccessRoute.ROOT, plan.routes.first().route)

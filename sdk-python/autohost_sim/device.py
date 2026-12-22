@@ -36,12 +36,13 @@ class VirtualClock:
 
 class SimError(Exception):
     def __init__(self, code: str, message: str = "", retryable: bool | None = None,
-                 fix_action: str | None = None) -> None:
+                 fix_action: str | None = None, reason: str | None = None) -> None:
         super().__init__(message or code)
         self.code = code
         self.message = message or code
         self.retryable = retryable
         self.fix_action = fix_action
+        self.reason = reason  # a reason code from schemas/errors.json (INT-L1: the model failures carry one)
 
 
 _CAPABILITIES = ["device.ui", "device.app", "device.screenshot", "device.screen", "device.ime", "net.http",
@@ -125,6 +126,12 @@ class FakeDevice:
         self.settings_table: dict = {}
         self.chain_results: dict[str, dict] = {}
         self.chain_calls: list[dict] = []  # every tasks.run call a script made, arguments included
+        # INT-L1: ai.llm.chat. `llm_replies` is what the model answers next, in order: a str, a dict {text, truncated?,
+        # prompt_tokens?, completion_tokens?}, or a SimError (see llm_failure). `llm_calls` records the questions that passed the
+        # host's checks, the way the host would have put them to the model; `llm_used` is what the run's allowance counts.
+        self.llm_replies: list = []
+        self.llm_calls: list[dict] = []
+        self.llm_used = 0
         # INT-G3: the tasks the grant names that are installed, as tasks.run list/read show them:
         # id -> {"name": str, "description": str (optional), "inputs": {name: default} (optional, a flow's env)}
         self.task_catalog: dict[str, dict] = {}
@@ -1139,6 +1146,7 @@ class FakeDevice:
             "device.audio": self._device_audio, "device.power": self._device_power,
             "ui.overlay": self._ui_overlay, "device.settings": self._device_settings,
             "tasks.run": self._tasks_run, "android.api.direct": self._android_direct,
+            "ai.llm": self._ai_llm,
             "device.shell": self._device_shell,
             "device.app.manage": self._device_app_manage, "device.logcat": self._device_logcat,
             "device.radio": self._device_radio, "device.display": self._device_display,
@@ -1987,6 +1995,86 @@ class FakeDevice:
         if isinstance(outcome, SimError):
             raise outcome
         return {"run_id": f"chain-{len(self.chain_results)}", **outcome}
+
+    # ---- INT-L1 (ADR-113): ai.llm — a script asks the person's chosen model one question ----------
+
+    LLM_MAX_CHARS = 20_000        # prompt + system together (UTF-16 units, as the host counts them)
+    LLM_MAX_PER_RUN = 20
+    LLM_MAX_PER_TASK_PER_HOUR = 60  # not simulated: one simulated run never lasts an hour of questions
+    LLM_DEFAULT_TOKENS, LLM_MIN_TOKENS, LLM_MAX_TOKENS = 512, 1, 2048
+
+    @staticmethod
+    def llm_failure(kind: str) -> SimError:
+        """The error the host gives when the model cannot answer. Queue it in `llm_replies` to see how a script copes.
+
+        kind: ai_off, no_model, auth, rate_limited, unreachable, context_overflow, filtered, bad_response.
+        """
+        code, message, reason, fix = {
+            "ai_off": ("NEEDS_SETUP", "AI features are turned off (Settings > AI features)",
+                       "AI_DISABLED", "OPEN_AI_SETTINGS"),
+            "no_model": ("NEEDS_SETUP", "no AI model is set up for scripts (turn on \"Let scripts use this model\" "
+                         "for one model in AI features)", "AI_NOT_CONFIGURED", "OPEN_AI_SETTINGS"),
+            "auth": ("NEEDS_SETUP", "the AI model refused the saved key", "MODEL_AUTH", "OPEN_AI_SETTINGS"),
+            "rate_limited": ("RATE_LIMITED", "the AI model is busy; try again later", "MODEL_RATE_LIMITED", None),
+            "unreachable": ("CAPABILITY_UNAVAILABLE", "the AI model could not be reached", "MODEL_UNREACHABLE", None),
+            "context_overflow": ("INVALID_ARGS", "the question is too long for this AI model",
+                                 "MODEL_CONTEXT_OVERFLOW", None),
+            "filtered": ("INVALID_ARGS", "the AI model declined to answer", "MODEL_FILTERED", None),
+            "bad_response": ("INTERNAL", "the AI model's answer could not be read", "MODEL_BAD_RESPONSE", None),
+        }[kind]
+        return SimError(code, message, fix_action=fix, reason=reason)
+
+    @staticmethod
+    def _utf16_len(text: str) -> int:
+        return len(text.encode("utf-16-le")) // 2
+
+    def _ai_llm(self, method: str, a: dict) -> Any:
+        if method != "chat":
+            raise SimError("INVALID_ARGS", f"unknown ai.llm method '{method}'")
+        if "ai.llm" not in self.grants:
+            raise SimError("PERMISSION_DENIED", "the run has no ai.llm grant (ask for it in the script's permissions)",
+                           fix_action="OPEN_PERMISSION_REVIEW")
+        prompt = a.get("prompt")
+        if not isinstance(prompt, str) or not prompt.strip():
+            raise SimError("INVALID_ARGS", "\"prompt\" is required and must be text")
+        system = a.get("system")
+        if system is not None and not isinstance(system, str):
+            raise SimError("INVALID_ARGS", "\"system\" must be text")
+        system = system if system and system.strip() else None
+        if self._utf16_len(prompt) + (self._utf16_len(system) if system else 0) > self.LLM_MAX_CHARS:
+            raise SimError("INVALID_ARGS", f"\"prompt\" and \"system\" together are limited to {self.LLM_MAX_CHARS} characters")
+        max_tokens = self.LLM_DEFAULT_TOKENS
+        if a.get("max_tokens") is not None:
+            wanted = a["max_tokens"]
+            if isinstance(wanted, bool) or not isinstance(wanted, int):
+                raise SimError("INVALID_ARGS", "\"max_tokens\" must be a whole number")
+            max_tokens = max(self.LLM_MIN_TOKENS, min(self.LLM_MAX_TOKENS, wanted))
+        temperature = a.get("temperature")
+        if temperature is not None:
+            if (isinstance(temperature, bool) or not isinstance(temperature, (int, float))
+                    or not 0 <= temperature <= 2):
+                raise SimError("INVALID_ARGS", "\"temperature\" must be a number from 0 to 2")
+            temperature = float(temperature)
+        if self.llm_used >= self.LLM_MAX_PER_RUN:
+            raise SimError("RATE_LIMITED", f"too many questions to the AI model (at most {self.LLM_MAX_PER_RUN} in one "
+                           f"run and {self.LLM_MAX_PER_TASK_PER_HOUR} per task in an hour)")
+        if not self.llm_replies:
+            raise SimError("INTERNAL", "the simulator has no AI reply queued (add one to device.llm_replies)")
+        self.llm_calls.append({"prompt": prompt, "system": system, "max_tokens": max_tokens, "temperature": temperature})
+        outcome = self.llm_replies.pop(0)
+        if isinstance(outcome, SimError):
+            # a question that never went out (AI features off, no model for scripts) does not use the allowance
+            if outcome.reason not in ("AI_DISABLED", "AI_NOT_CONFIGURED"):
+                self.llm_used += 1
+            raise outcome
+        self.llm_used += 1
+        if isinstance(outcome, str):
+            outcome = {"text": outcome}
+        reply: dict = {"text": str(outcome.get("text", "")), "truncated": bool(outcome.get("truncated", False))}
+        for key in ("prompt_tokens", "completion_tokens"):
+            if outcome.get(key) is not None:
+                reply[key] = int(outcome[key])
+        return reply
 
     def _android_direct(self, method: str, a: dict) -> Any:
         if method != "authorize":

@@ -51,6 +51,7 @@
 | `device.telephony` | T0 | 29 | Call state read and dialer-owned calls (ACTION_CALL — the user sees and can cancel the dialer). DANGEROUS; full flavor only; needs the grant AND the telephony switch; premium/short-code rails like device.sms. | `call_state`, `place_call` | device.telephony.read, device.telephony.place_call |
 | `net.socket` | T0 | 29 | Raw TCP client + one-shot UDP send/recv with the net.http-style domain allowlist, byte caps and run-scoped handles. Tasks initiate; listeners stay net.server's job. | `tcp_connect`, `tcp_send`, `tcp_recv`, `tcp_close`, `udp_send`, `udp_recv` | net.socket |
 | `net.reverse` | T0 | 29 | The device dials OUT to a control/reporting host (plan 6.5): nothing listens on the device. Token rides the first frame (never the URL); plain ws:// only for localhost, wss:// otherwise. Off by default: needs the net.reverse grant AND the net_reverse switch. | `open`, `send`, `recv`, `close` | net.reverse |
+| `ai.llm` | host | 29 | Ask the AI model the person chose for scripts one question and get its answer as text. One turn only: no tools, no pictures, no history. Needs AI features on and exactly one model with "Let scripts use this model" switched on; the script cannot pick the model or see keys; calls are capped per run and per hour. The answer is untrusted text. | `chat` | ai.llm |
 
 ## Host events
 

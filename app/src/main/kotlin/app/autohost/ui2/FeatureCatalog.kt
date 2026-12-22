@@ -18,7 +18,10 @@ enum class Need {
     /** The person picks a folder (system picker); the task only sees what was picked. */
     PICK,
 
-    /** Off by default; a switch in Settings → Security turns it on (and the task must still be granted it). */
+    /**
+     * Off by default; a switch turns it on (and the task must still be granted it). Almost all of them are in Settings → Security;
+     * "ask your AI model" (`ai.llm`) is switched per model in AI features instead.
+     */
     SWITCH,
 
     /** Optional advanced access (Shizuku, root, ADB). The rest of the app works without it. */
@@ -38,6 +41,7 @@ enum class FeatureGroup(val title: String, val blurb: String) {
     INTERNET("Internet", "Web requests, sockets, webhooks, remote control."),
     WEB("Web pages", "Automate pages in a visible browser."),
     SEE("Read the screen", "Text, QR codes and images on the screen."),
+    AI("Ask your AI", "Let a Python script put one question to the AI model you chose."),
     CHAIN("Chain and schedule", "Start other tasks, ask you something, adjust the next run."),
     SYSTEM("System settings", "Change phone settings."),
     ADVANCED("Advanced device control", "Shell, install apps, radios, display, logs, mock location."),
@@ -48,6 +52,13 @@ enum class FeatureGroup(val title: String, val blurb: String) {
 data class CapabilityNeed(val capabilityId: String, val group: FeatureGroup, val title: String, val need: Need)
 
 object FeatureCatalog {
+
+    /**
+     * INT-L1 (ADR-113): the one [Need.SWITCH] capability that has no Settings → Security switch. The broker's insecure-feature
+     * check has no gate for it and would call it allowed, so the phone-state reader takes it from the AI facts instead (a model
+     * the person let scripts use, with its key and a valid address).
+     */
+    const val AI_LLM: String = "ai.llm"
 
     val all: List<CapabilityNeed> = listOf(
         CapabilityNeed("device.intent", FeatureGroup.CONTROL_APPS, "Open links, settings and screens", Need.READY),
@@ -86,6 +97,7 @@ object FeatureCatalog {
         CapabilityNeed("browser.webview", FeatureGroup.WEB, "Visible in-app browser", Need.READY),
         CapabilityNeed("browser.cdp", FeatureGroup.WEB, "Chrome DevTools control", Need.ADVANCED),
         CapabilityNeed("vision", FeatureGroup.SEE, "Read text, QR codes, images", Need.TOGGLE),
+        CapabilityNeed(FeatureCatalog.AI_LLM, FeatureGroup.AI, "Ask your AI model", Need.SWITCH),
         CapabilityNeed("tasks.run", FeatureGroup.CHAIN, "Start another task", Need.READY),
         CapabilityNeed("schedule.self", FeatureGroup.CHAIN, "Adjust the next run", Need.READY),
         CapabilityNeed("ui.prompt", FeatureGroup.CHAIN, "Ask you something", Need.READY),

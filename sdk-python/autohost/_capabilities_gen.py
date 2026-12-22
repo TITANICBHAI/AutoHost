@@ -3773,5 +3773,44 @@ CATALOG = [
     "tiers": [
       "T0"
     ]
+  },
+  {
+    "androidAccess": [],
+    "id": "ai.llm",
+    "methods": [
+      {
+        "description": "Send one prompt (and an optional system line) to the chosen model and wait for its answer. At most 20000 characters in all; max_tokens is clamped to 1..2048 (default 512).",
+        "errors": [
+          "INVALID_ARGS",
+          "PERMISSION_DENIED",
+          "NEEDS_SETUP",
+          "RATE_LIMITED",
+          "CAPABILITY_UNAVAILABLE",
+          "INTERNAL"
+        ],
+        "name": "chat",
+        "params": {
+          "max_tokens": "int? (default 512, clamped to 1..2048)",
+          "prompt": "string",
+          "system": "string?",
+          "temperature": "double? (0..2)"
+        },
+        "requires": "ai.llm",
+        "returns": "{text:string, truncated:bool, prompt_tokens?:int, completion_tokens?:int}",
+        "risk": "medium",
+        "timeoutMs": 120000
+      }
+    ],
+    "minSdk": 29,
+    "permissions": [
+      {
+        "id": "ai.llm",
+        "scope": {}
+      }
+    ],
+    "summary": "Ask the AI model the person chose for scripts one question and get its answer as text. One turn only: no tools, no pictures, no history. Needs AI features on and exactly one model with \"Let scripts use this model\" switched on; the script cannot pick the model or see keys; calls are capped per run and per hour. The answer is untrusted text.",
+    "tiers": [
+      "host"
+    ]
   }
 ]

@@ -42,5 +42,20 @@ class AiFactsAtStartTest {
         assertFalse(graph.aiFacts.enabled)
         assertFalse(graph.aiFacts.anyProfileReady)
         assertFalse(graph.aiFacts.anyUrlOk)
+        assertFalse(graph.aiFacts.scriptsModelReady)
+    }
+
+    @Test fun `a model scripts may use is not ready for scripts until its key is saved`() {
+        // INT-L1: the saved key needs the Android keystore, which this test does not use, so only the "no key" side is pinned here.
+        val graph = app.graph
+        val forScripts = profile.copy(egressAcceptedAtMs = 1L, allowScripts = true)
+        runBlocking {
+            graph.data.settings.setBool(AppProfileStore.SETTING_ENABLED, true)
+            graph.data.settings.setString(AppProfileStore.SETTING_PROVIDERS, ProviderProfile.encodeAll(listOf(forScripts)))
+            graph.loadAiFactsFromSettings()
+        }
+        assertTrue(graph.aiFacts.enabled)
+        assertTrue(graph.aiFacts.anyUrlOk)
+        assertFalse("no key was saved", graph.aiFacts.scriptsModelReady)
     }
 }

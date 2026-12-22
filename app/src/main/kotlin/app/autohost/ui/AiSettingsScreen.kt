@@ -181,6 +181,23 @@ fun AiSettingsScreen(
                             onCheckedChange = { on -> state.setScreenshots(profile.id, on) },
                         )
                     }
+                    // INT-L1 (ADR-113): off by default. Only one model can have it on, so a script never chooses a model.
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Let scripts use this model", style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                "Off unless you turn it on. A Python script you gave the \"Ask your AI model\" permission can then send " +
+                                    "one question at a time, with whatever the script puts in it, to this provider and read the answer. " +
+                                    "Only one model can have this on. Scripts never see your key and never pick the model.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(
+                            checked = profile.allowScripts,
+                            onCheckedChange = { on -> state.setScripts(profile.id, on) },
+                        )
+                    }
                     OutlinedButton(onClick = { scope.launch { state.testConnection(profile.id) } }) {
                         Text("test connection")
                     }
@@ -270,9 +287,15 @@ private fun DisclosureCard(onAccept: () -> Unit, onDecline: () -> Unit) {
             style = MaterialTheme.typography.bodySmall,
         )
         Text(
-            "Never sent: screenshots (unless you enable them per provider), password text, API keys " +
+            "The agent never sends: screenshots (unless you enable them per provider), password text, API keys " +
                 "or secrets, run tokens, clipboard, notification contents, your installed-app list, " +
-                "and anything from a blocked app. Logs and audit carry sizes and counts, not content.",
+                "or anything from a blocked app. Logs and audit carry sizes and counts, not content.",
+            style = MaterialTheme.typography.bodySmall,
+        )
+        // INT-L1: a script's question is different: the script writes it, so the list above does not limit it.
+        Text(
+            "Scripts are separate: if you switch on \"Let scripts use this model\" for a model, a script you allowed sends " +
+                "whatever it puts in its question to that provider, and that can include anything the script itself may read.",
             style = MaterialTheme.typography.bodySmall,
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

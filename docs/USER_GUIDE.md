@@ -155,6 +155,20 @@ Logs and the AI audit trail carry sizes and counts, not content. A full step-by-
 is kept only if you turn `keep_transcript` on for a run, and then only inside that run's folder,
 redacted; exporting it in a `.aarun` bundle is always your explicit choice.
 
+The lists above are about the agent. A script that asks the model is different, below.
+
+### Scripts that ask the model
+
+A Python script can ask the model you choose one question at a time (`llm.chat`). This is off by default. To allow it:
+switch AI features on, open the model you want, turn on **Let scripts use this model** (only one model can have it on),
+and give the task the permission it asks for, **Ask your AI model**. A script cannot choose the model, see your key, attach a
+picture or keep a conversation going.
+
+**What leaves the phone** is whatever the script put into its question, and that can include anything the script itself is
+allowed to read (for example the text of notifications, if you gave it that permission). The answer goes back to the script.
+AutoHost does not store or log the question or the answer; a script can do that itself. Limits: 20 questions per run and
+60 per task in an hour.
+
 ### Action results: `effect` and `retry_if_no_change`
 
 Every `device.ui` action result tells you what actually happened, not just that a call was

@@ -35,6 +35,12 @@ data class ProviderProfile(
      * text-only model answers HTTP 400.
      */
     val sendScreenshots: Boolean = false,
+    /**
+     * INT-L1 (ADR-113): the person lets Python scripts ask THIS model (`ai.llm`, `llm.chat`). Off by default, and separate from
+     * [egressAcceptedAtMs] (the text consent every use of the model needs) and from [sendScreenshots]. Only one model may have it
+     * on at a time (the AI settings screen turns the others off), so a script never chooses a model: it gets this one.
+     */
+    val allowScripts: Boolean = false,
 ) {
     init {
         require(ID_REGEX.matches(id)) { "profile id must match $ID_REGEX" }

@@ -136,6 +136,25 @@ class AiSettingsState(private val keys: KeyStore, private val tester: Connection
         model = model.copy(profiles = model.profiles.map { if (it.id == profileId) it.copy(sendScreenshots = on) else it })
     }
 
+    /**
+     * INT-L1 (ADR-113): lets Python scripts ask this model (`ai.llm`). Only one model may have it on: turning it on for one
+     * turns it off for every other, so a script never has to choose between models and never can. Turning it off touches no
+     * other model. A switch for no model changes nothing. It is the profile's own field, so it is saved with the profile and a
+     * deleted model takes it along.
+     */
+    fun setScripts(profileId: String, on: Boolean) {
+        if (model.profiles.none { it.id == profileId }) return
+        model = model.copy(
+            profiles = model.profiles.map { p ->
+                when {
+                    p.id == profileId -> p.copy(allowScripts = on)
+                    on -> p.copy(allowScripts = false)
+                    else -> p
+                }
+            },
+        )
+    }
+
     fun setKeepTranscripts(on: Boolean) {
         model = model.copy(keepTranscripts = on)
     }

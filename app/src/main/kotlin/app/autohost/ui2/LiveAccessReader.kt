@@ -23,11 +23,14 @@ object LiveAccessReader {
         val enabledKeyboards = context.getSystemService(InputMethodManager::class.java)?.enabledInputMethodList.orEmpty().map { it.packageName }
         val keyboard = ImeSetup.state(enabledKeyboards, defaultIme, context.packageName)
         val switchState = graph.insecureSwitches.state
+        // INT-L1: "ask your AI model" has no Security switch (the check below would call it allowed whatever the person chose),
+        // so it counts as on only when the model the person let scripts use is ready.
         val switchesOn = FeatureCatalog.all
-            .filter { it.need == Need.SWITCH }
+            .filter { it.need == Need.SWITCH && it.capabilityId != FeatureCatalog.AI_LLM }
             .filter { InsecureFeatures.evaluate(it.capabilityId, null, switchState) == InsecureFeatures.Decision.Allowed }
             .map { it.capabilityId }
             .toSet()
+            .let { if (graph.aiFacts.scriptsModelReady) it + FeatureCatalog.AI_LLM else it }
         return LiveAccess(
             accessibilityOn = env.accessibilityConnected,
             notificationAccessOn = env.notificationListenerConnected,

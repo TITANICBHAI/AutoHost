@@ -77,7 +77,8 @@ data class PhonePlan(
                 Readiness.Toggle.NOTIFICATION_ACCESS -> "OPEN_NOTIFICATION_LISTENER_SETTINGS"
                 Readiness.Toggle.KEYBOARD -> "SELECT_IME"
             }
-            Verdict.NEEDS_SWITCH -> "OPEN_INSECURE_SWITCH"
+            // INT-L1: "ask your AI model" is switched per model in AI features, not in Settings → Security.
+            Verdict.NEEDS_SWITCH -> if (cap.capabilityId == FeatureCatalog.AI_LLM) "OPEN_AI_SETTINGS" else "OPEN_INSECURE_SWITCH"
             else -> null
         }
     }

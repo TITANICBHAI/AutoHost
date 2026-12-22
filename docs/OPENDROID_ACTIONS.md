@@ -9,10 +9,11 @@ AutoHost. Nothing here was run on a phone: "has" means a surface exists and is c
   names** (`GET_SYSTEM_INFO` and `SET_RINGER_MODE` are defined twice). Six more `name` fields in the LLM provider classes are not
   actions and were left out. So the README's "60+" understates its own code by more than half.
 - Names only: I did not read how well each action works. Many are thin intent launchers (for example `SEARCH_AMAZON`).
-- AutoHost's side was read from `schemas/capability-specs.w1.json` (47 platform capabilities), the agent tool catalogue (22 tools since
-  INT-AK1 and INT-V2), the flow commands (37: 30 at first, 31 since INT-N6b, 36 since INT-G1, 37 since INT-G2) and the macro editor's step kinds
-  (26 since INT-G2; this line was out of date for a while: 12 at first, 19 since INT-N6c, 25 since INT-G1). Updated 2026-12-14 for INT-G1,
-  2026-12-15 for INT-G2, 2026-12-15 for INT-G3 and 2026-12-16 for INT-G4; the counts were taken from the files, not remembered.
+- AutoHost's side was read from `schemas/capability-specs.w1.json` (48 platform capabilities since INT-L1 added `ai.llm`), the agent tool
+  catalogue (22 tools since INT-AK1 and INT-V2), the flow commands (37: 30 at first, 31 since INT-N6b, 36 since INT-G1, 37 since INT-G2) and the
+  macro editor's step kinds (26 since INT-G2; this line was out of date for a while: 12 at first, 19 since INT-N6c, 25 since INT-G1). Updated
+  2026-12-14 for INT-G1, 2026-12-15 for INT-G2, 2026-12-15 for INT-G3, 2026-12-16 for INT-G4 and 2026-12-22 for INT-L1; the counts were taken
+  from the files, not remembered.
 
 ## What the status words mean
 
@@ -28,7 +29,7 @@ AutoHost. Nothing here was run on a phone: "has" means a surface exists and is c
 
 | has | platform | via | gap | no |
 |---|---|---|---|---|
-| 30 | 53 | 30 | 16 | 5 |
+| 30 | 57 | 30 | 12 | 5 |
 
 ## Every action, by area
 
@@ -44,7 +45,7 @@ AutoHost. Nothing here was run on a phone: "has" means a surface exists and is c
 | Agent memory (5) | | | | READ_AND_REMEMBER_SCREEN, RECALL_MEMORY, QUERY_KNOWLEDGE_GRAPH, UPDATE_PREFERENCE | SAVE_SENSITIVE_INFO |
 | Notifications (3) | DISMISS_NOTIFICATION | READ_NOTIFICATIONS, AUTO_REPLY_TOGGLE | | | |
 | Media (11) | SET_VOLUME_MUSIC, PAUSE_MUSIC, RESUME_MUSIC, NEXT_TRACK, PREV_TRACK | TAKE_PHOTO, TAKE_PHOTO_BACKGROUND | PLAY_MUSIC, PLAY_YOUTUBE | RECORD_VIDEO, RECORD_SCREEN | |
-| Information (13) | | WEB_SEARCH, GET_WEATHER, GET_NEWS, CHECK_STOCK, CURRENCY_CONVERT, CALCULATE, CONVERT_UNITS, DEFINE_WORD, ANALYZE_SCREENSHOT | | TRANSLATE, SUMMARIZE_URL, FACT_CHECK, GET_MORNING_BRIEFING | |
+| Information (13) | | WEB_SEARCH, GET_WEATHER, GET_NEWS, CHECK_STOCK, CURRENCY_CONVERT, CALCULATE, CONVERT_UNITS, DEFINE_WORD, ANALYZE_SCREENSHOT, TRANSLATE, SUMMARIZE_URL, FACT_CHECK, GET_MORNING_BRIEFING | | | |
 | Macros and routines (8) | RUN_MACRO, RUN_ROUTINE | LIST_MACROS | | CREATE_MACRO, SCHEDULE_MACRO, DELETE_MACRO | DETECT_ROUTINES, APPROVE_ROUTINE |
 | Smart home (4) | | SMART_HOME, TOGGLE_LIGHT, SET_THERMOSTAT, LOCK_DOOR | | | |
 | Food, shopping, rides, social (19) | | | ORDER_FOOD, ORDER_GROCERY, SEARCH_AMAZON, SEARCH_FLIPKART, ADD_TO_CART, BOOK_UBER, BOOK_OLA, GET_DIRECTIONS, CHECK_TRAFFIC, CHECK_FLIGHT, TRACK_DELIVERY, and the 8 SOCIAL_* actions | | |
@@ -85,21 +86,26 @@ Notes on the less obvious rows:
   is replaced unless the script passes `overwrite=True`, and an archive is treated as untrusted: unzip refuses, before it writes anything, an entry that
   points outside the target folder, more than 1,000 entries or more than 256 MB unpacked. They are not macro steps (a macro cannot pick a folder yet) and
   not agent tools. Copy and move take one file; a folder goes through zip. The Android streams have no JVM test and nothing was run on a phone.
+- **TRANSLATE, SUMMARIZE_URL, FACT_CHECK and GET_MORNING_BRIEFING** are **platform** since INT-L1 (ADR-113): a script asks the model the person
+  switched on for scripts (`llm.chat`, `ai.llm`) with text it put together itself, for example a page it fetched with `http`. No vendor code is
+  shipped for any of them, the model's answer is not checked by AutoHost (a model can be wrong, so "fact check" here means "ask a model"), the model
+  gets text only (no pictures), and it is not a macro step and not an agent tool. Not run on a phone or against a real provider.
 
 ## What this says
 
 1. On raw reach OpenDroid is wider (134 against our 22 agent tools, two of them, the system keys and the screenshot, shown only when the person allows them for a message), but 30 of its actions are app-specific launchers or intents.
    AutoHost reaches the same places by driving the app's own screens through accessibility nodes, which needs no per-app code.
-2. The biggest honest gap is not missing platform work. It is that **53 actions exist as capabilities but not as macro steps or agent tools** (53 before INT-G1 too, 47 right after it: since then the platform side of LIST_MACROS and of the five file operations was built).
-3. The 16 real gaps are mostly small. The exceptions are the model-backed ones (4) and agent memory (4).
+2. The biggest honest gap is not missing platform work. It is that **57 actions exist as capabilities but not as macro steps or agent tools** (53 before INT-G1, 47 right after it; the platform side of LIST_MACROS, of the five file operations and, with INT-L1, of the four model-backed actions was built since).
+3. The 12 real gaps are mostly small. The exception is agent memory (4).
 
 ## Gaps worth closing, ranked by value for effort
 
-1. **Wire platform capabilities into macros and the agent** (53 actions left, the five file operations among them: they need a folder picker in the macro editor first): reading notifications (waiting for one is done: INT-N6c; clearing an app's is done in macros: INT-G1), DND, brightness and the rest.
+1. **Wire platform capabilities into macros and the agent** (57 actions left, the five file operations among them: they need a folder picker in the macro editor first): reading notifications (waiting for one is done: INT-N6c; clearing an app's is done in macros: INT-G1), DND, brightness and the rest.
    Done in macros only (INT-G1, ADR-108): the clipboard, one volume, the ringer mode, the flashlight; the agent has none of these on purpose for now (a clipboard read would
    send private text to the model's provider). (The agent's system keys Home, Recents and Enter are done since INT-AK1, ADR-105: opt-in per message, off by default.)
-2. **A model-backed capability** (`ai.llm` plus Python `llm.chat`): unlocks TRANSLATE, SUMMARIZE_URL, FACT_CHECK, GET_MORNING_BRIEFING and
-   screenshot understanding with a model for scripts and macros. Needs its own ADR: off by default, bring-your-own-key, opt-in per provider. (The agent's own picture tool is separate and has its ADR: 106.)
+2. **A model-backed capability** (`ai.llm` plus Python `llm.chat`): done for Python since INT-L1 (ADR-113): off by default, the person's own
+   key, switched on for one model at a time, text only. Still open: macro steps that use it, and a picture for scripts to understand a screen
+   (the agent's own picture tool is separate and has its ADR: 106).
 3. **Media keys** (4 actions): done in macros, flows and Python since INT-G2 (ADR-109): play, pause, next, previous and stop through `AudioManager`; the agent has none for now.
 4. **Macro management from Python and the agent** (3 actions left): listing and reading are done for Python since INT-G3 (ADR-110); creating from a template, scheduling and deleting are not built and need an owner decision first (what a script may change, with whose permissions), then the user's approval on each change.
 5. **Shared-storage file operations** (5 actions): done for Python since INT-G4 (ADR-111): make folder, copy, move, zip and unzip in `files.shared`; not macro steps yet, not agent tools.

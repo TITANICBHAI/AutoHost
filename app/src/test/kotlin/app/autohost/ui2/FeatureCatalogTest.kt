@@ -1,5 +1,6 @@
 package app.autohost.ui2
 
+import app.autohost.core.broker.security.InsecureFeatures
 import java.io.File
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -92,6 +93,23 @@ class FeatureCatalogTest {
         val live = LiveAccess(unsafeSwitchesOn = setOf("device.sms"))
         assertEquals(Verdict.READY, Readiness.of(FeatureCatalog.need("device.sms")!!, live))
         assertEquals(Verdict.NEEDS_SWITCH, Readiness.of(FeatureCatalog.need("device.telephony")!!, live))
+    }
+
+    @Test fun `every switch capability except ask-your-AI has a Security switch behind it`() {
+        // The phone-state reader asks InsecureFeatures about each switch capability; one with no gate there would always read as on.
+        for (cap in FeatureCatalog.all.filter { it.need == Need.SWITCH && it.capabilityId != FeatureCatalog.AI_LLM }) {
+            assertNotNull(cap.capabilityId, InsecureFeatures.featureFor(cap.capabilityId, null))
+        }
+        assertEquals("ask-your-AI has no Security switch, which is why the reader treats it apart", null, InsecureFeatures.featureFor(FeatureCatalog.AI_LLM, null))
+    }
+
+    @Test fun `ask your AI model is a switch that is on only when a model is ready for scripts`() {
+        val need = FeatureCatalog.need("ai.llm")!!
+        assertEquals(FeatureGroup.AI, need.group)
+        assertEquals(Need.SWITCH, need.need)
+        assertEquals(Verdict.NEEDS_SWITCH, Readiness.of(need, LiveAccess()))
+        assertEquals(Verdict.NEEDS_SWITCH, Readiness.of(need, LiveAccess(unsafeSwitchesOn = setOf("device.sms"))))
+        assertEquals(Verdict.READY, Readiness.of(need, LiveAccess(unsafeSwitchesOn = setOf("ai.llm"))))
     }
 
     @Test fun `summary counts add up to the catalog size`() {

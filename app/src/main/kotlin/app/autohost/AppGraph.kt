@@ -427,6 +427,8 @@ class AppGraph(val application: Application) {
         val enabled: Boolean = false,
         val anyProfileReady: Boolean = false,
         val anyUrlOk: Boolean = false,
+        /** INT-L1 (ADR-113): AI is on and the model the person let scripts use has its key and a valid address (`ai.llm`). */
+        val scriptsModelReady: Boolean = false,
     )
 
     /** INT-L0: the facts sit in a holder that keeps the answer of the read that STARTED last (see LatestWins). */
@@ -473,7 +475,12 @@ class AppGraph(val application: Application) {
             app.autohost.core.llm.BaseUrlValidator.validate(it.baseUrl, urlEnv) is
                 app.autohost.core.llm.BaseUrlValidator.Verdict.Accepted
         }
-        return AiFactsSnapshot(enabled = enabled, anyProfileReady = anyKey, anyUrlOk = anyUrl)
+        // INT-L1: the one model scripts use (ScriptModelRules) must itself be usable, not just any model.
+        val scriptModel = app.autohost.ai.ScriptModelRules.pick(profiles)
+        val scriptsReady = enabled && scriptModel != null && aiProfileStore.hasApiKey(scriptModel.id) &&
+            app.autohost.core.llm.BaseUrlValidator.validate(scriptModel.baseUrl, urlEnv) is
+            app.autohost.core.llm.BaseUrlValidator.Verdict.Accepted
+        return AiFactsSnapshot(enabled = enabled, anyProfileReady = anyKey, anyUrlOk = anyUrl, scriptsModelReady = scriptsReady)
     }
 
     /** The one ProfileStore over the settings repo + SecretStore (the screen and the facts share it). */
@@ -1356,6 +1363,35 @@ class AppGraph(val application: Application) {
 
     private val tasksRunProvider = app.autohost.core.engine.host.TasksRunProvider(chainRunner, taskCatalog)
 
+    /** INT-L1 (ADR-113): the same model client the agent uses, for the one question a script asks (built when first needed). */
+    private val scriptModelGateway: app.autohost.core.llm.LlmGateway by lazy {
+        app.autohost.core.llm.LlmGateway(
+            profiles = aiProfileStore,
+            engine = app.autohost.core.llm.HttpUrlConnectionEngine(),
+            audit = { },
+            nowMs = { clock.nowMs() },
+            urlEnv = {
+                app.autohost.core.llm.BaseUrlValidator.UrlEnv(
+                    cleartextLoopbackEnabled = loopbackCleartextAllowed(),
+                    debugBuild = application.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0,
+                )
+            },
+        )
+    }
+
+    /**
+     * INT-L1 (ADR-113): `ai.llm` — a Python script asks the model the person switched "Let scripts use this model" on for one
+     * question and reads the answer. The policy (grant, limits, fixed failure text) is in the provider; the saved settings are
+     * read afresh for every question, so a switch just turned off holds on the next one.
+     */
+    private val aiLlmProvider = app.autohost.core.engine.host.AiLlmProvider(
+        app.autohost.ai.ScriptModelAsker(
+            aiEnabled = { data.settings.bool(app.autohost.ai.AppProfileStore.SETTING_ENABLED) },
+            profiles = { aiProfileStore.loadProfiles() },
+            chat = { profileId, request, budgetMs -> scriptModelGateway.chat(profileId, request, budgetMs) },
+        ),
+    )
+
     /** P8-08: the webhook endpoint → `external` trigger rules (Settings → Webhooks, S23). */
     val webhooks: app.autohost.webhook.WebhookController by lazy {
         app.autohost.webhook.WebhookController(application, appScope) { name, payload ->
@@ -1544,6 +1580,7 @@ class AppGraph(val application: Application) {
         registry.register(powerProvider)
         registry.register(settingsProvider)
         registry.register(tasksRunProvider)
+        registry.register(aiLlmProvider) // INT-L1
         registry.register(rawBridgeProvider)
         // P9-01..06: device.shell + the shell device.screenshot link (after the projection chain).
         registry.register(shellProvider)
