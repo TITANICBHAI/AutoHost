@@ -47,6 +47,7 @@ internal class FakeUiActions : UiActions {
     var pasteOutcome = true
     val texts = mutableListOf<String>()
     val swipes = mutableListOf<FloatArray>()
+    val swipeDurations = mutableListOf<Long>()
     val globals = mutableListOf<String>()
 
     override fun click(info: android.view.accessibility.AccessibilityNodeInfo?): NodeActions.ClickOutcome {
@@ -76,6 +77,7 @@ internal class FakeUiActions : UiActions {
 
     override fun swipe(x1: Float, y1: Float, x2: Float, y2: Float, durationMs: Long): Boolean {
         swipes.add(floatArrayOf(x1, y1, x2, y2))
+        swipeDurations.add(durationMs)
         return true
     }
 
@@ -350,6 +352,29 @@ class A11yUiProviderTest {
         })
         assertTrue(result.ok)
         assertEquals(1, actions.swipes.size)
+    }
+
+    @Test
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    fun `given a swipe then the call answers only once the gesture has had its time`() = runTest {
+        setUpProvider(snapshotOf())
+        val before = testScheduler.currentTime
+        val result = provider.invoke(ctx, "swipe", buildJsonObject {
+            put("x1", 100); put("y1", 200); put("x2", 100); put("y2", 800); put("duration_ms", 700)
+        })
+        assertTrue(result.ok)
+        assertEquals("the gesture and a short margin, so the next one cannot cancel it", 750L, testScheduler.currentTime - before)
+    }
+
+    @Test
+    fun `given a swipe with no time or too much then it is drawn within Android's limits`() = runTest {
+        setUpProvider(snapshotOf())
+        for (ms in listOf(0L, 90_000L)) {
+            provider.invoke(ctx, "swipe", buildJsonObject {
+                put("x1", 1); put("y1", 2); put("x2", 3); put("y2", 4); put("duration_ms", ms)
+            })
+        }
+        assertEquals(listOf(1L, 60_000L), actions.swipeDurations)
     }
 
     @Test

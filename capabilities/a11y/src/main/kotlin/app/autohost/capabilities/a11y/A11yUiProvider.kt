@@ -612,19 +612,27 @@ class A11yUiProvider(
                 else -> listOf(cx - distance / 2, cy, cx + distance / 2, cy)
             }
             actions.swipe(x1, y1, x2, y2, SWIPE_DURATION_MS)
+            playOut(SWIPE_DURATION_MS)
             delay(SCROLL_SETTLE_MS)
         }
         return Envelope.err(ErrorCode.NOT_FOUND, "element never appeared within $maxSwipes swipes", reason = "NO_MATCH")
     }
 
-    private fun swipe(args: JsonObject, allowCoordinates: Boolean?): Envelope {
+    /**
+     * A new gesture cancels one that is still being drawn (AccessibilityService.dispatchGesture), and dispatching does not
+     * wait. So the call answers only once the gesture has had its time, or the next step could cut it short.
+     */
+    private suspend fun playOut(durationMs: Long) = delay(durationMs + GESTURE_MARGIN_MS)
+
+    private suspend fun swipe(args: JsonObject, allowCoordinates: Boolean?): Envelope {
         val x1 = floatArg(args, "x1") ?: return invalidSwipe(args)
         val y1 = floatArg(args, "y1") ?: return invalidSwipe(args)
         val x2 = floatArg(args, "x2") ?: return invalidSwipe(args)
         val y2 = floatArg(args, "y2") ?: return invalidSwipe(args)
         // the flag gate rides AFTER arg validation (validate → policy, the pipeline's order)
         coordinateGate(allowCoordinates)?.let { return it }
-        val durationMs = longArg(args, "duration_ms", 300)
+        // Android builds no gesture shorter than 1 ms or longer than its own limit; outside that it throws.
+        val durationMs = longArg(args, "duration_ms", 300).coerceIn(1L, MAX_GESTURE_MS)
         val dispatched = actions.swipe(x1, y1, x2, y2, durationMs)
         // P12-01: the frozen spec promises {method:'COORDINATE'} (refused gesture = typed error).
         if (!dispatched) {
@@ -634,13 +642,14 @@ class A11yUiProvider(
                 reason = "NOT_DISPATCHED",
             )
         }
+        playOut(durationMs)
         return Envelope.ok(buildJsonObject { put("method", "COORDINATE") })
     }
 
     private fun invalidSwipe(args: JsonObject): Envelope =
         Envelope.err(ErrorCode.INVALID_ARGS, "swipe needs x1, y1, x2, y2 (numbers)")
 
-    private fun tap(args: JsonObject, allowCoordinates: Boolean?): Envelope {
+    private suspend fun tap(args: JsonObject, allowCoordinates: Boolean?): Envelope {
         val x = floatArg(args, "x") ?: return Envelope.err(ErrorCode.INVALID_ARGS, "tap needs numeric 'x'")
         val y = floatArg(args, "y") ?: return Envelope.err(ErrorCode.INVALID_ARGS, "tap needs numeric 'y'")
         // the flag gate rides AFTER arg validation (validate → policy, the pipeline's order)
@@ -655,6 +664,7 @@ class A11yUiProvider(
                 reason = "NOT_DISPATCHED",
             )
         }
+        playOut(TAP_DURATION_MS)
         return Envelope.ok(buildJsonObject { put("method", "COORDINATE") })
     }
 
@@ -759,6 +769,9 @@ class A11yUiProvider(
         private const val WINDOW_UPDATING_WINDOW_MS = 1_000L
         private const val SCROLL_SETTLE_MS = 150L
         private const val SWIPE_DURATION_MS = 300L
+        private const val TAP_DURATION_MS = 60L // the length Gestures.tap draws
+        private const val GESTURE_MARGIN_MS = 50L
+        private const val MAX_GESTURE_MS = 60_000L // GestureDescription.getMaxGestureDuration()
         private const val MAX_BACKOFF_MS = 200L
     }
 }
