@@ -1,5 +1,5 @@
-# APK build - run 284 - branch work/s02-green - commit 17e8d74
+# APK build - run 285 - branch work/s02-green - commit 37ae86a
 
 ## Verdict: BUILT - app-core-py-debug.apk is 103M
 
-sha256 7cabc7d0cbc9d59079bf7e3acb36322a088f72feaf28fef0bc63d476fe84fae6
+sha256 8d2cca29ebc8a344587b52add5d28b82cf27b1946b19a3f0f92305f640da8867
