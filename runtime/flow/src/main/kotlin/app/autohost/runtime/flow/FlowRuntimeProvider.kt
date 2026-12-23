@@ -35,8 +35,7 @@ class FlowRuntimeProvider(
     private val dispatchers: AppDispatchers,
     private val scope: CoroutineScope,
     private val apiLevel: Int = 29,
-    private val viewportWidth: Int = 1080,
-    private val viewportHeight: Int = 2400,
+    private val viewport: () -> Pair<Int, Int> = { 1080 to 2400 },
     private val heartbeatIntervalMs: Long = 2_000L,
 ) : RuntimeProvider {
 
@@ -85,8 +84,7 @@ class FlowRuntimeProvider(
                     sleep = { ms -> controls.sleep(ms) },
                     apiLevel = apiLevel,
                     subflows = subflows,
-                    viewportWidth = viewportWidth,
-                    viewportHeight = viewportHeight,
+                    viewport = viewport,
                 )
                 val outcome = FlowInterpreter.runFlow(
                     doc, ex,

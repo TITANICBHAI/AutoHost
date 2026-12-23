@@ -218,8 +218,7 @@ internal object CommandExecutors {
 
     private suspend fun scroll(step: app.autohost.core.model.FlowStep, scope: FlowScope, ex: FlowExec, state: RunState, label: String) {
         val direction = (body(step)["direction"] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: "down"
-        val w = ex.viewportWidth
-        val h = ex.viewportHeight
+        val (w, h) = ex.viewport()
         val cx = w / 2
         val cy = h / 2
         val (x1, y1, x2, y2) = when (direction) {

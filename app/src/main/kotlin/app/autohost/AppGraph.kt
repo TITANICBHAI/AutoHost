@@ -204,8 +204,7 @@ class AppGraph(val application: Application) {
         dispatchers = dispatchers,
         scope = appScope,
         apiLevel = ApiGate.sdkInt,
-        viewportWidth = application.resources.displayMetrics.widthPixels,
-        viewportHeight = application.resources.displayMetrics.heightPixels,
+        viewport = { ScreenSize.of(application) },
     )
 
     /**

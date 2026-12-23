@@ -33,8 +33,11 @@ class FlowExec(
     val sleep: suspend (Long) -> Unit = {},
     val apiLevel: Int = 29,
     val subflows: Map<String, FlowDocument> = emptyMap(),
-    val viewportWidth: Int = 1080,
-    val viewportHeight: Int = 2400,
+    /**
+     * The screen's width and height in pixels, asked again by each step that needs them: a phone can be turned while a flow
+     * runs, and a size read once when the app started would then point at the wrong place.
+     */
+    val viewport: () -> Pair<Int, Int> = { 1080 to 2400 },
     /**
      * P6-08 guarded replay (recorded flows only; null for ordinary runs — golden vectors never
      * set it). Runs after the step's `when` gate passed and before the step executes: the guard

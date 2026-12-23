@@ -68,11 +68,15 @@ class FlowRuntimeProviderTest {
         }
     }
 
-    private fun provider(binder: FakeBinder): FlowRuntimeProvider = FlowRuntimeProvider(
+    private fun provider(
+        binder: FakeBinder,
+        viewport: () -> Pair<Int, Int> = { 1080 to 2400 },
+    ): FlowRuntimeProvider = FlowRuntimeProvider(
         binder = binder,
         dispatchers = dispatchers,
         scope = scope,
         apiLevel = 29,
+        viewport = viewport,
         heartbeatIntervalMs = 60_000, // one heartbeat at most inside these tests
     )
 
@@ -331,13 +335,17 @@ class FlowRuntimeProviderTest {
     // --- INT-A: runTask starts another task through tasks.run and waits for it ---
 
     /** Runs [flow] once; returns what the broker saw and what the run finished with. */
-    private fun runOnce(flow: String, configure: FakeBinder.() -> Unit = {}): Pair<FakeBinder, JsonObject> {
+    private fun runOnce(
+        flow: String,
+        viewport: () -> Pair<Int, Int> = { 1080 to 2400 },
+        configure: FakeBinder.() -> Unit = {},
+    ): Pair<FakeBinder, JsonObject> {
         val tmp = TemporaryFolder().apply { create() }
         try {
             val dir = tmp.newFolder("task")
             File(dir, "flow.json").writeText(flow)
             val binder = FakeBinder().apply(configure)
-            val handle = runBlocking { provider(binder).start(spec(dir)) }
+            val handle = runBlocking { provider(binder, viewport).start(spec(dir)) }
             val finished = binder.events.last { (it["type"] as? JsonPrimitive)?.content == "finished" }
             handle.release()
             return binder to (finished["data"] as JsonObject)
@@ -827,5 +835,20 @@ class FlowRuntimeProviderTest {
         val (binder, outcome) = runOnce(flow) { answers["device.notifications.list"] = shade() }
         assertEquals("SUCCEEDED", text(outcome, "status"))
         assertEquals(buildJsonObject { put("package", gem); put("include_ongoing", false) }, binder.calls.single().third)
+    }
+
+    @Test
+    fun `each scroll asks for the screen size again, so a turned phone is scrolled where it is now`() {
+        var asked = 0
+        val sizes = listOf(1080 to 2400, 2400 to 1080) // upright, then turned on its side
+        val flow = """{"schema":1,"steps":[{"scroll":{"direction":"down"}},{"scroll":{"direction":"down"}}]}"""
+        val (binder, outcome) = runOnce(flow, viewport = { sizes[asked++] })
+        assertEquals("SUCCEEDED", text(outcome, "status"))
+        assertEquals(
+            listOf(listOf("540", "1680", "540", "720"), listOf("1200", "756", "1200", "324")),
+            binder.calls.filter { it.second == "swipe" }.map { call ->
+                listOf("x1", "y1", "x2", "y2").map { (call.third.getValue(it) as JsonPrimitive).content }
+            },
+        )
     }
 }
