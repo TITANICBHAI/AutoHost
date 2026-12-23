@@ -64,6 +64,14 @@ object MacroCompiler {
     /** How far down a list "which one" may count; a longer list is better found by its words. */
     const val MAX_NTH = 50
 
+    /** INT-M1: how long a swipe or a hold may take, and how long a plain tap is drawn, in milliseconds. */
+    const val MIN_SWIPE_MS = 50
+    const val MIN_HOLD_MS = 200
+    const val MAX_GESTURE_MS = 10_000
+    private const val TAP_MS = 60
+
+    private fun onScreen(spot: Spot): Boolean = spot.x in 0..100 && spot.y in 0..100
+
     /** A web address: http or https, then something without spaces. The phone opens no other kind (IntentPolicy.checkUrl). */
     private val WEB_ADDRESS = Regex("^https?://\\S+$", RegexOption.IGNORE_CASE)
 
@@ -223,6 +231,26 @@ object MacroCompiler {
                 is MacroStep.SetRinger -> if (step.mode !in MacroSteps.RINGER_MODES) problems += "$n needs a mode."
                 is MacroStep.Flashlight -> Unit
                 is MacroStep.MediaKey -> if (step.key !in MacroSteps.MEDIA_KEYS) problems += "$n needs a button."
+                // INT-M1: the gestures.
+                is MacroStep.Swipe -> {
+                    if (!PACKAGE.matches(step.pkg)) problems += "$n needs an app: choose one from the list."
+                    if (!onScreen(step.from) || !onScreen(step.to)) {
+                        problems += "$n: the points are from 0 to 100 (percent of the screen)."
+                    } else if (step.from == step.to) {
+                        problems += "$n needs two different points; to press one spot use Tap a spot on the screen."
+                    }
+                    if (step.millis !in MIN_SWIPE_MS..MAX_GESTURE_MS) {
+                        problems += "$n: the swipe takes from $MIN_SWIPE_MS to $MAX_GESTURE_MS milliseconds."
+                    }
+                }
+                is MacroStep.TapSpot -> {
+                    if (!PACKAGE.matches(step.pkg)) problems += "$n needs an app: choose one from the list."
+                    if (!onScreen(step.at)) problems += "$n: the spot is from 0 to 100 (percent of the screen)."
+                    if (step.how !in MacroSteps.TAP_KINDS) problems += "$n needs what to do there."
+                    if (step.how == "hold" && step.holdMillis !in MIN_HOLD_MS..MAX_GESTURE_MS) {
+                        problems += "$n: hold for $MIN_HOLD_MS to $MAX_GESTURE_MS milliseconds."
+                    }
+                }
                 is MacroStep.ClearNotifications -> if (!PACKAGE.matches(step.pkg)) problems += "$n needs an app: choose one from the list."
                 is MacroStep.RunTask -> {
                     if (!TASK_ID.matches(step.task.trim())) problems += "$n needs the task to run."
@@ -402,6 +430,16 @@ object MacroCompiler {
         if (part) putJsonObject(key) { put("value", v); put("mode", "contains") } else put(key, selector(v))
     }
 
+    private fun swipe(from: Spot, to: Spot, millis: Int): JsonObject = buildJsonObject {
+        putJsonObject("swipe") {
+            put("x1", "${from.x}%")
+            put("y1", "${from.y}%")
+            put("x2", "${to.x}%")
+            put("y2", "${to.y}%")
+            put("duration", millis)
+        }
+    }
+
     private fun step(s: MacroStep, known: Set<String>): JsonElement = when (s) {
         is MacroStep.Notify -> buildJsonObject {
             putJsonObject("notify") { put("title", expand(s.title.trim(), known)); put("text", expand(s.text.trim(), known)) }
@@ -511,6 +549,19 @@ object MacroCompiler {
         is MacroStep.Flashlight -> buildJsonObject { putJsonObject("flashlight") { put("on", s.on) } }
         is MacroStep.MediaKey -> buildJsonObject { putJsonObject("mediaKey") { put("key", s.key) } }
         is MacroStep.ClearNotifications -> buildJsonObject { putJsonObject("clearNotifications") { put("package", s.pkg.trim()) } }
+        // INT-M1. The points are written as shares of the screen, so the macro lands on the same place on any phone and after
+        // the phone is turned. A spot is a swipe from a point to itself; a double tap is two of them, one after the other.
+        is MacroStep.Swipe -> swipe(s.from, s.to, s.millis)
+        is MacroStep.TapSpot -> when (s.how) {
+            "hold" -> swipe(s.at, s.at, s.holdMillis)
+            "double" -> buildJsonObject {
+                putJsonObject("repeat") {
+                    put("times", 2)
+                    putJsonArray("steps") { add(swipe(s.at, s.at, TAP_MS)) }
+                }
+            }
+            else -> swipe(s.at, s.at, TAP_MS)
+        }
         is MacroStep.RunTask -> buildJsonObject {
             putJsonObject("runTask") {
                 put("task", s.task.trim())
@@ -572,6 +623,14 @@ object MacroCompiler {
                 is MacroStep.ReadClipboard -> clipboardRead = true
                 is MacroStep.SetVolume, is MacroStep.SetRinger, is MacroStep.Flashlight, is MacroStep.MediaKey -> audio = true
                 is MacroStep.ClearNotifications -> watched += it.pkg.trim() // the notifications grant lists the apps it may see
+                is MacroStep.Swipe -> {
+                    ui += it.pkg.trim()
+                    coordinates = true
+                }
+                is MacroStep.TapSpot -> {
+                    ui += it.pkg.trim()
+                    coordinates = true
+                }
                 is MacroStep.Ask -> ask = true
                 is MacroStep.Log -> Unit
                 is MacroStep.TypeText -> ui += it.pkg.trim()

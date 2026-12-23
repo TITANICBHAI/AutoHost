@@ -149,6 +149,9 @@ object FindLabels {
     }
 }
 
+/** A spot on the screen as shares of its width and height (0 to 100), so it is the same place on any phone. INT-M1. */
+data class Spot(val x: Int, val y: Int)
+
 /** The steps a macro can run. Each maps to one AutoHost flow command (docs/UI_V2.md §6). */
 sealed interface MacroStep {
     val label: String
@@ -280,6 +283,19 @@ sealed interface MacroStep {
     /** Scroll the screen: [direction] is one of [MacroSteps.DIRECTIONS]. */
     data class Scroll(val pkg: String, val direction: String) : MacroStep { override val label get() = "Scroll" }
 
+    /** Move a finger from [from] to [to] in [millis] milliseconds. Starts as the ready-made "scroll down". INT-M1. */
+    data class Swipe(val pkg: String, val from: Spot = Spot(50, 70), val to: Spot = Spot(50, 30), val millis: Int = 300) : MacroStep {
+        override val label get() = "Swipe"
+    }
+
+    /**
+     * Tap, press and hold, or double tap the spot [at] ([how] is one of [MacroSteps.TAP_KINDS]; [holdMillis] counts for a hold).
+     * For a button with words on it "Tap a button" is steadier; this is for pictures and games that name nothing. INT-M1.
+     */
+    data class TapSpot(val pkg: String, val at: Spot = Spot(50, 50), val how: String = "tap", val holdMillis: Int = 1000) : MacroStep {
+        override val label get() = "Tap a spot on the screen"
+    }
+
     /** Press a system key: [key] is one of [MacroSteps.KEYS]. */
     data class PressKey(val pkg: String, val key: String) : MacroStep { override val label get() = "Press a key" }
 
@@ -310,6 +326,17 @@ object MacroSteps {
 
     /** The media buttons a step can press, as the phone's audio capability names them (INT-G2). */
     val MEDIA_KEYS = listOf("pause", "play", "next", "previous", "stop", "play_pause")
+
+    /** What a "Tap a spot" step can do there (INT-M1). */
+    val TAP_KINDS = listOf("tap", "hold", "double")
+
+    /** The words a person reads for one of [TAP_KINDS]. */
+    fun tapKindLabel(kind: String): String = when (kind) {
+        "tap" -> "Tap"
+        "hold" -> "Press and hold"
+        "double" -> "Double tap"
+        else -> kind
+    }
 
     /** Every key the flow runtime and the phone side press (INT-N0 made lock, power_dialog and enter real on the phone). */
     val KEYS = listOf("back", "home", "recents", "enter", "notifications", "quick_settings", "lock", "power_dialog")
@@ -365,9 +392,11 @@ object MacroSteps {
         MacroStep.Check("", ""),
         MacroStep.Tap("", ""),
         MacroStep.LongPress("", ""),
+        MacroStep.TapSpot(""),
         MacroStep.TypeText("", "", ""),
         MacroStep.ClearField("", ""),
         MacroStep.Scroll("", "down"),
+        MacroStep.Swipe(""),
         MacroStep.ScrollTo("", ""),
         MacroStep.PressKey("", "back"),
         MacroStep.HideKeyboard(""),
@@ -403,6 +432,8 @@ object MacroSteps {
         is MacroStep.HideKeyboard -> step.pkg
         is MacroStep.WaitNotification -> step.pkg
         is MacroStep.ClearNotifications -> step.pkg
+        is MacroStep.Swipe -> step.pkg
+        is MacroStep.TapSpot -> step.pkg
         is MacroStep.Notify, is MacroStep.Ask, is MacroStep.Log, is MacroStep.RunTask, is MacroStep.Finish -> null
         is MacroStep.CopyToClipboard, is MacroStep.ReadClipboard, is MacroStep.SetVolume, is MacroStep.SetRinger,
         is MacroStep.Flashlight, is MacroStep.MediaKey -> null
@@ -427,6 +458,8 @@ object MacroSteps {
         is MacroStep.HideKeyboard -> step.copy(pkg = pkg)
         is MacroStep.WaitNotification -> step.copy(pkg = pkg)
         is MacroStep.ClearNotifications -> step.copy(pkg = pkg)
+        is MacroStep.Swipe -> step.copy(pkg = pkg)
+        is MacroStep.TapSpot -> step.copy(pkg = pkg)
         is MacroStep.OpenLink, is MacroStep.Notify, is MacroStep.Ask, is MacroStep.Log, is MacroStep.RunTask, is MacroStep.Finish -> step
         is MacroStep.CopyToClipboard, is MacroStep.ReadClipboard, is MacroStep.SetVolume, is MacroStep.SetRinger,
         is MacroStep.Flashlight, is MacroStep.MediaKey -> step

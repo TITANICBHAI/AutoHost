@@ -399,6 +399,39 @@ private fun StepFields(
                 style = MaterialTheme.typography.bodySmall,
             )
         }
+        is MacroStep.Swipe -> {
+            app(step.pkg) { onChange(step.copy(pkg = it)) }
+            Choice("Ready-made swipe", SwipeSetup.presetOf(step), SwipeSetup.PRESETS.map { it.id to it.label }) {
+                onChange(SwipeSetup.withPreset(step, it))
+            }
+            Text(
+                "Or drag on the little screen below, from where the finger starts to where it lifts.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            SpotPad(step.from, step.to) { from, to -> onChange(step.copy(from = from, to = to)) }
+            SpotFields("From", step.from) { onChange(step.copy(from = it)) }
+            SpotFields("To", step.to) { onChange(step.copy(to = it)) }
+            Choice("Speed", SwipeSetup.speedOf(step.millis), SwipeSetup.speedOptions(step.millis)) {
+                onChange(SwipeSetup.withSpeed(step, it))
+            }
+            field("Time it takes (milliseconds)", step.millis.toString()) { onChange(step.copy(millis = it.toIntOrNull() ?: 0)) }
+        }
+        is MacroStep.TapSpot -> {
+            app(step.pkg) { onChange(step.copy(pkg = it)) }
+            Choice("What to do", step.how, MacroSteps.TAP_KINDS.map { it to MacroSteps.tapKindLabel(it) }) {
+                onChange(step.copy(how = it))
+            }
+            Text("Touch the little screen below where it should happen.", style = MaterialTheme.typography.bodySmall)
+            SpotPad(step.at, null) { _, spot -> onChange(step.copy(at = spot)) }
+            SpotFields("Spot", step.at) { onChange(step.copy(at = it)) }
+            if (step.how == "hold") {
+                field("Hold for (milliseconds)", step.holdMillis.toString()) { onChange(step.copy(holdMillis = it.toIntOrNull() ?: 0)) }
+            }
+            Text(
+                "For a button with words on it, Tap a button is steadier. Use this for pictures and games that name nothing.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
         is MacroStep.ClearNotifications -> {
             app(step.pkg) { onChange(step.copy(pkg = it)) }
             Text(

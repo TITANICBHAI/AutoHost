@@ -40,6 +40,10 @@ self-heal — see §7), the shell tier (§8), media/SAF scopes for files, and th
 Task sources: templates, the import flow (Open-with / share sheet for `.aatask` files), the
 dev folder (`/sdcard/Android/data/app.autohost/files/dev/<task>/`), and the **repo** (§6).
 
+**Quick macros** (Build, then Quick macro) are tasks you make by picking steps. For a picture or a game that names nothing,
+**Swipe** moves a finger across the screen (ready-made swipes, a speed, or drag on the small screen) and **Tap a spot**
+taps, holds or double taps one place. Both use shares of the screen, so they land in the same place when the phone is turned.
+
 ## 4. Profiles, schedules and triggers
 
 - **Profiles** are named bundles of config + secrets for one task (e.g. "home account",

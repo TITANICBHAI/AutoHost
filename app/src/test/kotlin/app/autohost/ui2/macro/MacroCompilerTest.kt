@@ -390,11 +390,12 @@ class MacroCompilerTest {
 
     @Test fun `the step menu offers every kind of step once and a new step can start with the last app`() {
         val menu = MacroSteps.menu()
-        assertEquals(26, menu.map { it.javaClass }.toSet().size)
+        assertEquals(28, menu.map { it.javaClass }.toSet().size)
         assertEquals(menu.size, menu.map { it.label }.toSet().size)
         listOf(
             MacroStep.LongPress("", ""), MacroStep.ScrollTo("", ""), MacroStep.ClearField("", ""), MacroStep.Check("", ""),
             MacroStep.HideKeyboard(""), MacroStep.WaitNotification(""), MacroStep.ClearNotifications(""),
+            MacroStep.Swipe(""), MacroStep.TapSpot(""),
         ).forEach { step ->
             assertEquals(step.label, video, MacroSteps.packageOf(MacroSteps.withPackage(step, video)))
         }
@@ -963,6 +964,66 @@ class MacroCompilerTest {
         assertTrue(p.any { it.contains("Step 1 (") && it.contains("needs a button") })
         assertTrue(p.any { it.contains("Step 2 (") && it.contains("needs a button") })
         assertTrue(p.none { it.contains("Step 3 (") })
+        p.forEach { assertTrue(it, !it.contains("package") && !it.contains("regex")) }
+    }
+
+    // ---- INT-M1: swipes and spots ----
+
+    private fun values(body: JsonObject, vararg keys: String) = keys.map { body.getValue(it).jsonPrimitive.content }
+
+    @Test fun `a swipe compiles to shares of the screen with its time and asks only for the swipe flag`() {
+        val c = ok(macroOf(MacroStep.Swipe(video, Spot(85, 50), Spot(15, 50), 600), MacroStep.Swipe(video)))
+        assertEquals(listOf("swipe", "swipe"), FlowParser.parse(c.flowJson).steps.map { it.command })
+        assertEquals(listOf("85%", "50%", "15%", "50%", "600"), values(flowStep(c, 0, "swipe"), "x1", "y1", "x2", "y2", "duration"))
+        // a new swipe is the ready-made scroll down
+        assertEquals(listOf("50%", "70%", "50%", "30%", "300"), values(flowStep(c, 1, "swipe"), "x1", "y1", "x2", "y2", "duration"))
+        assertEquals(true, flag(c, "allow_coordinates"))
+        assertEquals(false, flag(c, "allow_global"))
+        assertEquals(listOf("device.ui.observe", "device.ui.act"), grants(c).map { it.id })
+        assertEquals(listOf(video), actScope(c).getValue("packages").jsonArray.map { it.jsonPrimitive.content })
+    }
+
+    @Test fun `tap a spot is a swipe that does not move, longer for a hold and made twice for a double tap`() {
+        val c = ok(
+            macroOf(
+                MacroStep.TapSpot(video, Spot(25, 90)),
+                MacroStep.TapSpot(video, Spot(0, 100), "hold", 1500),
+                MacroStep.TapSpot(video, Spot(60, 40), "double"),
+            ),
+        )
+        assertEquals(listOf("swipe", "swipe", "repeat"), FlowParser.parse(c.flowJson).steps.map { it.command })
+        assertEquals(listOf("25%", "90%", "25%", "90%", "60"), values(flowStep(c, 0, "swipe"), "x1", "y1", "x2", "y2", "duration"))
+        assertEquals(listOf("0%", "100%", "0%", "100%", "1500"), values(flowStep(c, 1, "swipe"), "x1", "y1", "x2", "y2", "duration"))
+        val twice = flowStep(c, 2, "repeat")
+        assertEquals("2", twice.getValue("times").jsonPrimitive.content)
+        val inner = twice.getValue("steps").jsonArray.single().jsonObject.getValue("swipe").jsonObject
+        assertEquals(listOf("60%", "40%", "60%", "40%", "60"), values(inner, "x1", "y1", "x2", "y2", "duration"))
+        assertEquals(true, flag(c, "allow_coordinates"))
+    }
+
+    @Test fun `a swipe or a spot that is refused names the problem in plain words`() {
+        val p = MacroCompiler.validate(
+            macroOf(
+                MacroStep.Swipe(""),
+                MacroStep.Swipe(video, Spot(50, 101), Spot(50, 30)),
+                MacroStep.Swipe(video, Spot(40, 40), Spot(40, 40)),
+                MacroStep.Swipe(video, millis = 49),
+                MacroStep.TapSpot(video, Spot(-1, 50)),
+                MacroStep.TapSpot(video, how = "triple"),
+                MacroStep.TapSpot(video, how = "hold", holdMillis = 199),
+                MacroStep.TapSpot(video, how = "tap", holdMillis = 0),
+                MacroStep.Swipe(video, millis = 10_000),
+            ),
+        )
+        assertTrue(p.any { it.contains("Step 1 (") && it.contains("needs an app: choose one from the list") })
+        assertTrue(p.any { it.contains("Step 2 (") && it.contains("from 0 to 100") })
+        assertTrue(p.any { it.contains("Step 3 (") && it.contains("needs two different points") })
+        assertTrue(p.any { it.contains("Step 4 (") && it.contains("from 50 to 10000 milliseconds") })
+        assertTrue(p.any { it.contains("Step 5 (") && it.contains("from 0 to 100") })
+        assertTrue(p.any { it.contains("Step 6 (") && it.contains("needs what to do there") })
+        assertTrue(p.any { it.contains("Step 7 (") && it.contains("hold for 200 to 10000 milliseconds") })
+        // the hold time counts for a hold only, and the longest swipe is allowed
+        assertTrue(p.none { it.contains("Step 8 (") || it.contains("Step 9 (") })
         p.forEach { assertTrue(it, !it.contains("package") && !it.contains("regex")) }
     }
 

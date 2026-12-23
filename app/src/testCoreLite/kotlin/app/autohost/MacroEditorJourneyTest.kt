@@ -1,10 +1,13 @@
 package app.autohost
 
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import app.autohost.ui2.macro.MacroSteps
@@ -149,7 +152,7 @@ class MacroEditorJourneyTest {
 
     // Several tests, not one: run 40 added all eleven steps in one editor and the eleventh "+ Add step" click missed, most
     // likely because the page had grown taller than the 3600 dp window (a click below the window hits nothing). The menu
-    // now has twenty-six kinds, so they are split into groups of at most six, named here, and the last test of this block
+    // now has twenty-eight kinds, so they are split into groups of at most six, named here, and the last test of this block
     // fails when a kind is added to the menu without joining a group.
     private val firstSix = listOf("Open app", "Wait for text", "Tap a button", "Type text", "Scroll", "Press a key")
     private val readRunFinish = listOf("Read text from the screen", "Run another task", "Finish with a result")
@@ -162,9 +165,17 @@ class MacroEditorJourneyTest {
         "Copy to the clipboard", "Read the clipboard", "Clear an app's notifications", "Set the volume", "Set the ringer mode", "Flashlight",
     )
     private val music = listOf("Play, pause or skip")
+    private val gestures = listOf("Swipe", "Tap a spot on the screen")
+
+    /** The text field whose label is [label] holds [value]. */
+    private fun fieldShows(label: String, value: String) = at("field [$label] shows [$value]") {
+        compose.waitUntil(timeoutMillis = 40_000) {
+            compose.onAllNodes(hasText(label) and hasText(value)).fetchSemanticsNodes().isNotEmpty()
+        }
+    }
 
     @Test fun `every kind of step the menu offers is added by one of the tests of this block`() {
-        val covered = (firstSix + readRunFinish + speaking + byTheScreen + moreScreen + links + waiting + phoneControls + music)
+        val covered = (firstSix + readRunFinish + speaking + byTheScreen + moreScreen + links + waiting + phoneControls + music + gestures)
         assertEquals(covered.size, covered.toSet().size)
         assertEquals(MacroSteps.menu().map { it.label }.toSet(), covered.toSet())
     }
@@ -247,6 +258,52 @@ class MacroEditorJourneyTest {
         waitForText("Do not disturb access", substring = true)
         waitForText("Flashlight: Turn it on")
         assertFalse("no package names for ordinary people", shown("package", substring = true))
+    }
+
+    @Test fun `the swipe and tap a spot steps can be added and draw their fields`() = withEditor {
+        for (label in gestures) addStep(label)
+        waitForText("Ready-made swipe: Scroll down (finger moves up)")
+        waitForText("Speed: Normal")
+        waitForText("Time it takes (milliseconds)")
+        waitForText("From: across %")
+        waitForText("To: down %")
+        waitForText("What to do: Tap")
+        waitForText("Spot: across %")
+        waitForText("Tap a button is steadier.", substring = true)
+        assertFalse("a gesture looks for nothing on the screen", shown("Pick it from the screen"))
+        assertFalse("no package names for ordinary people", shown("package", substring = true))
+    }
+
+    @Test fun `a ready-made swipe and press and hold change what the step shows`() = withEditor {
+        addStep("Swipe")
+        clickText("Ready-made swipe: Scroll down (finger moves up)")
+        waitForText("Pull to refresh")
+        clickText("Pull to refresh")
+        waitForText("Ready-made swipe: Pull to refresh")
+        fieldShows("To: down %", "80")
+        waitForText("Speed: Own (600 ms)")
+        addStep("Tap a spot on the screen")
+        assertFalse("the hold time shows for a hold only", shown("Hold for (milliseconds)"))
+        clickText("What to do: Tap")
+        waitForText("Press and hold")
+        clickText("Press and hold")
+        waitForText("Hold for (milliseconds)")
+    }
+
+    @Test fun `dragging on the little screen sets where a swipe starts and ends`() = withEditor {
+        addStep("Swipe")
+        at("drag on the little screen") {
+            compose.onNodeWithContentDescription("Screen pad").performTouchInput {
+                down(Offset(width * 0.2f, height * 0.8f))
+                moveTo(Offset(width * 0.8f, height * 0.2f))
+                up()
+            }
+        }
+        waitForText("Ready-made swipe: choose")
+        fieldShows("From: across %", "20")
+        fieldShows("From: down %", "80")
+        fieldShows("To: across %", "80")
+        fieldShows("To: down %", "20")
     }
 
     @Test fun `the media button step can be added and draws its field`() = withEditor {
