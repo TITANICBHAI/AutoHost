@@ -211,6 +211,19 @@ class FlowParserTest {
         fails("""{"key": "next", "times": 2}""", "unknown key")
     }
 
+    // --- INT-M1: a swipe point is pixels or a share of the screen ---
+
+    @Test fun `a swipe takes pixels or shares of the screen and nothing else`() {
+        fun swipe(point: String) = parse("""{"schema": 1, "steps": [{"swipe": {"x1": $point, "y1": 2, "x2": 3, "y2": 4}}]}""")
+        for (point in listOf("0", "1079", "\"0%\"", "\"50%\"", "\"12.5%\"", "\"100%\"")) {
+            assertEquals("swipe", swipe(point).steps.single().command)
+        }
+        for (point in listOf("-1", "1.5", "true", "\"50\"", "\"101%\"", "\"-5%\"", "\"5.125%\"", "\"half\"", "\"50%\\n\"")) {
+            val e = assertThrows(point, FlowParseException::class.java) { swipe(point) }
+            assertTrue(e.message, e.message!!.contains("x1 must be an integer >= 0 or a share of the screen"))
+        }
+    }
+
     @Test fun `parse error golden cases fail with the recorded message`() {
         val doc = Json.parseToJsonElement(
             java.io.File(System.getProperty("user.dir")).let { dir ->

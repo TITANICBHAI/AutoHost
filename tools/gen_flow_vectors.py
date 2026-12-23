@@ -245,6 +245,11 @@ run_case("swipe_passthrough_explicit", {
     "schema": 1, "steps": [{"swipe": {"x1": 100, "y1": 200, "x2": 300, "y2": 400, "duration": 250}}],
 }, {"screens": SCROLLER["screens"], "start": "scroller"})
 
+# INT-M1: a point may be a share of the screen (1080x2400 here), mixed with pixels; 100% stays on the last pixel.
+run_case("swipe_shares_of_the_screen", {
+    "schema": 1, "steps": [{"swipe": {"x1": "50%", "y1": 200, "x2": "100%", "y2": "12.5%"}}],
+}, {"screens": SCROLLER["screens"], "start": "scroller"})
+
 run_case("hide_keyboard_and_wait_animation", {
     "schema": 1, "steps": [{"hideKeyboard": {}}, {"waitForAnimationToEnd": {"timeout": 3}}],
 }, {"screens": FORM["screens"], "start": "form"})
@@ -455,6 +460,10 @@ run_case("secret_redaction_in_events", {
 
 parse_error_case("parse_error_two_commands", {
     "schema": 1, "steps": [{"log": {"message": "a"}, "setResult": {"code": "b"}}],
+})
+
+parse_error_case("parse_error_swipe_share_over_100", {
+    "schema": 1, "steps": [{"swipe": {"x1": "101%", "y1": 200, "x2": 300, "y2": 400}}],
 })
 
 parse_error_case("parse_error_unknown_selector_key", {

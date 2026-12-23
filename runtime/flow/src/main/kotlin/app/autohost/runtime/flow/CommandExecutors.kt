@@ -245,8 +245,14 @@ internal object CommandExecutors {
     }
 
     private suspend fun swipe(step: app.autohost.core.model.FlowStep, scope: FlowScope, ex: FlowExec, state: RunState, label: String) {
+        val (width, height) = ex.viewport()
         val args = buildJsonObject {
-            for (key in listOf("x1", "y1", "x2", "y2")) put(key, JsonValues.int(body(step).getValue(key)))
+            for (key in listOf("x1", "y1", "x2", "y2")) {
+                val value = body(step).getValue(key)
+                val share = ScreenShare.of(value)
+                val extent = if (key.startsWith("x")) width else height
+                put(key, if (share == null) JsonValues.int(value) else ScreenShare.pixel(share, extent))
+            }
             if (body(step)["duration"] != null) put("duration_ms", JsonValues.int(body(step).getValue("duration")))
         }
         FlowInterpreter.call(ex, "device.ui", "swipe", args, label)

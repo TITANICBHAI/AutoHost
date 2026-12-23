@@ -75,6 +75,8 @@ Semantics the vectors pin down:
 - commands map onto wave-1 broker methods (device.app, device.intent, device.ui, device.screenshot.capture,
   device.clipboard.set, notify.post.post, ui.prompt.ask). `scroll` synthesises a centre
   swipe from Exec.viewport (default 1080x2400, 300 ms).
+- INT-M1: the x1, y1, x2, y2 of `swipe` are whole pixels or shares of the screen such as "50%" (0 to 100, up to two
+  decimals), resolved against Exec.viewport when the step runs; a share never points past the last pixel.
 - INT-G1, the phone controls: getClipboard {into} (device.ime.clipboard_get: Android lets only the keyboard read the
   clipboard behind another app), setVolume {percent 0-100, stream?} and setRinger {mode} and flashlight {on}
   (device.audio), clearNotifications {package} (device.notifications list then dismiss, at most MAX_CLEARED).
@@ -369,9 +371,32 @@ def _v_scroll(body: dict, step: dict, where: str) -> None:
     _reject(body, {"direction"} | MODIFIER_KEYS, where)
 
 
+# INT-M1: a point of a swipe may also be a share of the screen ("50%"), so a flow does not depend on one phone's size.
+_SCREEN_SHARE_RE = _re.compile(r"([0-9]{1,3}(?:\.[0-9]{1,2})?)%")
+
+
+def _screen_share(value: Any) -> float | None:
+    """The share (0 to 100) that a string such as "50%" or "12.5%" stands for, else None."""
+    if not isinstance(value, str):
+        return None
+    match = _SCREEN_SHARE_RE.fullmatch(value)
+    if match is None:
+        return None
+    share = float(match.group(1))
+    return share if share <= 100 else None
+
+
+def _share_pixel(share: float, extent: int) -> int:
+    """The pixel that share of a side points at; never past the last one."""
+    return max(0, min(int(share * extent / 100), extent - 1))
+
+
 def _v_swipe(body: dict, step: dict, where: str) -> None:
     for key in ("x1", "y1", "x2", "y2"):
-        _require_int(body, key, where)
+        value = body.get(key)
+        pixels = isinstance(value, int) and not isinstance(value, bool) and value >= 0
+        if not pixels and _screen_share(value) is None:
+            _die(f'{where}: {key} must be an integer >= 0 or a share of the screen from "0%" to "100%"')
     if body.get("duration") is not None:
         _require_int(body, "duration", where, minimum=0)
     _reject(body, {"x1", "y1", "x2", "y2", "duration"} | MODIFIER_KEYS, where)
@@ -1305,7 +1330,12 @@ def _x_scroll_until_visible(step: dict, scope: Scope, ex: Exec, state: dict, lab
 
 def _x_swipe(step: dict, scope: Scope, ex: Exec, state: dict, label: str) -> None:
     body = step["body"]
-    args: dict[str, Any] = {key: body[key] for key in ("x1", "y1", "x2", "y2")}
+    width, height = ex.viewport
+    args: dict[str, Any] = {}
+    for key in ("x1", "y1", "x2", "y2"):
+        share = _screen_share(body[key])
+        extent = width if key.startswith("x") else height
+        args[key] = body[key] if share is None else _share_pixel(share, extent)
     if body.get("duration") is not None:
         args["duration_ms"] = body["duration"]
     _call(ex, "device.ui", "swipe", args, label)

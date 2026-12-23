@@ -260,7 +260,7 @@ object FlowParser {
             Extras()
         }
         "swipe" -> {
-            listOf("x1", "y1", "x2", "y2").forEach { requireInt(body, it, where, minimum = 0) }
+            listOf("x1", "y1", "x2", "y2").forEach { requireSwipePoint(body, it, where) }
             if (body["duration"] != null) requireInt(body, "duration", where, minimum = 0)
             reject(body, setOf("x1", "y1", "x2", "y2", "duration") + MODIFIER_KEYS, where)
             Extras()
@@ -475,6 +475,15 @@ object FlowParser {
             val got = if (value == null || value is JsonNull) "nothing" else
                 if (JsonValues.isStr(value)) "'${JsonValues.str(value)}'" else value.toString()
             die("$where: $key must be a non-empty string, got $got")
+        }
+    }
+
+    /** INT-M1: a swipe point is whole pixels, or a share of the screen such as "50%". */
+    private fun requireSwipePoint(body: JsonObject, key: String, where: String) {
+        val value = body[key]
+        val pixels = value != null && !JsonValues.isBool(value) && JsonValues.isInt(value) && JsonValues.int(value) >= 0
+        if (!pixels && ScreenShare.of(value) == null) {
+            die("$where: $key must be an integer >= 0 or a share of the screen from \"0%\" to \"100%\"")
         }
     }
 

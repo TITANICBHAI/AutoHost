@@ -851,4 +851,15 @@ class FlowRuntimeProviderTest {
             },
         )
     }
+
+    @Test
+    fun `a swipe written as shares of the screen lands on the pixels of the screen it runs on`() {
+        val flow = """{"schema":1,"steps":[{"swipe":{"x1":"50%","y1":200,"x2":"100%","y2":"12.5%","duration":250}}]}"""
+        val (binder, outcome) = runOnce(flow, viewport = { 720 to 1600 })
+        assertEquals("SUCCEEDED", text(outcome, "status"))
+        assertEquals(
+            buildJsonObject { put("x1", 360); put("y1", 200); put("x2", 719); put("y2", 200); put("duration_ms", 250) },
+            binder.calls.single().third,
+        )
+    }
 }
