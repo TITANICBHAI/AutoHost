@@ -82,6 +82,8 @@ Semantics the vectors pin down:
   (device.audio), clearNotifications {package} (device.notifications list then dismiss, at most MAX_CLEARED).
 - INT-G2: mediaKey {key: play_pause|play|pause|next|previous|stop} presses one media button (device.audio.media_key).
   The phone says the key was sent; it cannot say whether a player reacted.
+- INT-M1: wait {duration: milliseconds, 0 to MAX_WAIT_MS} pauses the flow (Exec.sleep), so the next step does not race a
+  screen that is still loading. It makes no broker call; the run's own time and idle limits still apply.
 """
 from __future__ import annotations
 
@@ -96,8 +98,10 @@ COMMANDS = frozenset({
     "takeScreenshot", "notify", "runFlow", "runTask", "repeat", "retry", "log", "setResult", "nextRun",
     "ask", "defineVariables", "waitForNotification",
     "getClipboard", "setVolume", "setRinger", "flashlight", "clearNotifications",
-    "mediaKey",
+    "mediaKey", "wait",
 })
+
+MAX_WAIT_MS = 3_600_000
 
 SELECTOR_KEYS = frozenset({
     "text", "id", "desc", "class", "package", "index", "enabled", "checked", "selected",
@@ -464,6 +468,14 @@ def _v_media_key(body: dict, step: dict, where: str) -> None:
     _reject(body, {"key"} | MODIFIER_KEYS, where)
 
 
+def _v_wait(body: dict, step: dict, where: str) -> None:
+    value = body.get("duration")
+    whole = isinstance(value, int) and not isinstance(value, bool)
+    if not whole or not 0 <= value <= MAX_WAIT_MS:
+        _die(f"{where}: duration must be a whole number of milliseconds from 0 to {MAX_WAIT_MS}")
+    _reject(body, {"duration"} | MODIFIER_KEYS, where)
+
+
 def _v_clear_notifications(body: dict, step: dict, where: str) -> None:
     _require_str(body, "package", where)
     _reject(body, {"package"} | MODIFIER_KEYS, where)
@@ -623,6 +635,7 @@ _VALIDATORS = {
     "flashlight": _v_flashlight,
     "clearNotifications": _v_clear_notifications,
     "mediaKey": _v_media_key,
+    "wait": _v_wait,
 }
 
 # Commands whose body IS a selector plus modifiers (the executor splits the two apart).
@@ -1470,6 +1483,10 @@ def _x_flashlight(step: dict, scope: Scope, ex: Exec, state: dict, label: str) -
     _call(ex, "device.audio", "flashlight", {"on": step["body"]["on"]}, label)
 
 
+def _x_wait(step: dict, scope: Scope, ex: Exec, state: dict, label: str) -> None:
+    ex.sleep(step["body"]["duration"] / 1000.0)
+
+
 def _x_media_key(step: dict, scope: Scope, ex: Exec, state: dict, label: str) -> None:
     """INT-G2: one media button. The phone answers that the key was sent, not that a player reacted."""
     _call(ex, "device.audio", "media_key", {"key": step["body"]["key"]}, label)
@@ -1710,4 +1727,5 @@ _EXECUTORS = {
     "flashlight": _x_flashlight,
     "clearNotifications": _x_clear_notifications,
     "mediaKey": _x_media_key,
+    "wait": _x_wait,
 }

@@ -862,4 +862,23 @@ class FlowRuntimeProviderTest {
             binder.calls.single().third,
         )
     }
+
+    // --- INT-M1: wait ---
+
+    // Driven through the interpreter, not the provider: the provider's dispatcher here runs on virtual time, which would
+    // never finish a delay (see the pause test above).
+    @Test
+    fun `a wait step sleeps for its time between the calls around it`() = runBlocking {
+        val seen = mutableListOf<String>()
+        val broker = object : FlowBroker {
+            override suspend fun call(capability: String, method: String, args: JsonObject): JsonObject {
+                seen.add("$capability.$method")
+                return buildJsonObject { put("ok", true) }
+            }
+        }
+        val flow = """{"schema":1,"steps":[{"mediaKey":{"key":"pause"}},{"wait":{"duration":1500}},{"mediaKey":{"key":"play"}}]}"""
+        val outcome = FlowInterpreter.run(flow, FlowExec(broker = broker, sleep = { ms -> seen.add("sleep $ms") }))
+        assertEquals("SUCCEEDED", outcome.status)
+        assertEquals(listOf("device.audio.media_key", "sleep 1500", "device.audio.media_key"), seen)
+    }
 }

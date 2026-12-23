@@ -674,6 +674,25 @@ parse_error_case("parse_error_media_key_needs_a_key", {
     "schema": 1, "steps": [{"mediaKey": {}}],
 })
 
+# ---------------------------------------------------------------------------
+# L. wait (INT-M1): a plain pause between steps. No broker call; only the clock moves.
+# ---------------------------------------------------------------------------
+run_case("wait_pauses_between_two_presses", {
+    "schema": 1, "steps": [
+        {"mediaKey": {"key": "pause"}},
+        {"wait": {"duration": 1500}},
+        {"mediaKey": {"key": "play"}},
+    ],
+}, PRESS_DEVICE)
+
+parse_error_case("parse_error_wait_needs_a_duration", {
+    "schema": 1, "steps": [{"wait": {}}],
+})
+
+parse_error_case("parse_error_wait_longer_than_an_hour", {
+    "schema": 1, "steps": [{"wait": {"duration": 3600001}}],
+})
+
 
 def main():
     doc = {

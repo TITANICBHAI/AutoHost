@@ -402,6 +402,18 @@ class RunTests(unittest.TestCase):
         self.assertEqual(len(broker.calls), 1)
         self.assertEqual(runner.broker.sleeps, [])
 
+    def test_wait_sleeps_between_steps_and_calls_nothing(self):
+        runner = Runner()
+        outcome = runner.run({"schema": 1, "steps": [{"wait": {"duration": 1500}}, {"wait": {"duration": 0}}]})
+        self.assertEqual("SUCCEEDED", outcome["status"])
+        self.assertEqual([1.5, 0.0], runner.broker.sleeps)
+        self.assertEqual([], runner.broker.calls)
+
+    def test_wait_takes_whole_milliseconds_up_to_an_hour(self):
+        for body in ({}, {"duration": -1}, {"duration": 3600001}, {"duration": 1.5}, {"duration": True}, {"duration": "5"}):
+            with self.assertRaises(FlowError, msg=body):
+                parse_flow({"schema": 1, "steps": [{"wait": body}]})
+
     def test_retry_exhaustion_fails_with_last_code(self):
         broker = StubBroker(fail_first={("device.app", "launch"): [
             BrokerError("TIMEOUT", "slow", retryable=True),

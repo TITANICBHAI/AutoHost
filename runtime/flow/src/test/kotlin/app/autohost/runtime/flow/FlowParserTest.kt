@@ -211,6 +211,22 @@ class FlowParserTest {
         fails("""{"key": "next", "times": 2}""", "unknown key")
     }
 
+    // --- INT-M1: wait ---
+
+    @Test fun `a wait takes a whole number of milliseconds up to an hour and nothing else`() {
+        fun waitStep(body: String) = parse("""{"schema": 1, "steps": [{"wait": $body}]}""")
+        for (body in listOf("""{"duration": 0}""", """{"duration": 1500}""", """{"duration": 3600000, "label": "let it load"}""")) {
+            assertEquals("wait", waitStep(body).steps.single().command)
+        }
+        val wrong = listOf("{}", """{"duration": -1}""", """{"duration": 3600001}""", """{"duration": 1.5}""", """{"duration": "5"}""")
+        for (body in wrong) {
+            val e = assertThrows(body, FlowParseException::class.java) { waitStep(body) }
+            assertTrue(e.message, e.message!!.contains("duration must be a whole number of milliseconds from 0 to 3600000"))
+        }
+        val e = assertThrows(FlowParseException::class.java) { waitStep("""{"duration": 1, "times": 2}""") }
+        assertTrue(e.message, e.message!!.contains("unknown key"))
+    }
+
     // --- INT-M1: a swipe point is pixels or a share of the screen ---
 
     @Test fun `a swipe takes pixels or shares of the screen and nothing else`() {

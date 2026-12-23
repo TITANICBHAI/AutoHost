@@ -69,6 +69,7 @@ internal object CommandExecutors {
         "flashlight" to ::flashlight,
         "clearNotifications" to ::clearNotifications,
         "mediaKey" to ::mediaKey,
+        "wait" to ::pauseFor,
     )
 
     suspend fun execute(step: app.autohost.core.model.FlowStep, scope: FlowScope, ex: FlowExec,
@@ -256,6 +257,11 @@ internal object CommandExecutors {
             if (body(step)["duration"] != null) put("duration_ms", JsonValues.int(body(step).getValue("duration")))
         }
         FlowInterpreter.call(ex, "device.ui", "swipe", args, label)
+    }
+
+    /** INT-M1: a plain pause. The host's sleep stops when the run is stopped and holds while it is paused. */
+    private suspend fun pauseFor(step: app.autohost.core.model.FlowStep, scope: FlowScope, ex: FlowExec, state: RunState, label: String) {
+        ex.sleep(JsonValues.long(body(step).getValue("duration")))
     }
 
     private suspend fun hideKeyboard(step: app.autohost.core.model.FlowStep, scope: FlowScope, ex: FlowExec, state: RunState, label: String) {

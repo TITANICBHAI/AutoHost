@@ -29,8 +29,11 @@ object FlowParser {
         "takeScreenshot", "notify", "runFlow", "runTask", "repeat", "retry", "log", "setResult", "nextRun",
         "ask", "defineVariables", "waitForNotification",
         "getClipboard", "setVolume", "setRinger", "flashlight", "clearNotifications",
-        "mediaKey",
+        "mediaKey", "wait",
     )
+
+    /** The longest one `wait` step may be: an hour. The run's own time limits still apply. */
+    const val MAX_WAIT_MS = 3_600_000L
     val SELECTOR_KEYS: Set<String> = setOf(
         "text", "id", "desc", "class", "package", "index", "enabled", "checked", "selected",
         "focused", "clickable", "visible", "bounds",
@@ -343,6 +346,17 @@ object FlowParser {
                 die("$where: key must be one of ${renderSorted(MEDIA_KEYS)}")
             }
             reject(body, setOf("key") + MODIFIER_KEYS, where)
+            Extras()
+        }
+        // INT-M1: a plain pause, so the next step does not race the screen that is still loading.
+        "wait" -> {
+            val value = body["duration"]
+            val ms = if (value == null || JsonValues.isBool(value) || !JsonValues.isInt(value)) null
+            else (value as JsonPrimitive).content.toLongOrNull()
+            if (ms == null || ms < 0 || ms > MAX_WAIT_MS) {
+                die("$where: duration must be a whole number of milliseconds from 0 to $MAX_WAIT_MS")
+            }
+            reject(body, setOf("duration") + MODIFIER_KEYS, where)
             Extras()
         }
         "clearNotifications" -> {

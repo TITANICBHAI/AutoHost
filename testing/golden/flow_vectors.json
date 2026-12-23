@@ -5915,6 +5915,124 @@
       "expected": {
         "error": "flow invalid: steps[0]: key must be a non-empty string, got nothing"
       }
+    },
+    {
+      "kind": "run",
+      "name": "wait_pauses_between_two_presses",
+      "flow": {
+        "schema": 1,
+        "steps": [
+          {
+            "mediaKey": {
+              "key": "pause"
+            }
+          },
+          {
+            "wait": {
+              "duration": 1500
+            }
+          },
+          {
+            "mediaKey": {
+              "key": "play"
+            }
+          }
+        ]
+      },
+      "expected": {
+        "outcome": {
+          "status": "SUCCEEDED",
+          "result": {
+            "code": "OK",
+            "data": {}
+          }
+        },
+        "calls": [
+          [
+            "device.audio",
+            "media_key",
+            {
+              "key": "pause"
+            }
+          ],
+          [
+            "device.audio",
+            "media_key",
+            {
+              "key": "play"
+            }
+          ]
+        ],
+        "events": []
+      },
+      "device": {
+        "screens": {
+          "home": {
+            "package": "com.example.app",
+            "nodes": [
+              {
+                "cls": "android.widget.TextView",
+                "id": "fx_title",
+                "text": "Example app"
+              },
+              {
+                "cls": "android.widget.Button",
+                "clickable": true,
+                "id": "fx_btn_continue",
+                "text": "Continue"
+              }
+            ],
+            "on_click": {
+              "fx_btn_continue": "done"
+            }
+          },
+          "done": {
+            "package": "com.example.app",
+            "nodes": [
+              {
+                "cls": "android.widget.TextView",
+                "id": "fx_done",
+                "text": "Done"
+              }
+            ]
+          }
+        },
+        "launch_map": {
+          "com.example.app": "home"
+        }
+      }
+    },
+    {
+      "kind": "parse_error",
+      "name": "parse_error_wait_needs_a_duration",
+      "flow": {
+        "schema": 1,
+        "steps": [
+          {
+            "wait": {}
+          }
+        ]
+      },
+      "expected": {
+        "error": "flow invalid: steps[0]: duration must be a whole number of milliseconds from 0 to 3600000"
+      }
+    },
+    {
+      "kind": "parse_error",
+      "name": "parse_error_wait_longer_than_an_hour",
+      "flow": {
+        "schema": 1,
+        "steps": [
+          {
+            "wait": {
+              "duration": 3600001
+            }
+          }
+        ]
+      },
+      "expected": {
+        "error": "flow invalid: steps[0]: duration must be a whole number of milliseconds from 0 to 3600000"
+      }
     }
   ]
 }

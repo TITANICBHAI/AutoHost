@@ -91,7 +91,8 @@
           "setRinger",
           "flashlight",
           "clearNotifications",
-          "mediaKey"
+          "mediaKey",
+          "wait"
         ]
       },
       "description": "Exactly one command per step. Common modifiers inside the command object: optional, label, timeout, when, waitToSettle, retryTapIfNoChange.",
