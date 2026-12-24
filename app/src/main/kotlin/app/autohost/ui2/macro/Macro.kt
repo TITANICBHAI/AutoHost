@@ -192,6 +192,9 @@ sealed interface MacroStep {
         val optional: Boolean = false,
     ) : MacroStep { override val label get() = "Wait for text" }
 
+    /** Do nothing for [seconds] (a number such as 2 or 0.5), for an app that needs a moment. INT-M1i. */
+    data class Wait(val seconds: String = "2") : MacroStep { override val label get() = "Wait" }
+
     /**
      * Wait up to [seconds] for the app [pkg] to post a notification (one that mentions [words] when some are given), then go on.
      * Only a notification that arrives after the step begins counts, so put it right after the step that makes the app post
@@ -350,6 +353,14 @@ object MacroSteps {
     /** How long a step that acts on an element looks for it before giving up, unless the person changes it. INT-M1g. */
     const val DEFAULT_FIND_SECONDS = 10
 
+    private val SECONDS = Regex("""\d{1,5}([.,]\d{1,3})?|[.,]\d{1,3}""")
+
+    /** A time typed as seconds ("2", "0.5", ".5", "1,5") in milliseconds, or null when it is not such a number. INT-M1i. */
+    fun millisOf(text: String): Long? {
+        val t = text.trim()
+        return if (SECONDS.matches(t)) Math.round(t.replace(',', '.').toDouble() * 1000) else null
+    }
+
     /** The volumes a step can set, as the phone's audio capability names them (INT-G1). */
     val STREAMS = listOf("music", "ring", "notification", "alarm")
 
@@ -420,6 +431,7 @@ object MacroSteps {
         MacroStep.OpenApp(""),
         MacroStep.OpenLink(""),
         MacroStep.WaitFor("", "", 10),
+        MacroStep.Wait(),
         MacroStep.WaitNotification(""),
         MacroStep.Check("", ""),
         MacroStep.Tap("", ""),
@@ -468,7 +480,7 @@ object MacroSteps {
         is MacroStep.TapSpot -> step.pkg
         is MacroStep.Notify, is MacroStep.Ask, is MacroStep.Log, is MacroStep.RunTask, is MacroStep.Finish -> null
         is MacroStep.CopyToClipboard, is MacroStep.ReadClipboard, is MacroStep.SetVolume, is MacroStep.SetRinger,
-        is MacroStep.Flashlight, is MacroStep.MediaKey -> null
+        is MacroStep.Flashlight, is MacroStep.MediaKey, is MacroStep.Wait -> null
     }
 
     /**
@@ -494,7 +506,7 @@ object MacroSteps {
         is MacroStep.TapSpot -> step.copy(pkg = pkg)
         is MacroStep.OpenLink, is MacroStep.Notify, is MacroStep.Ask, is MacroStep.Log, is MacroStep.RunTask, is MacroStep.Finish -> step
         is MacroStep.CopyToClipboard, is MacroStep.ReadClipboard, is MacroStep.SetVolume, is MacroStep.SetRinger,
-        is MacroStep.Flashlight, is MacroStep.MediaKey -> step
+        is MacroStep.Flashlight, is MacroStep.MediaKey, is MacroStep.Wait -> step
     }
 
     /** What a step's find options are before anyone changes them: a field label matches part of the words, the others all of them. */
@@ -524,11 +536,15 @@ object MacroSteps {
         steps.asReversed().firstNotNullOfOrNull { s -> packageOf(s)?.takeIf { it.isNotBlank() } }.orEmpty()
 }
 
-/** [inputs] are values something else can pass when it starts the macro (each with a default); steps use them as {name}. */
+/**
+ * [inputs] are values something else can pass when it starts the macro (each with a default); steps use them as {name}.
+ * [pauseSeconds] is how long to rest between two steps (blank or 0 for no rest; a Wait step sets its own time). INT-M1i.
+ */
 data class Macro(
     val name: String,
     val whenId: String,
     val whenValues: Map<String, String>,
     val steps: List<MacroStep>,
     val inputs: List<NamedValue> = emptyList(),
+    val pauseSeconds: String = "",
 )

@@ -382,6 +382,29 @@ class MacroCompilerTest {
         assertEquals(2, p.count { it.contains("0 to 600 seconds") })
     }
 
+    // INT-M1i: a Wait step, and a rest between steps that stays out of the way of Wait steps.
+    @Test fun `a wait step waits and the pause goes between the other steps`() {
+        val c = ok(
+            macroOf(MacroStep.Log("a"), MacroStep.Log("b"), MacroStep.Wait("2.5"), MacroStep.Log("c"), MacroStep.Log("d"))
+                .copy(pauseSeconds = "1,5"),
+        )
+        val doc = FlowParser.parse(c.flowJson)
+        assertEquals(listOf("log", "wait", "log", "wait", "log", "wait", "log"), doc.steps.map { it.command })
+        assertEquals("1500", flowStep(c, 1, "wait")["duration"]!!.jsonPrimitive.content)
+        assertEquals("2500", flowStep(c, 3, "wait")["duration"]!!.jsonPrimitive.content)
+        // 2.5 s of waiting and two rests of 1.5 s make 5.5 s, rounded up to 6
+        assertEquals(126, execution(c, "idle_timeout_seconds"))
+        assertEquals(1, FlowParser.parse(ok(macroOf(MacroStep.Log("a"))).flowJson).steps.size)
+        val bad = MacroCompiler.validate(
+            macroOf(MacroStep.Wait(""), MacroStep.Wait("0.05"), MacroStep.Wait("3601"), MacroStep.Wait("soon"))
+                .copy(pauseSeconds = "61"),
+        )
+        assertEquals(4, bad.count { it.contains("wait between 0.1 and 3600 seconds") })
+        assertEquals(1, bad.count { it.contains("The pause between steps is 0 to 60 seconds") })
+        assertEquals(500L, MacroSteps.millisOf(" .5 "))
+        assertEquals(null, MacroSteps.millisOf("1..5"))
+    }
+
     @Test fun `a macro that only runs another task needs no screen access`() {
         val c = ok(macroOf(MacroStep.RunTask(tool, emptyList(), 60, "r"), MacroStep.Finish("DONE", emptyList())))
         val manifest = AhJson.json.decodeFromString(TaskManifest.serializer(), c.taskJson)
@@ -418,7 +441,7 @@ class MacroCompilerTest {
 
     @Test fun `the step menu offers every kind of step once and a new step can start with the last app`() {
         val menu = MacroSteps.menu()
-        assertEquals(28, menu.map { it.javaClass }.toSet().size)
+        assertEquals(29, menu.map { it.javaClass }.toSet().size)
         assertEquals(menu.size, menu.map { it.label }.toSet().size)
         listOf(
             MacroStep.LongPress("", ""), MacroStep.ScrollTo("", ""), MacroStep.ClearField("", ""), MacroStep.Check("", ""),

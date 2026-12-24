@@ -152,7 +152,7 @@ class MacroEditorJourneyTest {
 
     // Several tests, not one: run 40 added all eleven steps in one editor and the eleventh "+ Add step" click missed, most
     // likely because the page had grown taller than the 3600 dp window (a click below the window hits nothing). The menu
-    // now has twenty-eight kinds, so they are split into groups of at most six, named here, and the last test of this block
+    // now has twenty-nine kinds, so they are split into groups of at most six, named here, and the last test of this block
     // fails when a kind is added to the menu without joining a group.
     private val firstSix = listOf("Open app", "Wait for text", "Tap a button", "Type text", "Scroll", "Press a key")
     private val readRunFinish = listOf("Read text from the screen", "Run another task", "Finish with a result")
@@ -160,7 +160,7 @@ class MacroEditorJourneyTest {
     private val byTheScreen = listOf("Check the screen", "Press and hold", "Clear a field")
     private val moreScreen = listOf("Scroll until you see it", "Hide the keyboard")
     private val links = listOf("Open a web link")
-    private val waiting = listOf("Wait for a notification")
+    private val waiting = listOf("Wait for a notification", "Wait")
     private val phoneControls = listOf(
         "Copy to the clipboard", "Read the clipboard", "Clear an app's notifications", "Set the volume", "Set the ringer mode", "Flashlight",
     )
@@ -243,6 +243,8 @@ class MacroEditorJourneyTest {
         waitForText("Words in it (optional)")
         waitForText("Wait up to (seconds, 1-3600)")
         waitForText("Put this right after the step that makes the app send it.", substring = true)
+        waitForText("Wait for (seconds)")
+        fieldShows("Pause between steps (seconds)", "1") // INT-M1i: a new macro rests a second between steps
         assertFalse("waiting for a notification looks for nothing on the screen", shown("Pick it from the screen"))
         assertFalse("no package names for ordinary people", shown("package", substring = true))
     }

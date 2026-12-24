@@ -57,6 +57,7 @@ fun MacroEditorScreen(graph: AppGraph, devRoot: File?, onDone: (taskId: String?)
     val whenValues = remember { mutableStateMapOf<String, String>() }
     val steps = remember { mutableStateListOf<MacroStep>() }
     val inputs = remember { mutableStateListOf<NamedValue>() }
+    var pause by remember { mutableStateOf("1") } // INT-M1i: steps run back to back get ahead of the app, so rest a second
     var problems by remember { mutableStateOf(emptyList<String>()) }
     var saving by remember { mutableStateOf(false) }
     var whenMenu by remember { mutableStateOf(false) }
@@ -163,12 +164,17 @@ fun MacroEditorScreen(graph: AppGraph, devRoot: File?, onDone: (taskId: String?)
                 }
             }
         }
+        OutlinedTextField(
+            value = pause, onValueChange = { pause = it }, label = { Text("Pause between steps (seconds)") },
+            singleLine = true, modifier = Modifier.fillMaxWidth(),
+        )
+        Text("0 for none. A Wait step sets its own time.", style = MaterialTheme.typography.bodySmall)
 
         problems.forEach { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(enabled = !saving, onClick = {
-                val macro = Macro(name, whenId, whenValues.toMap(), steps.toList(), inputs.toList())
+                val macro = Macro(name, whenId, whenValues.toMap(), steps.toList(), inputs.toList(), pause)
                 val now = System.currentTimeMillis()
                 when (val result = MacroCompiler.compile(macro, now)) {
                     is MacroResult.Invalid -> problems = result.problems
@@ -398,6 +404,13 @@ private fun StepFields(
             Choice("Flashlight", if (step.on) "on" else "off", listOf("on" to "Turn it on", "off" to "Turn it off")) {
                 onChange(step.copy(on = it == "on"))
             }
+        }
+        is MacroStep.Wait -> {
+            field("Wait for (seconds)", step.seconds) { onChange(step.copy(seconds = it)) }
+            Text(
+                "0.5 is half a second. During a long wait the screen can switch off, and then steps that use the screen fail.",
+                style = MaterialTheme.typography.bodySmall,
+            )
         }
         is MacroStep.MediaKey -> {
             Choice("Button", step.key, MacroSteps.MEDIA_KEYS.map { it to MacroSteps.mediaKeyLabel(it) }) { onChange(step.copy(key = it)) }

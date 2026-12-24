@@ -55,6 +55,10 @@ object MacroCompiler {
      */
     const val MAX_NOTIFICATION_WAIT_SECONDS = 3600
 
+    /** A Wait step takes a tenth of a second to an hour (the flow command's own limit); a pause between steps up to a minute. */
+    private const val MAX_WAIT_STEP_MS = 3_600_000L
+    private const val MAX_PAUSE_MS = 60_000L
+
     /** The task manifest allows 1 to 1440 minutes (schemas/task.schema.json). */
     private const val MAX_TIMEOUT_MINUTES = 1440
 
@@ -113,6 +117,10 @@ object MacroCompiler {
         val kind = WhenKinds.byId(macro.whenId)
         if (kind == null) problems += "Pick when it should run." else problems += validateWhen(kind, macro.whenValues)
         if (macro.steps.isEmpty()) problems += "Add at least one step."
+        if (macro.pauseSeconds.isNotBlank()) {
+            val ms = MacroSteps.millisOf(macro.pauseSeconds)
+            if (ms == null || ms > MAX_PAUSE_MS) problems += "The pause between steps is 0 to 60 seconds."
+        }
         val known = LinkedHashSet<String>()
         macro.inputs.forEachIndexed { i, input ->
             val name = input.name.trim()
@@ -207,6 +215,10 @@ object MacroCompiler {
                     // a blank field means "the field you just tapped", so there is nothing to find then
                     if (step.field.isNotBlank()) checkFind(n, step, step.field, step.find, problems)
                     checkFindSeconds(n, step.findSeconds, problems)
+                }
+                is MacroStep.Wait -> {
+                    val ms = MacroSteps.millisOf(step.seconds)
+                    if (ms == null || ms !in 100..MAX_WAIT_STEP_MS) problems += "$n: wait between 0.1 and 3600 seconds."
                 }
                 is MacroStep.Check -> {
                     if (!PACKAGE.matches(step.pkg)) problems += "$n needs an app: choose one from the list."
@@ -407,7 +419,9 @@ object MacroCompiler {
         val known = LinkedHashSet<String>()
         macro.inputs.forEach { known += it.name.trim() }
         putJsonArray("steps") {
-            macro.steps.forEach { s ->
+            val between = pauseMs(macro)
+            macro.steps.forEachIndexed { i, s ->
+                if (between > 0 && pauseBefore(macro.steps, i)) add(waitStep(between))
                 add(step(s, known))
                 if (s is MacroStep.RunTask && s.into.isNotBlank()) known += s.into.trim()
                 if (s is MacroStep.ReadText) known += s.into.trim()
@@ -415,6 +429,14 @@ object MacroCompiler {
             }
         }
     }
+
+    // INT-M1i: the pause goes between two steps, except next to a Wait step, which sets its own time.
+    private fun pauseBefore(steps: List<MacroStep>, i: Int): Boolean =
+        i > 0 && steps[i] !is MacroStep.Wait && steps[i - 1] !is MacroStep.Wait
+
+    private fun pauseMs(macro: Macro): Long = MacroSteps.millisOf(macro.pauseSeconds) ?: 0L
+
+    private fun waitStep(ms: Long): JsonObject = buildJsonObject { putJsonObject("wait") { put("duration", ms) } }
 
     private fun selector(text: String): JsonArray = JsonArray(listOf(JsonPrimitive(text.trim())))
 
@@ -496,6 +518,7 @@ object MacroCompiler {
             }
         }
         // copyTextFrom needs exactly one element, so the index is always written: the first match unless told otherwise.
+        is MacroStep.Wait -> waitStep(requireNotNull(MacroSteps.millisOf(s.seconds))) // checked by validate
         is MacroStep.ReadText -> buildJsonObject {
             putJsonObject("copyTextFrom") {
                 putFind(s.target, s.find, alwaysIndex = true)
@@ -625,8 +648,10 @@ object MacroCompiler {
         // scrolls with swipes. Without these flags a Scroll or a Home/Enter step failed on a phone. Asked for only when used.
         var coordinates = false
         var systemKeys = false
+        var restMs = 0L // INT-M1i: Wait steps and pauses make no broker call, so they count in both limits too
         macro.steps.forEach {
             when (it) {
+                is MacroStep.Wait -> restMs += MacroSteps.millisOf(it.seconds) ?: 0L
                 is MacroStep.Notify -> notify = true
                 is MacroStep.OpenApp -> launch += it.pkg.trim()
                 is MacroStep.OpenLink -> {
@@ -690,6 +715,8 @@ object MacroCompiler {
                 is MacroStep.Finish -> Unit
             }
         }
+        restMs += pauseMs(macro) * macro.steps.indices.count { pauseBefore(macro.steps, it) }
+        waitTotal += ((restMs + 999) / 1000).toInt()
         fun packages(set: Set<String>): JsonObject = buildJsonObject { putJsonArray("packages") { set.forEach { add(JsonPrimitive(it)) } } }
         fun actScope(set: Set<String>): JsonObject = buildJsonObject {
             putJsonArray("packages") { set.forEach { add(JsonPrimitive(it)) } }
