@@ -327,6 +327,43 @@ class A11yUiProviderTest {
         assertEquals(ErrorCode.TEXT_INPUT_REJECTED.name, result.error?.code)
     }
 
+    // INT-M1f: flows, macros and the Python SDK send the selector nested under `target`.
+
+    @Test
+    fun `given click by target selector as flows send it then the element is clicked`() = runTest {
+        setUpProvider(snapshotOf(*tree().toTypedArray()))
+        val target = buildJsonObject { put("selector", selectorFor(idTerm("fx_btn_continue"))) }
+        val clicked = provider.invoke(ctx, "click", buildJsonObject { put("target", target); put("timeout_ms", 10_000) })
+        assertTrue(clicked.ok)
+        assertEquals("true", (clicked.result!!.jsonObject["verified"] as JsonPrimitive).content)
+        val held = provider.invoke(ctx, "long_click", buildJsonObject { put("target", target) })
+        assertTrue(held.ok)
+        assertEquals(listOf("click", "long_click"), actions.clicks)
+    }
+
+    @Test
+    fun `given set_text by target selector as flows send it then the field is written`() = runTest {
+        setUpProvider(snapshotOf(*tree().toTypedArray()))
+        val result = provider.invoke(ctx, "set_text", buildJsonObject {
+            put("target", buildJsonObject { put("selector", selectorFor(idTerm("fx_text"))) })
+            put("text", "hello")
+            put("secret", false)
+        })
+        assertTrue(result.ok)
+        assertEquals("hello", actions.texts.single())
+    }
+
+    @Test
+    fun `given target selector matching nothing then not found rather than invalid args`() = runTest {
+        setUpProvider(snapshotOf(*tree().toTypedArray()))
+        val result = provider.invoke(ctx, "click", buildJsonObject {
+            put("target", buildJsonObject { put("selector", selectorFor(idTerm("fx_not_there"))) })
+        })
+        assertEquals(ErrorCode.NOT_FOUND.name, result.error?.code)
+        assertEquals("NO_MATCH", result.error?.reason)
+        assertTrue(actions.clicks.isEmpty())
+    }
+
     @Test
     fun `given press with unknown key then invalid args and with back then performed`() = runTest {
         setUpProvider(snapshotOf())
