@@ -704,13 +704,13 @@ class A11yUiProvider(
         runScope: String?,
     ): AhResult<android.view.accessibility.AccessibilityNodeInfo?> {
         args["ref"]?.let { it as? JsonPrimitive }?.content?.let { ref -> return resolveHandle(ref, actPackages, runScope) }
-        args["target"]?.let { target ->
-            (target as? JsonObject)?.get("ref")?.let { r ->
-                return resolveHandle((r as JsonPrimitive).content, actPackages, runScope)
-            }
-        }
-        args["selector"]?.let {
+        val target = args["target"] as? JsonObject
+        target?.get("ref")?.let { r -> return resolveHandle((r as JsonPrimitive).content, actPackages, runScope) }
+        // INT-M1f: flows, macros and the Python SDK nest a selector under `target`; a direct call puts it at the top.
+        (args["selector"] ?: target?.get("selector"))?.let {
             val found = find(buildJsonObject { put("selector", it) }, observePackages, timeoutMs = 0, runScope = runScope)
+            // Nothing matched, or the screen could not be read: say that, not "no selector was given".
+            found.error?.let { error -> return AhResult.err(error) }
             val nodes = (found.result as? JsonObject)?.get("nodes") as? JsonArray
             val firstRef = nodes?.firstOrNull()?.jsonObject?.get("ref")?.let { r -> (r as JsonPrimitive).content }
             if (firstRef != null) return resolveHandle(firstRef, actPackages, runScope)
