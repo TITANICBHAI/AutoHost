@@ -230,6 +230,10 @@ private fun StepFields(
     )
     @Composable
     fun app(pkg: String, set: (String) -> Unit) = AppPickerButton("App", pkg, apps, ownPackage, onPick = set)
+    // INT-M1g: how long the phone keeps looking for the button or field before the step gives up.
+    @Composable
+    fun lookFor(seconds: Int, set: (Int) -> Unit) =
+        field("Look for it for up to (seconds, 0-600)", seconds.toString()) { set(it.toIntOrNull() ?: 0) }
     when (step) {
         is MacroStep.Notify -> {
             field("Title", step.title) { onChange(step.copy(title = it)) }
@@ -250,6 +254,7 @@ private fun StepFields(
             app(step.pkg) { onChange(step.copy(pkg = it)) }
             field(FindLabels.target(step, step.find.by), step.text) { onChange(step.copy(text = it)) }
             pick()
+            lookFor(step.findSeconds) { onChange(step.copy(findSeconds = it)) }
             FindMore(MacroSteps.defaultFind(step), step.find, step.optional, { onChange(step.copy(find = it)) }) {
                 Toggle("Skip this step if it is not on the screen", step.optional) { onChange(step.copy(optional = it)) }
             }
@@ -285,6 +290,7 @@ private fun StepFields(
             field(FindLabels.target(step, step.find.by), step.field) { onChange(step.copy(field = it)) }
             pick()
             field("Text to type", step.text) { onChange(step.copy(text = it)) }
+            lookFor(step.findSeconds) { onChange(step.copy(findSeconds = it)) }
             FindMore(MacroSteps.defaultFind(step), step.find, false, { onChange(step.copy(find = it)) }) { }
         }
         is MacroStep.Scroll -> {
@@ -312,6 +318,7 @@ private fun StepFields(
             app(step.pkg) { onChange(step.copy(pkg = it)) }
             field(FindLabels.target(step, step.find.by), step.text) { onChange(step.copy(text = it)) }
             pick()
+            lookFor(step.findSeconds) { onChange(step.copy(findSeconds = it)) }
             FindMore(MacroSteps.defaultFind(step), step.find, step.optional, { onChange(step.copy(find = it)) }) {
                 Toggle("Skip this step if it is not on the screen", step.optional) { onChange(step.copy(optional = it)) }
             }
@@ -329,6 +336,7 @@ private fun StepFields(
             app(step.pkg) { onChange(step.copy(pkg = it)) }
             field(FindLabels.target(step, step.find.by), step.field) { onChange(step.copy(field = it)) }
             pick()
+            lookFor(step.findSeconds) { onChange(step.copy(findSeconds = it)) }
             FindMore(MacroSteps.defaultFind(step), step.find, false, { onChange(step.copy(find = it)) }) { }
         }
         is MacroStep.Check -> {

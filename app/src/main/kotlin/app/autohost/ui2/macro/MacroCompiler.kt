@@ -142,6 +142,7 @@ object MacroCompiler {
                 is MacroStep.Tap -> {
                     if (!PACKAGE.matches(step.pkg)) problems += "$n needs an app: choose one from the list."
                     checkFind(n, step, step.text, step.find, problems)
+                    checkFindSeconds(n, step.findSeconds, problems)
                 }
                 is MacroStep.WaitFor -> {
                     if (!PACKAGE.matches(step.pkg)) problems += "$n needs an app: choose one from the list."
@@ -181,6 +182,7 @@ object MacroCompiler {
                     checkText(n, step.text, known, problems)
                     // a blank field means "the field you just tapped", so there is nothing to find then
                     if (step.field.isNotBlank()) checkFind(n, step, step.field, step.find, problems)
+                    checkFindSeconds(n, step.findSeconds, problems)
                 }
                 is MacroStep.Scroll -> {
                     if (!PACKAGE.matches(step.pkg)) problems += "$n needs an app: choose one from the list."
@@ -193,6 +195,7 @@ object MacroCompiler {
                 is MacroStep.LongPress -> {
                     if (!PACKAGE.matches(step.pkg)) problems += "$n needs an app: choose one from the list."
                     checkFind(n, step, step.text, step.find, problems)
+                    checkFindSeconds(n, step.findSeconds, problems)
                 }
                 is MacroStep.ScrollTo -> {
                     if (!PACKAGE.matches(step.pkg)) problems += "$n needs an app: choose one from the list."
@@ -203,6 +206,7 @@ object MacroCompiler {
                     if (!PACKAGE.matches(step.pkg)) problems += "$n needs an app: choose one from the list."
                     // a blank field means "the field you just tapped", so there is nothing to find then
                     if (step.field.isNotBlank()) checkFind(n, step, step.field, step.find, problems)
+                    checkFindSeconds(n, step.findSeconds, problems)
                 }
                 is MacroStep.Check -> {
                     if (!PACKAGE.matches(step.pkg)) problems += "$n needs an app: choose one from the list."
@@ -296,6 +300,11 @@ object MacroCompiler {
     }
 
     /** What a step looks for must be there, an element name must look like one, and "which one" must count something real. */
+    // INT-M1g: 0 means "look once"; the upper limit is the longest wait a macro takes elsewhere.
+    private fun checkFindSeconds(n: String, seconds: Int, problems: MutableList<String>) {
+        if (seconds !in 0..MAX_WAIT_SECONDS) problems += "$n: look for it for 0 to $MAX_WAIT_SECONDS seconds."
+    }
+
     private fun checkFind(n: String, step: MacroStep, value: String, find: FindOptions, problems: MutableList<String>) {
         val v = value.trim()
         if (v.isEmpty()) {
@@ -466,6 +475,7 @@ object MacroCompiler {
             putJsonObject("tapOn") {
                 putFind(s.text, s.find)
                 put("waitToSettle", true)
+                put("timeout", s.findSeconds) // INT-M1g: how long the phone looks for it
                 if (s.optional) put("optional", true)
             }
         }
@@ -511,6 +521,7 @@ object MacroCompiler {
                     }
                 }
                 put("text", expand(s.text, known))
+                put("timeout", s.findSeconds)
             }
         }
         is MacroStep.Scroll -> buildJsonObject { putJsonObject("scroll") { put("direction", s.direction) } }
@@ -522,6 +533,7 @@ object MacroCompiler {
             putJsonObject("longPressOn") {
                 putFind(s.text, s.find)
                 put("waitToSettle", true)
+                put("timeout", s.findSeconds)
                 if (s.optional) put("optional", true)
             }
         }
@@ -542,6 +554,7 @@ object MacroCompiler {
                         putFind(s.field, s.find)
                     }
                 }
+                put("timeout", s.findSeconds)
             }
         }
         is MacroStep.Check -> buildJsonObject {
@@ -620,8 +633,14 @@ object MacroCompiler {
                     openLink = true
                     if (it.pkg.isNotBlank()) links += it.pkg.trim()
                 }
-                is MacroStep.Tap -> ui += it.pkg.trim()
-                is MacroStep.WaitFor -> ui += it.pkg.trim()
+                is MacroStep.Tap -> {
+                    ui += it.pkg.trim()
+                    waitTotal += it.findSeconds
+                }
+                is MacroStep.WaitFor -> {
+                    ui += it.pkg.trim()
+                    waitTotal += it.seconds
+                }
                 is MacroStep.WaitNotification -> {
                     watched += it.pkg.trim()
                     notificationWait += it.seconds
@@ -641,10 +660,19 @@ object MacroCompiler {
                 }
                 is MacroStep.Ask -> ask = true
                 is MacroStep.Log -> Unit
-                is MacroStep.TypeText -> ui += it.pkg.trim()
-                is MacroStep.LongPress -> ui += it.pkg.trim()
+                is MacroStep.TypeText -> {
+                    ui += it.pkg.trim()
+                    waitTotal += it.findSeconds
+                }
+                is MacroStep.LongPress -> {
+                    ui += it.pkg.trim()
+                    waitTotal += it.findSeconds
+                }
                 is MacroStep.ScrollTo -> ui += it.pkg.trim()
-                is MacroStep.ClearField -> ui += it.pkg.trim()
+                is MacroStep.ClearField -> {
+                    ui += it.pkg.trim()
+                    waitTotal += it.findSeconds
+                }
                 is MacroStep.HideKeyboard -> ui += it.pkg.trim()
                 is MacroStep.Check -> see += it.pkg.trim() // only looks, so it asks for no right to tap
                 is MacroStep.Scroll -> {
@@ -670,7 +698,8 @@ object MacroCompiler {
         }
         val usesUi = ui.isNotEmpty()
         val usesScreen = usesUi || see.isNotEmpty()
-        // A runTask step waits inside one broker call and the idle watchdog counts calls, so the limits grow by the waits.
+        // Running a task, waiting for text and looking for an element each wait inside one broker call, and the idle
+        // watchdog counts calls, so the limits grow by those waits.
         // A notification wait is made of calls of at most a minute each, so only the run's total time limit grows by it.
         val timeoutMinutes = (5 + (waitTotal + notificationWait + 59) / 60).coerceAtMost(MAX_TIMEOUT_MINUTES)
         val idleSeconds = 120 + waitTotal

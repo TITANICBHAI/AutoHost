@@ -43,6 +43,8 @@ dev folder (`/sdcard/Android/data/app.autohost/files/dev/<task>/`), and the **re
 **Quick macros** (Build, then Quick macro) are tasks you make by picking steps. For a picture or a game that names nothing,
 **Swipe** moves a finger across the screen (ready-made swipes, a speed, or drag on the small screen) and **Tap a spot**
 taps, holds or double taps one place. Both use shares of the screen, so they land in the same place when the phone is turned.
+Steps that tap, press and hold, type or clear wait for their button or field: 10 seconds, unless you change it on the step (0
+looks once). **Type text** fills the field you name; leave the name blank to fill the box you just tapped.
 
 ## 4. Profiles, schedules and triggers
 

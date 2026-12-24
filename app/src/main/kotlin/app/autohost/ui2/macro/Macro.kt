@@ -165,8 +165,17 @@ sealed interface MacroStep {
      */
     data class OpenLink(val url: String, val pkg: String = "") : MacroStep { override val label get() = "Open a web link" }
 
-    /** Tap the element [text] names (found the way [find] says). With [optional] a missing element skips the step instead of failing it. */
-    data class Tap(val pkg: String, val text: String, val find: FindOptions = FindOptions(), val optional: Boolean = false) : MacroStep {
+    /**
+     * Tap the element [text] names (found the way [find] says), looking for it for up to [findSeconds] (INT-M1g). With
+     * [optional] a missing element skips the step instead of failing it.
+     */
+    data class Tap(
+        val pkg: String,
+        val text: String,
+        val find: FindOptions = FindOptions(),
+        val optional: Boolean = false,
+        val findSeconds: Int = MacroSteps.DEFAULT_FIND_SECONDS,
+    ) : MacroStep {
         override val label get() = "Tap a button"
     }
 
@@ -197,9 +206,15 @@ sealed interface MacroStep {
 
     /**
      * Type [text] into the field labelled [field] (found the way [find] says; a label matches part of the words unless told
-     * otherwise); a blank [field] means the field you just tapped.
+     * otherwise); a blank [field] means the field you just tapped. The field is looked for for up to [findSeconds].
      */
-    data class TypeText(val pkg: String, val field: String, val text: String, val find: FindOptions = FindOptions(part = true)) : MacroStep {
+    data class TypeText(
+        val pkg: String,
+        val field: String,
+        val text: String,
+        val find: FindOptions = FindOptions(part = true),
+        val findSeconds: Int = MacroSteps.DEFAULT_FIND_SECONDS,
+    ) : MacroStep {
         override val label get() = "Type text"
     }
 
@@ -213,9 +228,15 @@ sealed interface MacroStep {
 
     /**
      * Press and hold the element [text] names (found the way [find] says), for a menu an app hides behind a long press. With
-     * [optional] a missing element skips the step instead of failing it. INT-N3b.
+     * [optional] a missing element skips the step instead of failing it. It is looked for for up to [findSeconds]. INT-N3b.
      */
-    data class LongPress(val pkg: String, val text: String, val find: FindOptions = FindOptions(), val optional: Boolean = false) : MacroStep {
+    data class LongPress(
+        val pkg: String,
+        val text: String,
+        val find: FindOptions = FindOptions(),
+        val optional: Boolean = false,
+        val findSeconds: Int = MacroSteps.DEFAULT_FIND_SECONDS,
+    ) : MacroStep {
         override val label get() = "Press and hold"
     }
 
@@ -231,8 +252,16 @@ sealed interface MacroStep {
         val optional: Boolean = false,
     ) : MacroStep { override val label get() = "Scroll until you see it" }
 
-    /** Empty the field labelled [field] (found the way [find] says); a blank [field] means the field you just tapped. INT-N3b. */
-    data class ClearField(val pkg: String, val field: String, val find: FindOptions = FindOptions(part = true)) : MacroStep {
+    /**
+     * Empty the field labelled [field] (found the way [find] says); a blank [field] means the field you just tapped. The field
+     * is looked for for up to [findSeconds]. INT-N3b.
+     */
+    data class ClearField(
+        val pkg: String,
+        val field: String,
+        val find: FindOptions = FindOptions(part = true),
+        val findSeconds: Int = MacroSteps.DEFAULT_FIND_SECONDS,
+    ) : MacroStep {
         override val label get() = "Clear a field"
     }
 
@@ -317,6 +346,9 @@ data class NamedValue(val name: String, val value: String = "")
 /** Small pure helpers the editor and the compiler share. */
 object MacroSteps {
     val DIRECTIONS = listOf("up", "down", "left", "right")
+
+    /** How long a step that acts on an element looks for it before giving up, unless the person changes it. INT-M1g. */
+    const val DEFAULT_FIND_SECONDS = 10
 
     /** The volumes a step can set, as the phone's audio capability names them (INT-G1). */
     val STREAMS = listOf("music", "ring", "notification", "alarm")

@@ -171,7 +171,8 @@ CATALOG = [
         "name": "long_click",
         "params": {
           "retry_if_no_change": "bool?",
-          "target": "NodeRef|Selector"
+          "target": "NodeRef|Selector",
+          "timeout_ms": "int?"
         },
         "requires": "device.ui.act",
         "returns": "{method:string, verified?:bool, effect?:'changed|unchanged|unverifiable', warnings?:[string]}",
@@ -197,6 +198,7 @@ CATALOG = [
           "secret": "bool?",
           "target": "NodeRef|Selector",
           "text": "string",
+          "timeout_ms": "int?",
           "verify": "bool?"
         },
         "requires": "device.ui.act",

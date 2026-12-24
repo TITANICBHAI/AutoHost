@@ -186,8 +186,10 @@ internal object CommandExecutors {
         if (argBool(step, "waitToSettle", label)) {
             FlowInterpreter.call(ex, "device.ui", "wait_for_settle", buildJsonObject { }, label)
         }
+        // INT-M1g: the phone keeps looking for the element this long, the same as for a tap.
         FlowInterpreter.call(ex, "device.ui", "long_click", buildJsonObject {
             put("target", buildJsonObject { put("selector", wire) })
+            put("timeout_ms", FlowInterpreter.timeoutMs(step))
         }, label, wire)
     }
 
@@ -199,6 +201,7 @@ internal object CommandExecutors {
             put("target", buildJsonObject { put("selector", wire) })
             put("text", text)
             put("secret", secret)
+            put("timeout_ms", FlowInterpreter.timeoutMs(step))
         }, label, wire)
     }
 
@@ -208,6 +211,7 @@ internal object CommandExecutors {
             put("target", buildJsonObject { put("selector", wire) })
             put("text", "")
             put("secret", false)
+            put("timeout_ms", FlowInterpreter.timeoutMs(step))
         }, label, wire)
     }
 

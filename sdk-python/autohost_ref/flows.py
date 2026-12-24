@@ -1296,7 +1296,8 @@ def _x_long_press_on(step: dict, scope: Scope, ex: Exec, state: dict, label: str
     wire = _selector_wire(step, scope, label)
     if _arg_bool(step, "waitToSettle", label):
         _call(ex, "device.ui", "wait_for_settle", {}, label)
-    _call(ex, "device.ui", "long_click", {"target": {"selector": wire}}, label, selector=wire)
+    _call(ex, "device.ui", "long_click",
+          {"target": {"selector": wire}, "timeout_ms": _timeout_ms(step)}, label, selector=wire)
 
 
 def _x_input_text(step: dict, scope: Scope, ex: Exec, state: dict, label: str) -> None:
@@ -1305,13 +1306,15 @@ def _x_input_text(step: dict, scope: Scope, ex: Exec, state: dict, label: str) -
     wire = selector_from_flow(step["body"]["into"], f"{label}: into")
     wire = _resolve_selector_labels(wire, scope)
     _call(ex, "device.ui", "set_text",
-          {"target": {"selector": wire}, "text": text, "secret": secret}, label, selector=wire)
+          {"target": {"selector": wire}, "text": text, "secret": secret, "timeout_ms": _timeout_ms(step)},
+          label, selector=wire)
 
 
 def _x_erase_text(step: dict, scope: Scope, ex: Exec, state: dict, label: str) -> None:
     wire = selector_from_flow(step["body"]["into"], f"{label}: into")
     wire = _resolve_selector_labels(wire, scope)
-    _call(ex, "device.ui", "set_text", {"target": {"selector": wire}, "text": "", "secret": False},
+    _call(ex, "device.ui", "set_text",
+          {"target": {"selector": wire}, "text": "", "secret": False, "timeout_ms": _timeout_ms(step)},
           label, selector=wire)
 
 

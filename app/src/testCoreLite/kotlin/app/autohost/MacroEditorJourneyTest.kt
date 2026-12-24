@@ -188,6 +188,7 @@ class MacroEditorJourneyTest {
         waitForText("Field label (blank: the field you just tapped)")
         waitForText("Direction: Down")
         waitForText("Key: Back")
+        fieldShows("Look for it for up to (seconds, 0-600)", "10") // INT-M1g: the tap and the typing steps show it
     }
 
     @Test fun `reading text running another task and finishing can be added and draw their fields`() = withEditor {

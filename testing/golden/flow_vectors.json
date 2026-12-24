@@ -2033,7 +2033,8 @@
                 }
               },
               "text": "s3cr3t",
-              "secret": true
+              "secret": true,
+              "timeout_ms": 10000
             }
           ]
         ],
@@ -2110,7 +2111,8 @@
                 }
               },
               "text": "${secret.pw}",
-              "secret": false
+              "secret": false,
+              "timeout_ms": 10000
             }
           ]
         ],
@@ -2210,7 +2212,8 @@
                 }
               },
               "text": "hello",
-              "secret": false
+              "secret": false,
+              "timeout_ms": 10000
             }
           ],
           [
@@ -2234,7 +2237,8 @@
                 }
               },
               "text": "",
-              "secret": false
+              "secret": false,
+              "timeout_ms": 10000
             }
           ],
           [

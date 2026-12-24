@@ -349,15 +349,37 @@ class MacroCompilerTest {
     }
 
     @Test fun `waiting for another task lengthens the run and idle limits by the wait`() {
-        val plain = ok(macro)
-        assertEquals(5, execution(plain, "timeout_minutes"))
-        assertEquals(120, execution(plain, "idle_timeout_seconds"))
+        val plain = ok(macro) // its "Wait for text" (10 s) and its tap (10 s to find the button) count too
+        assertEquals(6, execution(plain, "timeout_minutes"))
+        assertEquals(140, execution(plain, "idle_timeout_seconds"))
         val waits = ok(macroOf(MacroStep.RunTask(tool, emptyList(), 120, ""), MacroStep.RunTask(tool, emptyList(), 300, "")))
         assertEquals(12, execution(waits, "timeout_minutes"))
         assertEquals(540, execution(waits, "idle_timeout_seconds"))
         val longest = ok(macroOf(MacroStep.RunTask(tool, emptyList(), 600, ""), MacroStep.RunTask(tool, emptyList(), 600, "")))
         assertEquals(25, execution(longest, "timeout_minutes"))
         assertEquals(1320, execution(longest, "idle_timeout_seconds"))
+    }
+
+    // INT-M1g: how long each element step looks for its button or field is set on the step.
+    @Test fun `each step that acts on an element carries how long to look for it`() {
+        val c = ok(
+            macroOf(
+                MacroStep.Tap(video, "Create"),
+                MacroStep.LongPress(video, "Create", findSeconds = 30),
+                MacroStep.TypeText(video, "", "hi", findSeconds = 0),
+                MacroStep.ClearField(video, "Title", findSeconds = 90),
+            ),
+        )
+        assertEquals("10", flowStep(c, 0, "tapOn")["timeout"]!!.jsonPrimitive.content)
+        assertEquals("30", flowStep(c, 1, "longPressOn")["timeout"]!!.jsonPrimitive.content)
+        assertEquals("0", flowStep(c, 2, "inputText")["timeout"]!!.jsonPrimitive.content)
+        assertEquals("90", flowStep(c, 3, "eraseText")["timeout"]!!.jsonPrimitive.content)
+        assertEquals(4, FlowParser.parse(c.flowJson).steps.size)
+        assertEquals(250, execution(c, "idle_timeout_seconds"))
+        val p = MacroCompiler.validate(
+            macroOf(MacroStep.Tap(video, "Create", findSeconds = 601), MacroStep.ClearField(video, "Title", findSeconds = -1)),
+        )
+        assertEquals(2, p.count { it.contains("0 to 600 seconds") })
     }
 
     @Test fun `a macro that only runs another task needs no screen access`() {
@@ -464,7 +486,7 @@ class MacroCompilerTest {
         assertEquals(listOf(2), found(flowStep(c, 5, "tapOn")))
         assertEquals(emptyList<Int>(), found(flowStep(c, 6, "tapOn")))
         assertEquals(listOf(4), found(flowStep(c, 7, "inputText")["into"]!!.jsonObject))
-        assertEquals(setOf("desc", "waitToSettle"), flowStep(c, 1, "tapOn").keys)
+        assertEquals(setOf("desc", "waitToSettle", "timeout"), flowStep(c, 1, "tapOn").keys)
     }
 
     @Test fun `the part of it option only changes words and descriptions and never an element name`() {

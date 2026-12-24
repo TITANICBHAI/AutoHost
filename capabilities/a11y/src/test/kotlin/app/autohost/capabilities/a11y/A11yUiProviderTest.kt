@@ -364,6 +364,33 @@ class A11yUiProviderTest {
         assertTrue(actions.clicks.isEmpty())
     }
 
+    // INT-M1g: a timeout makes the phone wait for the element; without one it looks once.
+    @Test
+    fun `given a late element when clicked with a timeout then it is waited for`() = runTest {
+        setUpProvider(snapshotOf(*tree().toTypedArray()))
+        var reads = 0
+        val lateReader = object : A11yReader by reader {
+            override fun read(packages: Set<String>?): A11ySnapshot =
+                if (++reads < 2) snapshotOf() else reader.read(packages)
+        }
+        provider = A11yUiProvider(
+            reader = lateReader,
+            registry = registry,
+            actions = actions,
+            windowChanges = { windowChangeMs },
+            clock = clock,
+            connected = { connected },
+            pollIntervalMs = 10,
+        )
+        val target = buildJsonObject { put("selector", selectorFor(idTerm("fx_btn_continue"))) }
+        val once = provider.invoke(ctx, "click", buildJsonObject { put("target", target) })
+        assertEquals(ErrorCode.NOT_FOUND.name, once.error?.code)
+        reads = 0
+        val waited = provider.invoke(ctx, "click", buildJsonObject { put("target", target); put("timeout_ms", 5_000) })
+        assertTrue(waited.ok)
+        assertEquals(listOf("click"), actions.clicks)
+    }
+
     @Test
     fun `given press with unknown key then invalid args and with back then performed`() = runTest {
         setUpProvider(snapshotOf())

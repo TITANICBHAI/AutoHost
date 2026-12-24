@@ -191,7 +191,8 @@
           "description": "",
           "params": {
             "retry_if_no_change": "bool?",
-            "target": "NodeRef|Selector"
+            "target": "NodeRef|Selector",
+            "timeout_ms": "int?"
           },
           "returns": "{method:string, verified?:bool, effect?:'changed|unchanged|unverifiable', warnings?:[string]}",
           "errors": [
@@ -215,7 +216,8 @@
             "target": "NodeRef|Selector",
             "text": "string",
             "secret": "bool?",
-            "verify": "bool?"
+            "verify": "bool?",
+            "timeout_ms": "int?"
           },
           "returns": "{outcome:TextInputOutcome, strategy:string, verified?:bool}",
           "errors": [
