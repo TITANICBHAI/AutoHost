@@ -23,6 +23,16 @@ android {
         }
     }
 
+    // The one lint check CI runs (jvm-tests.yml): a call to something the phone's Android does not have. minSdk is 29, the
+    // code compiles against 36 and the JVM tests run on a desktop Java, so nothing else notices: LocalDate.ofInstant broke
+    // every timed schedule on an Android 11 phone while all tests passed.
+    lint {
+        checkOnly += "NewApi"
+        checkDependencies = true
+        abortOnError = true
+        textReport = true
+    }
+
     flavorDimensions += listOf("tier", "runtime")
     productFlavors {
         create("core") {

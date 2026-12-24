@@ -34,6 +34,12 @@ subprojects {
     }
 }
 
+// The plain Kotlin modules run on the phone too: with Android's lint plugin on them, the app's "does this Android have
+// it" check (app/build.gradle.kts) reads them as well.
+subprojects {
+    pluginManager.withPlugin("org.jetbrains.kotlin.jvm") { apply(plugin = "com.android.lint") }
+}
+
 // Lint is applied centrally to every module (ADR-030) because we deferred convention plugins.
 // `gradle check` then runs unit tests + ktlintCheck + detekt in one command (AGENTS.md §6).
 subprojects {
