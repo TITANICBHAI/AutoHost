@@ -171,7 +171,13 @@ class MacroCompilerTest {
         val doc = FlowParser.parse(c.flowJson)
         assertEquals(listOf("tapOn", "inputText", "inputText", "scroll", "pressKey", "setResult"), doc.steps.map { it.command })
         val focused = flowStep(c, 1, "inputText")["into"]!!.jsonObject
-        assertEquals("android.widget.EditText", focused["class"]!!.jsonPrimitive.content)
+        val boxClass = focused["class"]!!.jsonObject
+        assertEquals("regex", boxClass["mode"]!!.jsonPrimitive.content)
+        val pattern = Regex(boxClass["value"]!!.jsonPrimitive.content)
+        assertTrue(pattern.containsMatchIn("android.widget.EditText"))
+        assertTrue(pattern.containsMatchIn("android.widget.AutoCompleteTextView"))
+        assertTrue(pattern.containsMatchIn("android.widget.MultiAutoCompleteTextView"))
+        assertTrue(!pattern.containsMatchIn("android.widget.Button"))
         assertEquals("true", focused["focused"]!!.jsonPrimitive.content)
         assertEquals("cats", flowStep(c, 1, "inputText")["text"]!!.jsonPrimitive.content)
         val named = flowStep(c, 2, "inputText")["into"]!!.jsonObject["text"]!!.jsonObject
@@ -601,7 +607,7 @@ class MacroCompilerTest {
         assertEquals(listOf(4), found(flowStep(c, 1, "scrollUntilVisible")))
         assertEquals("up", flowStep(c, 1, "scrollUntilVisible")["direction"]!!.jsonPrimitive.content)
         val blank = flowStep(c, 2, "eraseText")["into"]!!.jsonObject
-        assertEquals("android.widget.EditText", blank["class"]!!.jsonPrimitive.content)
+        assertEquals("regex", blank["class"]!!.jsonObject["mode"]!!.jsonPrimitive.content)
         assertEquals("true", blank["focused"]!!.jsonPrimitive.content)
         assertEquals(listOf(4), found(flowStep(c, 3, "eraseText")["into"]!!.jsonObject))
         assertEquals(listOf(2), found(flowStep(c, 4, "assertVisible")))

@@ -416,6 +416,16 @@ object MacroCompiler {
      * (core/model SelectorEngine.matchesId). [FindOptions.nth] picks the 1st, 2nd, ... match through the selector's own
      * 0-based `index`; [alwaysIndex] adds it even for the first, for steps that need exactly one element.
      */
+    // INT-M1h: "the box you just tapped" is the text box holding the cursor. Search boxes often report
+    // AutoCompleteTextView rather than EditText, so both count.
+    private fun JsonObjectBuilder.putFocusedField() {
+        putJsonObject("class") {
+            put("value", "(EditText|AutoCompleteTextView)$")
+            put("mode", "regex")
+        }
+        put("focused", true)
+    }
+
     private fun JsonObjectBuilder.putFind(value: String, find: FindOptions, alwaysIndex: Boolean = false) {
         val v = value.trim()
         when (find.by) {
@@ -495,8 +505,7 @@ object MacroCompiler {
             putJsonObject("inputText") {
                 putJsonObject("into") {
                     if (s.field.isBlank()) {
-                        put("class", "android.widget.EditText")
-                        put("focused", true)
+                        putFocusedField()
                     } else {
                         putFind(s.field, s.find)
                     }
@@ -528,8 +537,7 @@ object MacroCompiler {
             putJsonObject("eraseText") {
                 putJsonObject("into") {
                     if (s.field.isBlank()) {
-                        put("class", "android.widget.EditText")
-                        put("focused", true)
+                        putFocusedField()
                     } else {
                         putFind(s.field, s.find)
                     }
