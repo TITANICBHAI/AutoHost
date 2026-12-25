@@ -1,12 +1,16 @@
 package app.autohost
 
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
+import app.autohost.ai.AppProfileStore
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -150,6 +154,24 @@ class SettingsWalkJourneyTest {
         waitForText("AI features")
         phoneBack(scenario, "AI settings opened from the chat")
         waitForText("Tell the agent what to do on your phone.")
+    }
+
+    // ---- the AI master switch: it would not turn on, the screen never heard that anything had changed ----------------------
+
+    @Test fun `the AI switch asks first, then shows as on and is saved`() = onSettingsList {
+        clickText("AI model (your own key)")
+        waitForText("AI features on this device")
+        at("AI starts off") { compose.onAllNodes(isToggleable()).onFirst().assertIsOff() }
+        at("flip the AI switch") { compose.onAllNodes(isToggleable()).onFirst().performClick() }
+        waitForText("What leaves your device")
+        clickText("accept")
+        waitUntilGone("What leaves your device")
+        at("the switch shows on") { compose.onAllNodes(isToggleable()).onFirst().assertIsOn() }
+        at("and it is saved") {
+            compose.waitUntil(timeoutMillis = 40_000) {
+                runBlocking { app.graph.data.settings.bool(AppProfileStore.SETTING_ENABLED) }
+            }
+        }
     }
 
     // ---- the floating ball (INT-B3, ADR-107) -----------------------------------------------------------------------------

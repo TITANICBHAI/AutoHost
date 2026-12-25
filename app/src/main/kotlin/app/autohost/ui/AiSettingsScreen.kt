@@ -16,6 +16,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -27,6 +28,8 @@ import androidx.compose.ui.unit.dp
 import app.autohost.ai.AiSettingsState
 import app.autohost.ai.AppProfileStore
 import app.autohost.core.llm.ProviderProfile
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -47,43 +50,41 @@ fun AiSettingsHost(graph: app.autohost.AppGraph, onBack: () -> Unit) {
         }
     }
     val state = remember { AiSettingsState(keys = keys, tester = app.autohost.ai.TestConnection.seam(store, graph)) }
-    var model by remember { mutableStateOf(state.model) }
+    val model by state.changes.collectAsState()
 
-    // hydrate once; the graph carries the AI facts (fail-closed booleans until set here)
+    // Load once, then save each later change (the store is the single source of truth; the state is the mirror).
+    // One effect, in this order: saving while the load was still running wrote the blank starting values over the saved ones.
     androidx.compose.runtime.LaunchedEffect(Unit) {
-        // INT-T6: store.load waits for the database with runBlocking, so it must not run on the UI thread
-        val profiles = withContext(graph.dispatchers.io) { store.load() }
-        state.hydrate(
-            enabled = graph.data.settings.bool(AppProfileStore.SETTING_ENABLED),
-            profiles = profiles,
-            keepTranscripts = graph.data.settings.bool(AppProfileStore.SETTING_KEEP_TRANSCRIPTS),
-            cleartextLoopback = graph.loopbackCleartextAllowed(), // X-14: the audited switch is the truth
-            keyPresence = profiles.associate { it.id to store.hasApiKey(it.id) },
-        )
-        model = state.model
-    }
-
-    // persist on change (the store is the single source of truth; the state is the mirror)
-    androidx.compose.runtime.LaunchedEffect(model) {
-        // INT-T6: store.save waits for the database with runBlocking. An effect starts on the UI thread, so that froze the
-        // screen for a moment; and under the Compose test rule an effect carries on on the thread that finished its last
-        // suspend call, which is one of Room's four threads, so it parked that thread on a call that needs another of
-        // them (CI runs 47-51 hung that way). The whole write runs on the IO dispatcher instead.
+        // INT-T6: the store waits for the database with runBlocking, so neither reading nor writing may run on the UI
+        // thread; and under the Compose test rule an effect carries on on the thread that finished its last suspend call,
+        // which is one of Room's four threads (CI runs 47-51 hung that way). Both run whole on the IO dispatcher.
         withContext(graph.dispatchers.io) {
-            graph.data.settings.setBool(AppProfileStore.SETTING_ENABLED, model.enabled)
-            graph.data.settings.setBool(AppProfileStore.SETTING_KEEP_TRANSCRIPTS, model.keepTranscripts)
-            // X-14: the loopback switch persists through the AUDITED InsecureFeatures machinery —
-            // the screen toggle drives it; the enable/disable is audited by the existing path
-            if (model.cleartextLoopback != graph.loopbackCleartextAllowed()) {
-                graph.insecureSwitches.setFeature("ai_cleartext_loopback", model.cleartextLoopback)
+            val profiles = store.load()
+            state.hydrate(
+                enabled = graph.data.settings.bool(AppProfileStore.SETTING_ENABLED),
+                profiles = profiles,
+                keepTranscripts = graph.data.settings.bool(AppProfileStore.SETTING_KEEP_TRANSCRIPTS),
+                cleartextLoopback = graph.loopbackCleartextAllowed(), // X-14: the audited switch is the truth
+                keyPresence = profiles.associate { it.id to store.hasApiKey(it.id) },
+                nowMs = graph.clock.nowMs(),
+            )
+        }
+        state.changes.drop(1).collect { changed -> // the first value is what was just loaded
+            withContext(graph.dispatchers.io + NonCancellable) { // leaving the screen must not cut a save in half
+                graph.data.settings.setBool(AppProfileStore.SETTING_ENABLED, changed.enabled)
+                graph.data.settings.setBool(AppProfileStore.SETTING_KEEP_TRANSCRIPTS, changed.keepTranscripts)
+                // X-14: the loopback switch persists through the AUDITED InsecureFeatures machinery —
+                // the screen toggle drives it; the enable/disable is audited by the existing path
+                if (changed.cleartextLoopback != graph.loopbackCleartextAllowed()) {
+                    graph.insecureSwitches.setFeature("ai_cleartext_loopback", changed.cleartextLoopback)
+                }
+                store.save(changed.profiles) // INT-V3: each profile carries its own pictures switch (sendScreenshots)
+                graph.refreshAiFacts(changed.enabled, changed.profiles, changed.cleartextLoopback)
             }
-            store.save(model.profiles) // INT-V3: each profile carries its own pictures switch (sendScreenshots)
-            graph.refreshAiFacts(model.enabled, model.profiles, model.cleartextLoopback)
         }
     }
 
     AiSettingsScreen(state = state, model = model, onBack = onBack)
-    androidx.compose.runtime.LaunchedEffect(state.model) { model = state.model }
 }
 
 /**

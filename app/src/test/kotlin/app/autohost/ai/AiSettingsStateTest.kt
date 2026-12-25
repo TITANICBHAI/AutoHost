@@ -43,6 +43,7 @@ class AiSettingsStateTest {
                 keepTranscripts = false,
                 cleartextLoopback = false,
                 keyPresence = emptyMap(),
+                nowMs = 0L,
             )
         }
 
@@ -85,6 +86,30 @@ class AiSettingsStateTest {
         s.acceptDisclosure(1L)
         s.upsertProfile(profile(id = "p2"))
         assertEquals(1L, s.model.profiles.first { it.id == "p2" }.egressAcceptedAtMs)
+    }
+
+    @Test
+    fun `given AI was switched on during an earlier visit when a model is added then it can run`() {
+        val s = AiSettingsState(FakeKeys(), tester())
+        s.hydrate(
+            enabled = true,
+            profiles = emptyList(),
+            keepTranscripts = false,
+            cleartextLoopback = false,
+            keyPresence = emptyMap(),
+            nowMs = 9L,
+        )
+        s.upsertProfile(profile(id = "p2"))
+        assertEquals(9L, s.model.profiles.single().egressAcceptedAtMs)
+    }
+
+    @Test
+    fun `every change reaches the flow the screen watches`() {
+        val s = hydrated()
+        s.setEnabled(true)
+        assertEquals(true, s.changes.value.disclosurePending)
+        s.acceptDisclosure(1L)
+        assertEquals(true, s.changes.value.enabled)
     }
 
     @Test

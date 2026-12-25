@@ -1,6 +1,9 @@
 package app.autohost.ai
 
 import app.autohost.core.llm.ProviderProfile
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * P14-06 (S32, UI_SPEC §10): the AI settings state — pure and synchronous so JVM tests pin
@@ -41,8 +44,16 @@ class AiSettingsState(private val keys: KeyStore, private val tester: Connection
         val error: String? = null,
     )
 
-    @Volatile var model: Model = Model()
-        private set
+    private val current = MutableStateFlow(Model())
+
+    var model: Model
+        get() = current.value
+        private set(value) {
+            current.value = value
+        }
+
+    /** Every change, for the screen to redraw from and save. While [model] was a plain field the screen was never told. */
+    val changes: StateFlow<Model> = current.asStateFlow()
 
     /** When the user accepted the §13 disclosure — profiles created after inherit it (§3). */
     private var disclosureAcceptedAtMs: Long? = null
@@ -53,7 +64,10 @@ class AiSettingsState(private val keys: KeyStore, private val tester: Connection
         keepTranscripts: Boolean,
         cleartextLoopback: Boolean,
         keyPresence: Map<String, Boolean>,
+        nowMs: Long,
     ) {
+        // AI can only be on if the disclosure was accepted, maybe on an earlier visit: a model added now inherits that.
+        if (enabled) disclosureAcceptedAtMs = profiles.mapNotNull { it.egressAcceptedAtMs }.minOrNull() ?: nowMs
         model = Model(
             enabled = enabled,
             profiles = profiles,
