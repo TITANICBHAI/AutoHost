@@ -661,11 +661,11 @@ class AppGraph(val application: Application) {
         triggerType: String,
         triggerPayload: JsonObject = JsonObject(emptyMap()),
     ): String? {
-        val version = data.tasks.latestVersion(taskId) ?: return null
-        val manifest = AhJson.json.decodeFromString(TaskManifest.serializer(), version.manifestJson)
+        val task = runnableTasks.find(taskId) ?: return null
+        val manifest = task.manifest
         // P11-04 (ADR-080): app packs referenced by the task ride the run config (`config.packs`)
         // — one mechanism for all three runtimes, version-pinned per run.
-        val config = packController.injectPacks(manifest, data.tasks.configOf(taskId))
+        val config = packController.injectPacks(manifest, task.config)
         val profileRow = profileId?.let { data.profiles.byId(it) }
         val profileValues = profileRow?.valuesJson?.let {
             AhJson.json.decodeFromString(JsonObject.serializer(), it)
@@ -750,7 +750,7 @@ class AppGraph(val application: Application) {
                 config = config,
                 profile = profileValues,
                 profileId = profileId,
-                taskPath = version.bundlePath,
+                taskPath = task.bundlePath,
                 runDir = runDir,
                 triggerType = triggerType,
                 triggerPayload = triggerPayload,
@@ -1491,6 +1491,23 @@ class AppGraph(val application: Application) {
 
     // dev-folder tasks
     val devTasks = DevFolderTaskSource(application, clock)
+
+    /** Where `startRun` finds a task: installed first, then the dev folder (quick macros). */
+    private val runnableTasks by lazy {
+        RunnableTasks(
+            installed = { taskId ->
+                data.tasks.latestVersion(taskId)?.let { version ->
+                    RunnableTask(
+                        manifest = AhJson.json.decodeFromString(TaskManifest.serializer(), version.manifestJson),
+                        config = data.tasks.configOf(taskId),
+                        bundlePath = version.bundlePath,
+                    )
+                }
+            },
+            refreshDev = { devTasks.refresh() },
+            devTasks = { devTasks.tasks.value },
+        )
+    }
 
     /** X-19: the dev-folder start facade — packs injection included (see [DevTaskStarter]). */
     val devTaskStarter = DevTaskStarter(
