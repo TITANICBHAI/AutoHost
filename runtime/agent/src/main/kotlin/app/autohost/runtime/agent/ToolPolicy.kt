@@ -14,10 +14,18 @@ import kotlinx.serialization.json.JsonObject
  * P13-11 (AGENT_RUNTIME §6 policy column, §10): the tool policy. The canonical order:
  *
  *  1. malformed arguments (the validator failed) → Deny — fail closed
- *  2. host tools (finish/todo_write/wait) and ask_user → Allow
+ *  2. host tools (finish/todo_write/wait/task_status) and ask_user → Allow
+ *  2b. `run_task` (INT-E1): a blocked app on screen denies; otherwise EVERY start asks (the task acts on its own,
+ *      with its own permissions) unless the person chose "Allow for this run" for that ONE task. The list is a
+ *      separate subject (`task:<id>`): it never loosens a click ask, and an app's entry never skips a task ask.
+ *  2c. `ui_screenshot` (INT-V2): denied unless the person allowed screenshots for this request. Then it works only while
+ *      one of the run's apps is in front (never a blocked app, never the launcher) and asks before the FIRST picture of
+ *      each app: "Allow for this run" is a subject of its own (`picture:<package>`) that never skips any other ask
  *  3. non-act tools (observe/query/launch): a BLOCKED destination denies; otherwise Allow
  *     (the observation floor already filtered reads; `app_launch` allows for `p ∈ P` per §6)
  *  4. `ui_press` allows `back` only (the escape rule — the agent must not be trapped)
+ *  4b. `ui_system_key` (INT-AK1): denied unless the person allowed system keys for this request; Home and Recents then
+ *      allow (escapes, like Back), Enter works only inside one of the run's apps and asks in an unknown app
  *  5. an id-resolved target outside the run's packages P → Deny CAPABILITY_NOT_GRANTED
  *  6. effective sensitivity = stricter of (foreground, target) — BLOCKED → Deny
  *     OBSERVATION_BLOCKED
@@ -33,6 +41,42 @@ import kotlinx.serialization.json.JsonObject
  */
 object ToolPolicy {
 
+    /** The tool that starts one of the person's saved tasks (INT-E1). */
+    const val RUN_TASK = "run_task"
+
+    /** INT-E3c: the host tool that waits for a saved task `run_task` left running (answered by the pipeline, never the broker). */
+    const val TASK_STATUS = "task_status"
+
+    /** INT-E3c: the tools that only make sense with saved tasks; a run with none allowed is not shown them. */
+    val TASK_TOOLS: Set<String> = setOf(RUN_TASK, TASK_STATUS)
+
+    /** INT-AK1: the tool that presses Home, Recents or Enter. Only a request the person allowed system keys for is shown it, or may use it. */
+    const val SYSTEM_KEY = "ui_system_key"
+
+    /** INT-AK1: the tools a run that was not allowed system keys is not shown. */
+    val SYSTEM_KEY_TOOLS: Set<String> = setOf(SYSTEM_KEY)
+
+    /**
+     * INT-V2 (ADR-106): the tool that takes a picture of the screen for a model that can look at pictures. Only a request the
+     * person allowed screenshots for is shown it, or may use it.
+     */
+    const val SCREENSHOT = "ui_screenshot"
+
+    /** INT-V2: the tools a run that was not allowed screenshots is not shown. */
+    val SCREENSHOT_TOOLS: Set<String> = setOf(SCREENSHOT)
+
+    /**
+     * The session allow-list entry for one saved task. A package name never contains a colon, so a task entry
+     * and an app entry can never be the same string.
+     */
+    fun taskSubject(id: String): String = "task:$id"
+
+    /**
+     * INT-V2: the session allow-list entry for the pictures of ONE app. It holds a colon, so it can never equal a package
+     * name, and it differs from a task entry: an app's click entry, a task entry and a picture entry never skip one another.
+     */
+    fun pictureSubject(pkg: String): String = "picture:$pkg"
+
     /** Everything the policy needs about one resolved call. */
     data class Input(
         val tool: ToolCatalog.Tool,
@@ -47,6 +91,8 @@ object ToolPolicy {
     data class Context(
         val packages: Set<String>,       // the run's granted packages P
         val sensitivity: AppSensitivity,
+        val systemKeys: Boolean = false, // INT-AK1: the person allowed Home / Recents / Enter for this request (default off)
+        val screenshots: Boolean = false, // INT-V2: the person allowed pictures of the screen for this request (default off)
     )
 
     sealed interface Decision {
@@ -65,6 +111,21 @@ object ToolPolicy {
         }
         // 2. host tools and ask_user
         if (input.tool.capability == null || input.tool.name == "ask_user") return Decision.Allow
+        // 2b. a saved task: the id was already checked against the person's list (validator + the broker's grant)
+        if (input.tool.name == RUN_TASK) {
+            val id = input.args.str("task")
+                ?: return Decision.Deny("INVALID_ARGS", null, "run_task needs the id of a saved task")
+            if (input.foregroundPkg != null && context.sensitivity.isBlocked(input.foregroundPkg)) {
+                return Decision.Deny(
+                    "PERMISSION_DENIED", "OBSERVATION_BLOCKED",
+                    "a blocked app is on screen — no saved task starts while it is",
+                )
+            }
+            if (taskSubject(id) in input.sessionAllowed) return Decision.Allow
+            return Decision.Ask("start the saved task \"${clip(input.nodeLabel ?: id)}\"")
+        }
+        // 2c. INT-V2: a picture of the screen
+        if (input.tool.name == SCREENSHOT) return checkScreenshot(input, context)
 
         val destinationBlocked = input.targetPkg != null && context.sensitivity.isBlocked(input.targetPkg)
         // 3. non-act tools: reads are already floor-filtered; launch/query deny BLOCKED destinations
@@ -85,6 +146,8 @@ object ToolPolicy {
             }
             return Decision.Allow
         }
+        // 4b. INT-AK1: the system keys
+        if (input.tool.name == SYSTEM_KEY) return checkSystemKey(input, context)
         // 5. the target must be inside the run's packages (the id-carrying defence in §5.2 (4))
         if (input.targetPkg != null && input.targetPkg !in context.packages) {
             return Decision.Deny(
@@ -122,6 +185,71 @@ object ToolPolicy {
             }
         }
         return Decision.Allow
+    }
+
+    /**
+     * INT-AK1: Home, Recents and Enter, for a run the person allowed system keys for. The catalog hides the tool from every
+     * other run, the phone refuses the keys without `allow_global`, and this refuses it a third time in case a call
+     * arrives anyway.
+     *  - Home and Recents are escapes like Back: they change nothing on the screen and are the way out of a stuck or blocked
+     *    app, so a blocked app on screen does not stop them.
+     *  - Enter presses the keyboard's action key on whatever field has the focus, which can send or submit, so it is treated
+     *    like a tap. The phone does not check which app that field is in, so this does: it works only inside one of the run's
+     *    apps, never in a blocked app, and in an unknown app it asks first (the run's "Allow for this run" list skips that ask).
+     */
+    private fun checkSystemKey(input: Input, context: Context): Decision {
+        if (!context.systemKeys) {
+            return Decision.Deny("PERMISSION_DENIED", "CAPABILITY_NOT_GRANTED", "system keys were not allowed for this request")
+        }
+        return when (input.args?.str("key")) {
+            "home", "recents" -> Decision.Allow
+            "enter" -> {
+                val foreground = input.foregroundPkg
+                if (foreground == null || foreground !in context.packages) {
+                    Decision.Deny(
+                        "PERMISSION_DENIED", "CAPABILITY_NOT_GRANTED",
+                        "Enter works only inside one of this run's apps: open one first",
+                    )
+                } else {
+                    when (context.sensitivity.classify(foreground)) {
+                        AppTier.BLOCKED -> Decision.Deny("PERMISSION_DENIED", "OBSERVATION_BLOCKED", "the blocked app is on screen")
+                        AppTier.CAUTIOUS ->
+                            if (foreground in input.sessionAllowed) Decision.Allow
+                            else Decision.Ask("unknown app — pressing Enter requires approval")
+                        else -> Decision.Allow
+                    }
+                }
+            }
+            else -> Decision.Deny("INVALID_ARGS", null, "only home, recents and enter are system keys")
+        }
+    }
+
+    /**
+     * INT-V2 (ADR-106): a picture of the screen goes to the model's provider, so it is the most revealing thing the agent
+     * can do. The catalog hides the tool from every run the person did not allow screenshots for, the run holds no
+     * `device.screenshot` grant then, and this refuses it a third time in case a call arrives anyway.
+     *  - The picture shows whatever is in front, not a chosen element, so the app in front must be one of the run's apps:
+     *    never the launcher, never an app outside the run, never a blocked app (the run list does not help there).
+     *  - Every app's FIRST picture asks (the person may allow that one app for the rest of the run). It asks in a NORMAL app
+     *    too: the observation floor filters what the agent READS, but a picture is not filtered, and "allowed once" must
+     *    still mean once.
+     */
+    private fun checkScreenshot(input: Input, context: Context): Decision {
+        if (!context.screenshots) {
+            return Decision.Deny("PERMISSION_DENIED", "CAPABILITY_NOT_GRANTED", "screenshots were not allowed for this request")
+        }
+        val foreground = input.foregroundPkg
+        if (foreground == null || foreground !in context.packages) {
+            return Decision.Deny(
+                "PERMISSION_DENIED", "CAPABILITY_NOT_GRANTED",
+                "a picture can be taken only inside one of this run's apps: open one first",
+            )
+        }
+        if (context.sensitivity.classify(foreground) == AppTier.BLOCKED) {
+            return Decision.Deny("PERMISSION_DENIED", "OBSERVATION_BLOCKED", "the blocked app is on screen")
+        }
+        if (pictureSubject(foreground) in input.sessionAllowed) return Decision.Allow
+        return Decision.Ask("send a picture of the screen to the model")
     }
 
     /** The label-hint vocabulary (§6); English-first v1, other languages UNVERIFIED. */

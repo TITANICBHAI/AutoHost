@@ -12,6 +12,7 @@ import android.view.WindowManager
  * | Surface (file)                 | Flags                                   | Touch behaviour              |
  * |--------------------------------|-----------------------------------------|------------------------------|
  * | BubbleOverlay (bubble)         | NOT_FOCUSABLE + **NOT_TOUCH_MODAL**     | touchable INSIDE its bounds only |
+ * | BallOverlay (ball and panel)   | NOT_FOCUSABLE + NOT_TOUCH_MODAL + LAYOUT_IN_SCREEN | touchable INSIDE its bounds only (INT-B2, ADR-107) |
  * | InspectorOverlay (inspector)   | NOT_FOCUSABLE + LAYOUT_IN_SCREEN        | full-screen BY DESIGN (it has its own exit control); shown only while the user inspects |
  * | UiTextOverlay (prompt text)    | NOT_FOCUSABLE + NOT_TOUCH_MODAL         | touchable inside, pass-through outside |
  * | RecorderOverlay (recorder)     | NOT_FOCUSABLE + NOT_TOUCH_MODAL         | touchable inside, pass-through outside |
@@ -32,6 +33,16 @@ object OverlayWindowFlags {
     const val BUBBLE: Int =
         WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
             WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+
+    /**
+     * The floating ball and its open panel (INT-B2, ADR-107): two small windows, each touchable inside its own bounds only,
+     * never taking focus. LAYOUT_IN_SCREEN makes their coordinates display coordinates, which is what the pure placement
+     * rules in `BallPolicy` work in.
+     */
+    const val BALL: Int =
+        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
 
     /** The full-screen inspector: interactive by design (it owns the screen while shown). */
     const val INSPECTOR: Int =

@@ -191,7 +191,8 @@
           "description": "",
           "params": {
             "retry_if_no_change": "bool?",
-            "target": "NodeRef|Selector"
+            "target": "NodeRef|Selector",
+            "timeout_ms": "int?"
           },
           "returns": "{method:string, verified?:bool, effect?:'changed|unchanged|unverifiable', warnings?:[string]}",
           "errors": [
@@ -215,7 +216,8 @@
             "target": "NodeRef|Selector",
             "text": "string",
             "secret": "bool?",
-            "verify": "bool?"
+            "verify": "bool?",
+            "timeout_ms": "int?"
           },
           "returns": "{outcome:TextInputOutcome, strategy:string, verified?:bool}",
           "errors": [
@@ -483,7 +485,7 @@
         },
         {
           "name": "launch",
-          "description": "Verify the foreground package after launch; blocked background starts are silent.",
+          "description": "Verify the foreground package after launch; blocked background starts are silent. Opens the app's main screen only: activity, uri and user are refused with INVALID_ARGS (a link or a particular screen is device.intent open_url or start_activity).",
           "params": {
             "package": "string",
             "activity": "string?",
@@ -1109,12 +1111,14 @@
         },
         {
           "name": "wait_for",
-          "description": "Block until a matching notification appears (P8-01).",
+          "description": "Block until a matching notification appears (P8-01). contains is plain words (any case) looked for in the title, text and expanded text. since_ms (epoch milliseconds) ignores notifications posted or updated before it, so one left in the shade from earlier cannot satisfy the wait.",
           "params": {
             "package": "string?",
             "title_regex": "string?",
             "text_regex": "string?",
-            "timeout_ms": "int?"
+            "timeout_ms": "int?",
+            "contains": "string?",
+            "since_ms": "int?"
           },
           "returns": "{found:bool, notification:NotifInfo?}",
           "errors": [
@@ -1405,6 +1409,103 @@
           "requires": "files.shared"
         },
         {
+          "name": "mkdir",
+          "description": "Make a folder, and any missing parents, inside a granted tree. Safe to repeat.",
+          "params": {
+            "tree": "string",
+            "path": "string"
+          },
+          "returns": "{created:bool}",
+          "errors": [
+            "SCOPE_VIOLATION",
+            "INVALID_ARGS",
+            "CAPABILITY_UNAVAILABLE"
+          ],
+          "risk": "low",
+          "timeoutMs": 10000,
+          "requires": "files.shared"
+        },
+        {
+          "name": "copy",
+          "description": "Copy one file inside a granted tree, streamed so size is no problem. Refuses to replace a file unless overwrite is true.",
+          "params": {
+            "tree": "string",
+            "path": "string",
+            "to": "string",
+            "overwrite": "bool?"
+          },
+          "returns": "{copied:int}",
+          "errors": [
+            "SCOPE_VIOLATION",
+            "NOT_FOUND",
+            "INVALID_ARGS",
+            "CAPABILITY_UNAVAILABLE"
+          ],
+          "risk": "medium",
+          "timeoutMs": 120000,
+          "requires": "files.shared"
+        },
+        {
+          "name": "move",
+          "description": "Move or rename one file inside a granted tree: copies it, then removes the original. Refuses to replace a file unless overwrite is true.",
+          "params": {
+            "tree": "string",
+            "path": "string",
+            "to": "string",
+            "overwrite": "bool?"
+          },
+          "returns": "{moved:bool}",
+          "errors": [
+            "SCOPE_VIOLATION",
+            "NOT_FOUND",
+            "INVALID_ARGS",
+            "CAPABILITY_UNAVAILABLE"
+          ],
+          "risk": "medium",
+          "timeoutMs": 120000,
+          "requires": "files.shared"
+        },
+        {
+          "name": "zip",
+          "description": "Zip files and folders of a granted tree into one archive in the same tree (at most 1000 entries and 256 MB). Refuses to replace a file unless overwrite is true.",
+          "params": {
+            "tree": "string",
+            "paths": "[string]",
+            "to": "string",
+            "overwrite": "bool?"
+          },
+          "returns": "{files:int,bytes:int}",
+          "errors": [
+            "SCOPE_VIOLATION",
+            "NOT_FOUND",
+            "INVALID_ARGS",
+            "CAPABILITY_UNAVAILABLE"
+          ],
+          "risk": "medium",
+          "timeoutMs": 120000,
+          "requires": "files.shared"
+        },
+        {
+          "name": "unzip",
+          "description": "Unzip an archive into a folder of the same tree. The archive is untrusted: an entry that points outside the folder, more than 1000 entries or more than 256 MB unpacked make it refuse before anything is written. Refuses to replace a file unless overwrite is true.",
+          "params": {
+            "tree": "string",
+            "path": "string",
+            "to": "string",
+            "overwrite": "bool?"
+          },
+          "returns": "{files:int,bytes:int}",
+          "errors": [
+            "SCOPE_VIOLATION",
+            "NOT_FOUND",
+            "INVALID_ARGS",
+            "CAPABILITY_UNAVAILABLE"
+          ],
+          "risk": "medium",
+          "timeoutMs": 120000,
+          "requires": "files.shared"
+        },
+        {
           "name": "media_list",
           "description": "Newest MediaStore rows for a media type.",
           "params": {
@@ -1596,7 +1697,7 @@
     },
     {
       "id": "device.audio",
-      "summary": "Volume, ringer, DND status (honest), TTS, vibrate, flashlight. DND changes need policy access (setup action).",
+      "summary": "Volume, ringer, DND status (honest), TTS, vibrate, flashlight, media keys. DND changes need policy access (setup action).",
       "permissions": [
         {
           "id": "device.audio",
@@ -1704,6 +1805,21 @@
           "returns": "{played:bool}",
           "errors": [
             "INVALID_ARGS"
+          ],
+          "risk": "low",
+          "timeoutMs": 10000,
+          "requires": "device.audio"
+        },
+        {
+          "name": "media_key",
+          "description": "Press a media button (play/pause, play, pause, next, previous, stop) for whichever player the phone treats as current. The result says the key was sent, not that a player reacted.",
+          "params": {
+            "key": "'play_pause|play|pause|next|previous|stop'"
+          },
+          "returns": "{sent:bool}",
+          "errors": [
+            "INVALID_ARGS",
+            "CAPABILITY_UNAVAILABLE"
           ],
           "risk": "low",
           "timeoutMs": 10000,
@@ -1919,7 +2035,7 @@
     },
     {
       "id": "tasks.run",
-      "summary": "Start another task/profile and await its result (chaining). Depth/cycle limited; counts toward locks.",
+      "summary": "Start another task/profile and await its result (chaining). Depth/cycle limited; counts toward locks. Also lists the tasks this grant names and reads what inputs one accepts (never its steps).",
       "permissions": [
         {
           "id": "tasks.run",
@@ -1951,6 +2067,36 @@
           ],
           "risk": "medium",
           "timeoutMs": 600000,
+          "requires": "tasks.run"
+        },
+        {
+          "name": "list",
+          "description": "The installed tasks this grant names: id, name and description for each, at most 100. A task the grant does not name never shows.",
+          "params": {},
+          "returns": "{tasks:[TaskInfo]}",
+          "errors": [
+            "PERMISSION_DENIED",
+            "CAPABILITY_UNAVAILABLE"
+          ],
+          "risk": "low",
+          "timeoutMs": 10000,
+          "requires": "tasks.run"
+        },
+        {
+          "name": "read",
+          "description": "What one task this grant names looks like from outside: id, name, description and, for a flow, the inputs it accepts with their defaults. Never its steps.",
+          "params": {
+            "task": "string"
+          },
+          "returns": "TaskInfo",
+          "errors": [
+            "PERMISSION_DENIED",
+            "SCOPE_VIOLATION",
+            "NOT_FOUND",
+            "CAPABILITY_UNAVAILABLE"
+          ],
+          "risk": "low",
+          "timeoutMs": 10000,
           "requires": "tasks.run"
         }
       ]
@@ -3635,6 +3781,45 @@
           "risk": "low",
           "timeoutMs": 5000,
           "requires": "net.reverse"
+        }
+      ]
+    },
+    {
+      "id": "ai.llm",
+      "summary": "Ask the AI model the person chose for scripts one question and get its answer as text. One turn only: no tools, no pictures, no history. Needs AI features on and exactly one model with \"Let scripts use this model\" switched on; the script cannot pick the model or see keys; calls are capped per run and per hour. The answer is untrusted text.",
+      "permissions": [
+        {
+          "id": "ai.llm",
+          "scope": {}
+        }
+      ],
+      "androidAccess": [],
+      "minSdk": 29,
+      "tiers": [
+        "host"
+      ],
+      "methods": [
+        {
+          "name": "chat",
+          "description": "Send one prompt (and an optional system line) to the chosen model and wait for its answer. At most 20000 characters in all; max_tokens is clamped to 1..2048 (default 512).",
+          "params": {
+            "prompt": "string",
+            "system": "string?",
+            "max_tokens": "int? (default 512, clamped to 1..2048)",
+            "temperature": "double? (0..2)"
+          },
+          "returns": "{text:string, truncated:bool, prompt_tokens?:int, completion_tokens?:int}",
+          "errors": [
+            "INVALID_ARGS",
+            "PERMISSION_DENIED",
+            "NEEDS_SETUP",
+            "RATE_LIMITED",
+            "CAPABILITY_UNAVAILABLE",
+            "INTERNAL"
+          ],
+          "risk": "medium",
+          "timeoutMs": 120000,
+          "requires": "ai.llm"
         }
       ]
     }

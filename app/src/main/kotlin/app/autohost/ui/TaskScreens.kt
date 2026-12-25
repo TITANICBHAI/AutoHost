@@ -379,7 +379,8 @@ fun PermissionReviewScreen(
             Card(modifier = Modifier.fillMaxWidth()) {
                 Row(modifier = Modifier.padding(12.dp).fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Column(modifier = Modifier.padding(end = 8.dp).weight(1f)) {
-                        Text(record.capability, style = MaterialTheme.typography.titleSmall)
+                        // INT-L1: the feature's plain name, as on the Phone page; the id only when there is none.
+                        Text(app.autohost.ui2.FeatureCatalog.need(record.capability)?.title ?: record.capability, style = MaterialTheme.typography.titleSmall)
                         Text(scopeSummary(record), style = MaterialTheme.typography.bodySmall)
                         if (optional) Text("Optional", style = MaterialTheme.typography.labelSmall)
                     }

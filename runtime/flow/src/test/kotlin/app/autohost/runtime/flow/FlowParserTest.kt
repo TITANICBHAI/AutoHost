@@ -76,6 +76,15 @@ class FlowParserTest {
         }
     }
 
+    @Test fun `hideKeyboard needs no selector and takes no other key`() {
+        val flow = parse("""{"schema": 1, "steps": [{"hideKeyboard": {}}, {"hideKeyboard": {"optional": true}}]}""")
+        assertEquals(listOf("hideKeyboard", "hideKeyboard"), flow.steps.map { it.command })
+        val e = assertThrows(FlowParseException::class.java) {
+            parse("""{"schema": 1, "steps": [{"hideKeyboard": {"text": "x"}}]}""")
+        }
+        assertTrue(e.message!!.contains("unknown key"))
+    }
+
     @Test fun `unknown press key fails`() {
         val e = assertThrows(FlowParseException::class.java) {
             parse("""{"schema": 1, "steps": [{"pressKey": {"key": "channel_up"}}]}""")
@@ -111,6 +120,124 @@ class FlowParserTest {
         assertEquals(2500L, flow.steps[0].timeoutMs)
         val defaulted = parse("""{"schema": 1, "steps": [{"waitFor": {"text": "a"}}]}""")
         assertEquals(null, defaulted.steps[0].timeoutMs)
+    }
+
+    // --- INT-A: runTask (the exact messages are pinned by the golden parse_error cases) ---
+
+    @Test fun `runTask parses with inputs, a variable for the answer, a wait and optional`() {
+        val flow = parse(
+            """{"schema": 1, "steps": [{"runTask": {"task": "gemini-send",
+                "args": {"prompt": "hi", "n": 2, "loud": true}, "into": "r", "timeout": 30, "optional": true}}]}""",
+        )
+        val step = flow.steps[0]
+        assertEquals("runTask", step.command)
+        assertEquals(30_000L, step.timeoutMs)
+        assertTrue(step.optional)
+        assertEquals("gemini-send", step.body.getValue("task").jsonPrimitive.content)
+    }
+
+    @Test fun `runTask refuses a templated id, a missing id, odd inputs and unknown keys`() {
+        fun fails(body: String, expect: String) {
+            val e = assertThrows(FlowParseException::class.java) {
+                parse("""{"schema": 1, "steps": [{"runTask": $body}]}""")
+            }
+            assertTrue(e.message, e.message!!.contains(expect))
+        }
+        fails("""{"task": "a${'$'}{b}"}""", "fixed task id")
+        fails("""{"into": "r"}""", "task must be a non-empty string")
+        fails("""{"task": "t", "args": ["x"]}""", "args must be an object")
+        fails("""{"task": "t", "args": {"a": [1]}}""", "args.a must be text, a number or true/false")
+        fails("""{"task": "t", "args": {"a": null}}""", "args.a must be text, a number or true/false")
+        fails("""{"task": "t", "profile": "p"}""", "unknown key")
+    }
+
+    // --- INT-G1: the phone controls (the exact messages are pinned by the golden parse_error cases) ---
+
+    @Test fun `the phone controls parse with their one setting each`() {
+        val flow = parse(
+            """{"schema": 1, "steps": [
+                {"getClipboard": {"into": "pasted"}},
+                {"setVolume": {"percent": 0}},
+                {"setVolume": {"percent": 100, "stream": "alarm"}},
+                {"setRinger": {"mode": "vibrate"}},
+                {"flashlight": {"on": false}},
+                {"clearNotifications": {"package": "com.example.gem", "optional": true}}]}""",
+        )
+        assertEquals(
+            listOf("getClipboard", "setVolume", "setVolume", "setRinger", "flashlight", "clearNotifications"),
+            flow.steps.map { it.command },
+        )
+        assertTrue(flow.steps[5].optional)
+    }
+
+    @Test fun `the phone controls refuse a missing or odd setting and unknown keys`() {
+        fun fails(command: String, body: String, expect: String) {
+            val e = assertThrows(FlowParseException::class.java) {
+                parse("""{"schema": 1, "steps": [{"$command": $body}]}""")
+            }
+            assertTrue(e.message, e.message!!.contains(expect))
+        }
+        fails("setVolume", """{}""", "percent must be a whole number from 0 to 100")
+        fails("setVolume", """{"percent": -1}""", "percent must be a whole number from 0 to 100")
+        fails("setVolume", """{"percent": 50.5}""", "percent must be a whole number from 0 to 100")
+        fails("setVolume", """{"percent": "50"}""", "percent must be a whole number from 0 to 100")
+        fails("setVolume", """{"percent": true}""", "percent must be a whole number from 0 to 100")
+        fails("setVolume", """{"percent": 99999999999}""", "percent must be a whole number from 0 to 100")
+        fails("setVolume", """{"percent": 5, "level": 5}""", "unknown key")
+        fails("setRinger", """{}""", "mode must be a non-empty string")
+        fails("flashlight", """{}""", "on must be true or false")
+        fails("getClipboard", """{"into": "x", "text": "y"}""", "unknown key")
+        fails("clearNotifications", """{"package": "p", "all": true}""", "unknown key")
+    }
+
+    // --- INT-G2: media keys (the exact messages are pinned by the golden parse_error cases) ---
+
+    @Test fun `a media key step parses with each of the six buttons`() {
+        val keys = listOf("play_pause", "play", "pause", "next", "previous", "stop")
+        val steps = keys.joinToString(",") { key -> "{\"mediaKey\": {\"key\": \"$key\"}}" }
+        val flow = parse("{\"schema\": 1, \"steps\": [$steps]}")
+        assertEquals(keys.map { "mediaKey" }, flow.steps.map { it.command })
+    }
+
+    @Test fun `a media key step refuses a missing or unknown button and unknown keys`() {
+        fun fails(body: String, expect: String) {
+            val e = assertThrows(FlowParseException::class.java) {
+                parse("""{"schema": 1, "steps": [{"mediaKey": $body}]}""")
+            }
+            assertTrue(e.message, e.message!!.contains(expect))
+        }
+        fails("""{}""", "key must be a non-empty string")
+        fails("""{"key": "rewind"}""", "key must be one of ['next', 'pause', 'play', 'play_pause', 'previous', 'stop']")
+        fails("""{"key": "next", "times": 2}""", "unknown key")
+    }
+
+    // --- INT-M1: wait ---
+
+    @Test fun `a wait takes a whole number of milliseconds up to an hour and nothing else`() {
+        fun waitStep(body: String) = parse("""{"schema": 1, "steps": [{"wait": $body}]}""")
+        for (body in listOf("""{"duration": 0}""", """{"duration": 1500}""", """{"duration": 3600000, "label": "let it load"}""")) {
+            assertEquals("wait", waitStep(body).steps.single().command)
+        }
+        val wrong = listOf("{}", """{"duration": -1}""", """{"duration": 3600001}""", """{"duration": 1.5}""", """{"duration": "5"}""")
+        for (body in wrong) {
+            val e = assertThrows(body, FlowParseException::class.java) { waitStep(body) }
+            assertTrue(e.message, e.message!!.contains("duration must be a whole number of milliseconds from 0 to 3600000"))
+        }
+        val e = assertThrows(FlowParseException::class.java) { waitStep("""{"duration": 1, "times": 2}""") }
+        assertTrue(e.message, e.message!!.contains("unknown key"))
+    }
+
+    // --- INT-M1: a swipe point is pixels or a share of the screen ---
+
+    @Test fun `a swipe takes pixels or shares of the screen and nothing else`() {
+        fun swipe(point: String) = parse("""{"schema": 1, "steps": [{"swipe": {"x1": $point, "y1": 2, "x2": 3, "y2": 4}}]}""")
+        for (point in listOf("0", "1079", "\"0%\"", "\"50%\"", "\"12.5%\"", "\"100%\"")) {
+            assertEquals("swipe", swipe(point).steps.single().command)
+        }
+        for (point in listOf("-1", "1.5", "true", "\"50\"", "\"101%\"", "\"-5%\"", "\"5.125%\"", "\"half\"", "\"50%\\n\"")) {
+            val e = assertThrows(point, FlowParseException::class.java) { swipe(point) }
+            assertTrue(e.message, e.message!!.contains("x1 must be an integer >= 0 or a share of the screen"))
+        }
     }
 
     @Test fun `parse error golden cases fail with the recorded message`() {

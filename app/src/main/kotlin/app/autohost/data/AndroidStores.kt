@@ -200,11 +200,23 @@ class AndroidMedia(private val context: Context) : PersonalDataStores.Media {
         val uri = android.content.ContentUris.withAppendedId(MediaStore.Files.getContentUri("external"), id)
         return runCatching {
             resolver.openInputStream(uri)?.use { input ->
-                val bytes = input.readNBytes(maxBytes)
+                val bytes = readUpTo(input, maxBytes)
                 if (bytes.size >= maxBytes && input.read() >= 0) return@use null // over the cap
                 android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
             }
         }.getOrNull()
+    }
+
+    /** Up to [max] bytes. `InputStream.readNBytes` does the same but needs Android 13, so phones below it got nothing. */
+    private fun readUpTo(input: java.io.InputStream, max: Int): ByteArray {
+        val out = java.io.ByteArrayOutputStream()
+        val chunk = ByteArray(8 * 1024)
+        while (out.size() < max) {
+            val n = input.read(chunk, 0, minOf(chunk.size, max - out.size()))
+            if (n < 0) break
+            out.write(chunk, 0, n)
+        }
+        return out.toByteArray()
     }
 
     override fun insert(kind: String, displayName: String, dataB64: String): Long {

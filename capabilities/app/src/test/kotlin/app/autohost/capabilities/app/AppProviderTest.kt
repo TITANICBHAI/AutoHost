@@ -7,6 +7,7 @@ import app.autohost.core.common.ForegroundTracker
 import app.autohost.core.model.Envelope
 import app.autohost.core.model.ErrorCode
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
@@ -166,6 +167,64 @@ class AppProviderTest {
         val envelope = provider.invoke(ctx, "launch", buildJsonObject { put("package", "app.autohost.fixture") })
         assertEquals(ErrorCode.NEEDS_SETUP.name, envelope.error?.code)
         assertEquals("OPEN_ACCESSIBILITY_SETTINGS", envelope.error?.fixAction)
+    }
+
+    // INT-N5a: the spec and the Python wrapper offer activity, uri and user, but launch only ever opened the main screen.
+    @Test
+    fun `given a launch that carries a link then it is refused in plain words and nothing is launched`() = runTest {
+        setUp()
+        val envelope = provider.invoke(
+            ctx,
+            "launch",
+            buildJsonObject {
+                put("package", "app.autohost.fixture")
+                put("uri", "https://example.com/")
+            },
+        )
+        assertFalse(envelope.ok)
+        assertEquals(ErrorCode.INVALID_ARGS.name, envelope.error?.code)
+        assertEquals("LAUNCH_ARG_UNSUPPORTED", envelope.error?.reason)
+        assertTrue(envelope.error!!.message.contains("'uri'"))
+        assertTrue("it points at the call that works", envelope.error!!.message.contains("open_url"))
+        assertTrue("the phone must not open the app's home screen instead", launcher.launched.isEmpty())
+    }
+
+    @Test
+    fun `given a launch that names a screen and a user then the refusal names both`() = runTest {
+        setUp()
+        val envelope = provider.invoke(
+            ctx,
+            "launch",
+            buildJsonObject {
+                put("package", "app.autohost.fixture")
+                put("activity", "app.autohost.fixture.MainActivity")
+                put("user", 10)
+            },
+        )
+        assertEquals(ErrorCode.INVALID_ARGS.name, envelope.error?.code)
+        assertTrue(envelope.error!!.message.contains("'activity', 'user'"))
+        assertTrue(launcher.launched.isEmpty())
+    }
+
+    @Test
+    fun `given the unused arguments sent as null then the launch goes ahead as before`() = runTest {
+        setUp()
+        provider = AppProvider(reader, launcher, {
+            if (launcher.launched.isNotEmpty()) ForegroundTracker.Foreground("app.autohost.fixture", null, clock.nowMs()) else null
+        }, clock, pollIntervalMs = 10)
+        // The Python wrapper always sends all four keys, with None for the ones the script left out.
+        val envelope = provider.invoke(
+            ctx,
+            "launch",
+            buildJsonObject {
+                put("package", "app.autohost.fixture")
+                put("activity", JsonNull)
+                put("uri", JsonNull)
+                put("user", JsonNull)
+            },
+        )
+        assertTrue(envelope.ok)
+        assertEquals(listOf("app.autohost.fixture"), launcher.launched)
     }
 
     @Test

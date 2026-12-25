@@ -1,4 +1,4 @@
-"""audio.*: device.audio — volume, ringer, DND status (honest), TTS, vibrate, flashlight (P8-09)."""
+"""audio.*: device.audio — volume, ringer, DND status (honest), TTS, vibrate, flashlight (P8-09), media keys."""
 from __future__ import annotations
 
 from typing import Any
@@ -9,6 +9,7 @@ from ._core import current
 STREAMS = ("music", "ring", "notification", "alarm")
 RINGER_MODES = ("normal", "silent", "vibrate")
 TONES = ("beep", "confirm", "alert")
+MEDIA_KEYS = ("play_pause", "play", "pause", "next", "previous", "stop")
 
 
 def volume(stream: str = "music", level: int | None = None) -> dict[str, Any]:
@@ -56,3 +57,11 @@ def play_sound(tone: str = "beep") -> dict[str, Any]:
     if tone not in TONES:
         raise InvalidArgs("tone must be beep|confirm|alert")
     return current().call("device.audio", "play_sound", {"tone": tone})
+
+
+def media_key(key: str) -> dict[str, Any]:
+    """Press a media button (play_pause|play|pause|next|previous|stop) for the player the phone treats as
+    current. The result says the key was sent; the phone cannot say whether a player reacted."""
+    if key not in MEDIA_KEYS:
+        raise InvalidArgs("key must be play_pause|play|pause|next|previous|stop")
+    return current().call("device.audio", "media_key", {"key": key})

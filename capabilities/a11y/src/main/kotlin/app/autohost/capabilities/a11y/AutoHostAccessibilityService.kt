@@ -80,8 +80,11 @@ class AutoHostAccessibilityService : AccessibilityService() {
                 val pkg = event.packageName?.toString() ?: return
                 A11yBridge.noteWindowChange()
                 A11yBridge.emitWindowChange()
-                foregroundResolver.update(pkg)
-                ForegroundTracker.update(pkg, event.className?.toString(), A11yBridge.clock.nowMs())
+                // INT-B4b: our own floating windows (the ball, the run strip) are not "the app in front"
+                if (!OwnWindowEvents.isOwnFloatingWindow(pkg, packageName, event.className?.toString())) {
+                    foregroundResolver.update(pkg)
+                    ForegroundTracker.update(pkg, event.className?.toString(), A11yBridge.clock.nowMs())
+                }
                 consultAutoAccept()
             }
             AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED -> {

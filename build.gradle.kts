@@ -16,7 +16,14 @@ plugins {
 subprojects {
     tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
         // A hung test must fail by itself instead of eating the CI budget (C-02 and C-03 were silent hangs).
+        // INT-T4: the app's test step hung for the whole limit in CI runs 47, 48 and 49 (8, 8 and 15 minutes), while a normal
+        // run takes about 5 minutes from start to digest, so that step is stuck, not slow. 8 minutes for every module again.
         timeout.set(java.time.Duration.ofMinutes(8))
+        // Gradle starts a test JVM with 512 MB. The app's Robolectric + Compose journey tests keep a whole app alive per test,
+        // so the app gets 2 GB of headroom. Memory was NOT the cause of the hang (CI run 51: 190 MB in use at the hang; the
+        // cause was Room's four-thread pool used up by threads that wait on it, see AppGraph.database). The workflow keeps a
+        // thread dump and heap summary of every test JVM (jvm-tests.yml), so a hang names its place.
+        if (project.path == ":app") maxHeapSize = "2g"
         testLogging {
             events("started", "failed") // "started" lets tools/ci_digest.py name the test that hung
             exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
@@ -25,6 +32,12 @@ subprojects {
             showStackTraces = false
         }
     }
+}
+
+// The plain Kotlin modules run on the phone too: with Android's lint plugin on them, the app's "does this Android have
+// it" check (app/build.gradle.kts) reads them as well.
+subprojects {
+    pluginManager.withPlugin("org.jetbrains.kotlin.jvm") { apply(plugin = "com.android.lint") }
 }
 
 // Lint is applied centrally to every module (ADR-030) because we deferred convention plugins.

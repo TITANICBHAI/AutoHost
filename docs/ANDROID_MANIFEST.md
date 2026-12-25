@@ -125,9 +125,13 @@ Rules: the `core` manifest contains **no** sensitive group permission. Every per
 <receiver android:name=".receiver.AlarmReceiver" android:exported="false"/>
 <receiver android:name=".receiver.NotificationActionReceiver" android:exported="false"/>
 <!-- P8-01 (BUILT): notification listener — the system binds it when the user grants notification
-     access; posted/removed feed the EventHub, press/dismiss are performed by the listener only -->
+     access; posted/removed feed the EventHub, press/dismiss are performed by the listener only.
+     INT-K1: without android:permission Android's Notification access screen does not list the app at all (the
+     owner's phone test showed exactly that). Only the system can hold the permission, so exported=true lets
+     nobody else bind it. The label is the app name so the entry is easy to find. -->
 <service android:name="app.autohost.capabilities.notifications.AutoHostNotificationListener"
-         android:exported="false" android:label="AutoHost notification listener">
+         android:exported="true" android:label="@string/app_name"
+         android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
   <intent-filter><action android:name="android.service.notification.NotificationListenerService"/></intent-filter>
 </service>
 <!-- P8-02 (BUILT): low-priority specialUse FGS hosting the DYNAMIC event receivers while a

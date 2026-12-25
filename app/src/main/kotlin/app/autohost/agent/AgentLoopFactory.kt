@@ -28,10 +28,12 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import java.io.File
+
+/** The longest the host waits for a screen to come to rest before it reads it anyway (AGENT_RUNTIME §5.1; INT-A15). */
+private const val SETTLE_TIMEOUT_MS = 3_000L
 
 /**
  * P14-07 (closing P13-12's placeholder): the PRODUCTION loop factory — builds the real chain
@@ -57,6 +59,10 @@ class AgentLoopFactory(
     private val sensitivity: AppSensitivity,
     private val urlEnv: () -> BaseUrlValidator.UrlEnv,
     private val screenMetrics: () -> Pair<Int, Int>,
+    /** INT-E3c: how `task_status` waits for a saved task this run started (the app's run records). */
+    private val taskRuns: ToolPipeline.TaskRuns,
+    /** INT-V3 (ADR-106): turns the phone's screenshot file into the picture the model is sent; null = no run can send one. */
+    private val pictureReader: ToolPipeline.PictureReader? = null,
 ) : AgentRuntimeProvider.LoopFactory {
 
     override fun create(spec: RunSpec, sink: AgentLoop.Sink, pauseGate: AgentLoop.PauseGate): AgentLoop {
@@ -77,12 +83,31 @@ class AgentLoopFactory(
             gateway.chat(agentConfig.provider ?: "", request, budget.remainingWallClockMs())
         }
 
-        val catalog = ToolCatalog.load()
+        // INT-E1: with no saved tasks allowed, the model is not even shown run_task (INT-E3c: nor task_status).
+        // INT-AK1: and with system keys not allowed for this request, it is not shown ui_system_key either
+        // INT-V3 (ADR-106): and with pictures not allowed for this request, nor ui_screenshot. The start path already checked
+        // the model's switches; the saved model is read again here, so a switch turned off since then (or a hand-written
+        // config) cannot send a picture, and a run with no reader can never send one
+        val chosenModel = profileStore.load().firstOrNull { it.id == agentConfig.provider }
+        val pictures = agentConfig.screenshots && pictureReader != null && PictureRules.modelAllows(chosenModel)
+        val catalog = ToolCatalog.load().forRun(
+            savedTasks = agentConfig.tasks.isNotEmpty(),
+            systemKeys = agentConfig.systemKeys,
+            screenshots = pictures,
+        )
         val pipeline = ToolPipeline(
             catalog = catalog,
             transport = transport,
             budget = budget,
             packages = agentConfig.packages.toSet(),
+            tasks = agentConfig.tasks.toSet(),
+            taskNames = agentConfig.taskNames,
+            taskInputs = agentConfig.taskInputs.mapValues { it.value.toSet() },
+            taskRuns = taskRuns,
+            systemKeys = agentConfig.systemKeys,
+            screenshots = pictures,
+            pictureReader = if (pictures) pictureReader else null,
+            pictureTarget = chosenModel?.label.orEmpty(),
             sensitivity = sensitivity,
             foregroundSource = { foregroundOf(transport) },
             revalidator = { _, target ->
@@ -107,7 +132,7 @@ class AgentLoopFactory(
 
         val evidenceDir = File(File(spec.taskPath), "evidence").apply { mkdirs() }
         val verifier = CompletionVerifier(
-            observer = { floorFilteredSnapshot(transport, agentConfig) },
+            observer = { settledSnapshot(transport, agentConfig) },
             evidence = { snapshot ->
                 val file = File(evidenceDir, "final-${clock.nowMs()}.json")
                 file.writeText(snapshot.toString())
@@ -123,7 +148,7 @@ class AgentLoopFactory(
             client = modelClient,
             catalog = catalog,
             pipeline = pipeline,
-            observer = { floorFilteredSnapshot(transport, agentConfig) },
+            observer = { settledSnapshot(transport, agentConfig) },
             preflight = { AhResult.ok(Unit) }, // §12 ran at start (AgentRunStarter); budgets re-check per turn
             finishVerifier = verifier,
             budget = budget,
@@ -133,17 +158,30 @@ class AgentLoopFactory(
     }
 
     /** The REAL foreground package — for POLICY (deny decisions); the model sees the filtered view (§5.2 (4)). */
-    private suspend fun foregroundOf(transport: BinderAgentTransport): String? {
-        val env = transport.call("device.app", "foreground", JsonObject(emptyMap()))
-        return (env["result"] as? JsonObject)?.get("package")?.let { (it as? JsonPrimitive)?.content }
+    private suspend fun foregroundOf(transport: BinderAgentTransport): String? =
+        AgentEnvelopes.foregroundPackage(transport.call("device.app", "foreground", JsonObject(emptyMap())))
+
+    /**
+     * The host-initiated observation (the loop's, and the completion check's): let the screen come to rest, then read it.
+     * INT-A15: the design (AGENT_RUNTIME §5.1) and this class's KDoc said so, but only the read was there, so a read right
+     * after a tap could show the screen half-drawn or unchanged and the model would tap again or give up. A wait that runs
+     * out (a video that never stops moving answers `UI_BUSY`) is not a failure: the read goes ahead. The re-check after an
+     * approval stays a plain read: it must be quick and only asks whether the same element is still there.
+     */
+    private suspend fun settledSnapshot(transport: BinderAgentTransport, agentConfig: AgentConfig): JsonObject {
+        transport.call("device.ui", "wait_for_settle", buildJsonObject { put("timeout_ms", SETTLE_TIMEOUT_MS) })
+        return floorFilteredSnapshot(transport, agentConfig)
     }
 
     /** Snapshot → §8 floor. A withheld observation becomes an honest EMPTY screen with its reason. */
     private suspend fun floorFilteredSnapshot(transport: BinderAgentTransport, agentConfig: AgentConfig): JsonObject {
-        val snapshot = transport.call(
-            "device.ui", "snapshot",
-            buildJsonObject { put("compact", false) },
-        ).let { envelope -> (envelope["result"] as? JsonObject) ?: JsonObject(emptyMap()) }
+        // INT-A3: the transport's result carries the provider's fields at the top level (plus `ok`), never under a `result` key
+        val snapshot = AgentEnvelopes.fields(
+            transport.call(
+                "device.ui", "snapshot",
+                buildJsonObject { put("compact", false) },
+            ),
+        )
         val filtered = ObservationFilter.filterSnapshot(snapshot, agentConfig.packages.toSet(), sensitivity)
         return if (!filtered.withheld) {
             filtered.observation ?: snapshot
@@ -162,9 +200,10 @@ class AgentLoopFactory(
 
 /**
  * The token-bound transport over the broker binder — the ONE action path for everything the
- * agent runtime does (model tools, approvals, observations). Envelope errors surface as an
- * error-shaped JsonObject (ok=false), matching what the pipeline/model expect; a refused call
- * never throws except for cancellation.
+ * agent runtime does (model tools, approvals, observations). A call that worked comes back as
+ * `{"ok": true, <the provider's fields>}` and one that failed as an error-shaped JsonObject
+ * (ok=false), the shape the loop, the pipeline and the model read (INT-A3: see [AgentEnvelopes]);
+ * a refused call never throws except for cancellation.
  */
 class BinderAgentTransport(
     private val runToken: String,
@@ -184,22 +223,7 @@ class BinderAgentTransport(
         val envelope = runCatching {
             AhJson.json.decodeFromString(Envelope.serializer(), raw)
         }.getOrNull() ?: return errorEnvelope("INTERNAL", "unparsable broker envelope")
-        return if (envelope.ok) {
-            when (val result = envelope.result) {
-                is JsonObject -> result
-                null -> JsonObject(emptyMap())
-                else -> buildJsonObject { put("value", result) }
-            }
-        } else {
-            buildJsonObject {
-                put("ok", false)
-                put("error", buildJsonObject {
-                    put("code", envelope.error?.code ?: "INTERNAL")
-                    envelope.error?.reason?.let { put("reason", it) }
-                    put("message", envelope.error?.message ?: "")
-                })
-            }
-        }
+        return AgentEnvelopes.toolResult(envelope)
     }
 
     private fun errorEnvelope(code: String, message: String): JsonObject = buildJsonObject {

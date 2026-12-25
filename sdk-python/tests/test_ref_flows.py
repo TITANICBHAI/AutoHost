@@ -6,6 +6,7 @@ shared contract with the Kotlin :runtime:flow interpreter (see test_flow_vectors
 """
 from __future__ import annotations
 
+import json
 import pathlib
 import sys
 import unittest
@@ -401,6 +402,18 @@ class RunTests(unittest.TestCase):
         self.assertEqual(len(broker.calls), 1)
         self.assertEqual(runner.broker.sleeps, [])
 
+    def test_wait_sleeps_between_steps_and_calls_nothing(self):
+        runner = Runner()
+        outcome = runner.run({"schema": 1, "steps": [{"wait": {"duration": 1500}}, {"wait": {"duration": 0}}]})
+        self.assertEqual("SUCCEEDED", outcome["status"])
+        self.assertEqual([1.5, 0.0], runner.broker.sleeps)
+        self.assertEqual([], runner.broker.calls)
+
+    def test_wait_takes_whole_milliseconds_up_to_an_hour(self):
+        for body in ({}, {"duration": -1}, {"duration": 3600001}, {"duration": 1.5}, {"duration": True}, {"duration": "5"}):
+            with self.assertRaises(FlowError, msg=body):
+                parse_flow({"schema": 1, "steps": [{"wait": body}]})
+
     def test_retry_exhaustion_fails_with_last_code(self):
         broker = StubBroker(fail_first={("device.app", "launch"): [
             BrokerError("TIMEOUT", "slow", retryable=True),
@@ -506,6 +519,289 @@ class RunTests(unittest.TestCase):
         runner = Runner(cancel_after=0)
         outcome = runner.run({"schema": 1, "steps": [{"log": {"message": "x"}}]})
         self.assertEqual(outcome, {"status": "CANCELLED", "reason": "USER_CANCELLED"})
+
+
+# ---------------------------------------------------------------------------
+# INT-A: runTask — run another task (a macro, a flow, a script) through tasks.run
+# ---------------------------------------------------------------------------
+def _task_done(code="OK", run_id="run-7", **data):
+    """The host's answer for a child that finished with setResult(code, data)."""
+    return {"run_id": run_id, "status": "SUCCEEDED", "result": json.dumps({"code": code, "data": data})}
+
+
+def _run_task_flow(**body):
+    return {"schema": 1, "steps": [{"runTask": dict({"task": "gemini-copy-idea"}, **body)}]}
+
+
+class RunTaskParseTests(unittest.TestCase):
+    def test_a_minimal_step_parses(self):
+        self.assertEqual(parse_flow(_run_task_flow())["steps"][0]["command"], "runTask")
+
+    def test_inputs_may_be_text_numbers_and_booleans(self):
+        parse_flow(_run_task_flow(args={"s": "x", "n": 3, "f": 1.5, "b": True}, into="r", timeout=30))
+
+    def test_the_task_must_be_a_fixed_id(self):
+        with self.assertRaisesRegex(FlowError, "fixed task id"):
+            parse_flow(_run_task_flow(task="gemini-${which}"))
+
+    def test_the_task_is_required(self):
+        with self.assertRaisesRegex(FlowError, "task must be a non-empty string"):
+            parse_flow({"schema": 1, "steps": [{"runTask": {"into": "r"}}]})
+
+    def test_inputs_must_be_an_object_of_plain_values(self):
+        with self.assertRaisesRegex(FlowError, "args must be an object"):
+            parse_flow(_run_task_flow(args=["x"]))
+        for bad in ({"a": [1]}, {"a": {"b": 1}}, {"a": None}):
+            with self.assertRaisesRegex(FlowError, "args.a must be text, a number or true/false"):
+                parse_flow(_run_task_flow(args=bad))
+
+    def test_an_unknown_key_is_refused(self):
+        with self.assertRaisesRegex(FlowError, "unknown key"):
+            parse_flow(_run_task_flow(profile="p"))
+
+
+class RunTaskTests(unittest.TestCase):
+    def runner(self, answer: dict) -> Runner:
+        return Runner(StubBroker(handlers={("tasks.run", "run"): lambda args: answer}))
+
+    def test_the_host_gets_the_task_the_resolved_inputs_and_a_one_minute_wait(self):
+        runner = self.runner(_task_done())
+        flow = {"schema": 1, "env": {"idea": "a cat"}, "steps": [
+            {"runTask": {"task": "gemini-send", "args": {"prompt": "Make a video about ${idea}", "n": 2}}}]}
+        self.assertEqual("SUCCEEDED", runner.run(flow)["status"])
+        self.assertEqual(
+            [{"task": "gemini-send", "args": {"prompt": "Make a video about a cat", "n": 2}, "timeout_ms": 60000}],
+            runner.calls("tasks.run", "run"))
+
+    def test_no_inputs_sends_none_and_the_timeout_is_in_seconds(self):
+        runner = self.runner(_task_done())
+        runner.run(_run_task_flow(timeout=5))
+        self.assertEqual([{"task": "gemini-copy-idea", "timeout_ms": 5000}], runner.calls("tasks.run", "run"))
+
+    def test_into_holds_the_status_run_id_code_and_data(self):
+        runner = self.runner(_task_done("COPIED", idea="a cat on a skateboard"))
+        flow = {"schema": 1, "steps": [
+            {"runTask": {"task": "gemini-copy-idea", "into": "r"}},
+            {"setResult": {"code": "${env.r.code}", "data": {
+                "idea": "${env.r.data.idea}", "status": "${env.r.status}", "run": "${env.r.run_id}"}}}]}
+        self.assertEqual(
+            {"code": "COPIED", "data": {"idea": "a cat on a skateboard", "status": "SUCCEEDED", "run": "run-7"}},
+            runner.run(flow)["result"])
+
+    def test_a_plain_text_answer_lands_in_text_with_code_and_data_empty(self):
+        runner = self.runner({"run_id": "r1", "status": "SUCCEEDED", "result": "just text"})
+        flow = {"schema": 1, "steps": [
+            {"runTask": {"task": "t", "into": "r"}},
+            {"setResult": {"code": "ok", "data": {"text": "${env.r.text}", "code": "${env.r.code}",
+                                                  "data": "${env.r.data}"}}}]}
+        self.assertEqual({"text": "just text", "code": "", "data": {}}, runner.run(flow)["result"]["data"])
+
+    def test_no_answer_at_all_still_succeeds_with_every_field_empty(self):
+        runner = self.runner({"run_id": "r2", "status": "SUCCEEDED"})
+        flow = {"schema": 1, "steps": [
+            {"runTask": {"task": "t", "into": "r"}},
+            {"setResult": {"code": "ok", "data": {"s": "${env.r.status}", "c": "${env.r.code}",
+                                                  "t": "${env.r.text}", "d": "${env.r.data}"}}}]}
+        outcome = runner.run(flow)
+        self.assertEqual("SUCCEEDED", outcome["status"])
+        self.assertEqual({"s": "SUCCEEDED", "c": "", "t": "", "d": {}}, outcome["result"]["data"])
+
+    def test_a_task_still_running_at_the_deadline_is_a_retryable_timeout(self):
+        runner = self.runner({"run_id": "r3", "status": "RUNNING", "await": "timeout"})
+        outcome = runner.run(_run_task_flow())
+        self.assertEqual("FAILED", outcome["status"])
+        self.assertEqual("TIMEOUT", outcome["reason"])
+        self.assertTrue(runner.by_type("evidence")[0]["data"]["retryable"])
+
+    def test_a_cancelled_task_fails_the_step_as_cancelled(self):
+        outcome = self.runner({"run_id": "r4", "status": "CANCELLED"}).run(_run_task_flow())
+        self.assertEqual(("FAILED", "CANCELLED"), (outcome["status"], outcome["reason"]))
+
+    def test_a_task_that_failed_fails_the_step_as_internal_and_names_the_status(self):
+        outcome = self.runner({"run_id": "r5", "status": "FAILED"}).run(_run_task_flow())
+        self.assertEqual(("FAILED", "INTERNAL"), (outcome["status"], outcome["reason"]))
+        self.assertIn("ended FAILED", outcome["message"])
+
+    def test_an_optional_step_that_fails_still_leaves_its_answer_to_inspect(self):
+        runner = self.runner({"run_id": "r6", "status": "FAILED"})
+        flow = {"schema": 1, "steps": [
+            {"runTask": {"task": "t", "into": "r", "optional": True}},
+            {"setResult": {"code": "${env.r.status}"}}]}
+        outcome = runner.run(flow)
+        self.assertEqual("SUCCEEDED", outcome["status"])
+        self.assertEqual("FAILED", outcome["result"]["code"])
+
+    def test_a_refusal_from_the_host_keeps_its_own_code(self):
+        broker = StubBroker(fail_first={("tasks.run", "run"): [BrokerError("SCOPE_VIOLATION", "not in scope")]})
+        outcome = Runner(broker).run(_run_task_flow())
+        self.assertEqual(("FAILED", "SCOPE_VIOLATION"), (outcome["status"], outcome["reason"]))
+
+    def test_an_input_that_resolves_to_an_object_is_refused_before_the_call(self):
+        runner = self.runner(_task_done("A", k="v"))
+        flow = {"schema": 1, "steps": [
+            {"runTask": {"task": "first", "into": "r"}},
+            {"runTask": {"task": "second", "args": {"x": "${env.r.data}"}}}]}
+        outcome = runner.run(flow)
+        self.assertEqual("INVALID_ARGS", outcome["reason"])
+        self.assertEqual(["first"], [call["task"] for call in runner.calls("tasks.run", "run")])
+
+    def test_a_secret_is_never_resolved_into_another_task_s_inputs(self):
+        runner = self.runner(_task_done())
+        flow = {"schema": 1, "steps": [{"runTask": {"task": "t", "args": {"pw": "${secret.pw}"}}}]}
+        runner.run(flow, secrets={"pw": "s3cr3t"})
+        self.assertEqual({"pw": "${secret.pw}"}, runner.calls("tasks.run", "run")[0]["args"])
+
+
+# ---------------------------------------------------------------------------
+# INT-G1: the phone controls (clipboard, volume, ringer, flashlight, clearing an app's notifications)
+# ---------------------------------------------------------------------------
+class PhoneControlParseTests(unittest.TestCase):
+    def _bad(self, command, body, message):
+        with self.assertRaisesRegex(FlowError, message):
+            parse_flow({"schema": 1, "steps": [{command: body}]})
+
+    def test_each_control_parses_with_its_one_setting(self):
+        flow = parse_flow({"schema": 1, "steps": [
+            {"getClipboard": {"into": "pasted"}},
+            {"setVolume": {"percent": 0}},
+            {"setVolume": {"percent": 100, "stream": "alarm"}},
+            {"setRinger": {"mode": "vibrate"}},
+            {"flashlight": {"on": False}},
+            {"clearNotifications": {"package": "com.example.gem", "optional": True}}]})
+        self.assertEqual(
+            ["getClipboard", "setVolume", "setVolume", "setRinger", "flashlight", "clearNotifications"],
+            [step["command"] for step in flow["steps"]])
+
+    def test_a_volume_is_a_whole_number_from_0_to_100(self):
+        for bad in ({}, {"percent": -1}, {"percent": 101}, {"percent": 50.5}, {"percent": "50"}, {"percent": True}):
+            self._bad("setVolume", bad, "percent must be a whole number from 0 to 100")
+
+    def test_odd_settings_and_unknown_keys_are_refused(self):
+        self._bad("setVolume", {"percent": 5, "stream": "voice"}, "stream must be one of")
+        self._bad("setVolume", {"percent": 5, "level": 5}, "unknown key")
+        self._bad("setRinger", {}, "mode must be a non-empty string")
+        self._bad("setRinger", {"mode": "loud"}, "mode must be one of")
+        self._bad("flashlight", {}, "on must be true or false")
+        self._bad("flashlight", {"on": "yes"}, "on must be true or false")
+        self._bad("getClipboard", {}, "into must be a non-empty string")
+        self._bad("getClipboard", {"into": "x", "text": "y"}, "unknown key")
+        self._bad("clearNotifications", {}, "package must be a non-empty string")
+        self._bad("clearNotifications", {"package": "p", "all": True}, "unknown key")
+
+    def test_a_media_key_is_one_of_six_buttons(self):
+        keys = ("play_pause", "play", "pause", "next", "previous", "stop")
+        flow = parse_flow({"schema": 1, "steps": [{"mediaKey": {"key": key}} for key in keys]})
+        self.assertEqual(["mediaKey"] * 6, [step["command"] for step in flow["steps"]])
+        self._bad("mediaKey", {}, "key must be a non-empty string")
+        self._bad("mediaKey", {"key": "rewind"}, "key must be one of")
+        self._bad("mediaKey", {"key": "next", "times": 2}, "unknown key")
+
+
+class PhoneControlRunTests(unittest.TestCase):
+    GEM = "com.example.gem"
+
+    def _shade(self, count):
+        return lambda args: {"count": count, "notifications": [{"id": f"n{i}"} for i in range(count)]}
+
+    def test_copying_text_uses_the_system_clipboard_and_not_the_keyboard(self):
+        runner = Runner()
+        self.assertEqual("SUCCEEDED", runner.run({"schema": 1, "steps": [{"setClipboard": {"text": "hello"}}]})["status"])
+        self.assertEqual([{"text": "hello"}], runner.calls("device.clipboard", "set"))
+        self.assertEqual([], runner.calls("device.ime", "clipboard_set"))
+
+    def test_reading_the_clipboard_keeps_the_text_and_nothing_copied_gives_an_empty_text(self):
+        flow = {"schema": 1, "steps": [
+            {"getClipboard": {"into": "pasted"}},
+            {"setResult": {"code": "ok", "data": {"text": "[${pasted}]"}}}]}
+        runner = Runner(StubBroker(handlers={("device.ime", "clipboard_get"): lambda args: {"text": "a cat"}}))
+        self.assertEqual({"text": "[a cat]"}, runner.run(flow)["result"]["data"])
+        for answer in ({"text": ""}, {"text": None}, {}):
+            empty = Runner(StubBroker(handlers={("device.ime", "clipboard_get"): lambda args, a=answer: a}))
+            self.assertEqual({"text": "[]"}, empty.run(flow)["result"]["data"])
+
+    def test_reading_without_the_keyboard_fails_with_the_phones_own_code(self):
+        broker = StubBroker(fail_first={("device.ime", "clipboard_get"): [BrokerError("NEEDS_SETUP", "keyboard not selected")]})
+        outcome = Runner(broker).run({"schema": 1, "steps": [{"getClipboard": {"into": "pasted"}}]})
+        self.assertEqual(("FAILED", "NEEDS_SETUP"), (outcome["status"], outcome["reason"]))
+
+    def test_a_volume_goes_out_as_a_percentage_and_defaults_to_the_media_volume(self):
+        runner = Runner()
+        runner.run({"schema": 1, "steps": [
+            {"setVolume": {"stream": "ring", "percent": 30}},
+            {"setVolume": {"percent": 0}},
+            {"setVolume": {"stream": "alarm", "percent": 100}}]})
+        self.assertEqual(
+            [{"stream": "ring", "level": 30}, {"stream": "music", "level": 0}, {"stream": "alarm", "level": 100}],
+            runner.calls("device.audio", "volume"))
+
+    def test_the_ringer_and_the_flashlight_send_what_was_asked(self):
+        runner = Runner()
+        runner.run({"schema": 1, "steps": [
+            {"setRinger": {"mode": "silent"}}, {"flashlight": {"on": True}}, {"flashlight": {"on": False}}]})
+        self.assertEqual([{"mode": "silent"}], runner.calls("device.audio", "ringer"))
+        self.assertEqual([{"on": True}, {"on": False}], runner.calls("device.audio", "flashlight"))
+
+    def test_a_ringer_change_that_needs_do_not_disturb_access_keeps_the_phones_code(self):
+        broker = StubBroker(fail_first={("device.audio", "ringer"): [BrokerError("NEEDS_SETUP", "do not disturb access is off")]})
+        outcome = Runner(broker).run({"schema": 1, "steps": [{"setRinger": {"mode": "silent"}}]})
+        self.assertEqual(("FAILED", "NEEDS_SETUP"), (outcome["status"], outcome["reason"]))
+
+    def test_a_media_key_goes_out_as_one_button_press_per_step(self):
+        runner = Runner()
+        outcome = runner.run({"schema": 1, "steps": [{"mediaKey": {"key": "pause"}}, {"mediaKey": {"key": "next"}}]})
+        self.assertEqual("SUCCEEDED", outcome["status"])
+        self.assertEqual([{"key": "pause"}, {"key": "next"}], runner.calls("device.audio", "media_key"))
+
+    def test_a_media_key_the_phone_does_not_take_keeps_the_phones_code(self):
+        broker = StubBroker(fail_first={("device.audio", "media_key"): [BrokerError("CAPABILITY_UNAVAILABLE", "not taken")]})
+        outcome = Runner(broker).run({"schema": 1, "steps": [{"mediaKey": {"key": "stop"}}]})
+        self.assertEqual(("FAILED", "CAPABILITY_UNAVAILABLE"), (outcome["status"], outcome["reason"]))
+
+    def test_clearing_lists_the_apps_own_notifications_and_dismisses_each_by_the_phones_id(self):
+        runner = Runner(StubBroker(handlers={("device.notifications", "list"): self._shade(3)}))
+        outcome = runner.run({"schema": 1, "steps": [{"clearNotifications": {"package": self.GEM}}]})
+        self.assertEqual("SUCCEEDED", outcome["status"])
+        self.assertEqual([{"package": self.GEM, "include_ongoing": False}], runner.calls("device.notifications", "list"))
+        self.assertEqual([{"id": "n0"}, {"id": "n1"}, {"id": "n2"}], runner.calls("device.notifications", "dismiss"))
+
+    def test_clearing_nothing_only_asks_for_the_list_and_at_most_a_hundred_are_dismissed(self):
+        runner = Runner(StubBroker(handlers={("device.notifications", "list"): self._shade(0)}))
+        runner.run({"schema": 1, "steps": [{"clearNotifications": {"package": self.GEM}}]})
+        self.assertEqual([], runner.calls("device.notifications", "dismiss"))
+        bare = Runner()
+        self.assertEqual("SUCCEEDED", bare.run({"schema": 1, "steps": [{"clearNotifications": {"package": self.GEM}}]})["status"])
+        self.assertEqual([], bare.calls("device.notifications", "dismiss"))
+        many = Runner(StubBroker(handlers={("device.notifications", "list"): self._shade(150)}))
+        many.run({"schema": 1, "steps": [{"clearNotifications": {"package": self.GEM}}]})
+        self.assertEqual(100, len(many.calls("device.notifications", "dismiss")))
+
+    def test_clearing_stops_with_the_phones_code_when_notification_access_is_off(self):
+        broker = StubBroker(fail_first={("device.notifications", "list"): [BrokerError("NEEDS_SETUP", "notification access is off")]})
+        runner = Runner(broker)
+        outcome = runner.run({"schema": 1, "steps": [{"clearNotifications": {"package": self.GEM}}]})
+        self.assertEqual(("FAILED", "NEEDS_SETUP"), (outcome["status"], outcome["reason"]))
+        self.assertEqual([], runner.calls("device.notifications", "dismiss"))
+
+    def test_a_notification_already_gone_does_not_fail_the_clear_but_another_refusal_does(self):
+        gone = BrokerError("NOT_FOUND", "no notification with that id in the visible scope")
+        broker = StubBroker(handlers={("device.notifications", "list"): self._shade(2)},
+                            fail_first={("device.notifications", "dismiss"): [gone, gone]})
+        runner = Runner(broker)
+        outcome = runner.run({"schema": 1, "steps": [{"clearNotifications": {"package": self.GEM}}]})
+        self.assertEqual("SUCCEEDED", outcome["status"])
+        self.assertEqual(2, len(runner.calls("device.notifications", "dismiss")))
+        refused = BrokerError("CAPABILITY_UNAVAILABLE", "the system refused the dismissal")
+        broker = StubBroker(handlers={("device.notifications", "list"): self._shade(2)},
+                            fail_first={("device.notifications", "dismiss"): [refused]})
+        stuck = Runner(broker)
+        outcome = stuck.run({"schema": 1, "steps": [{"clearNotifications": {"package": self.GEM}}]})
+        self.assertEqual(("FAILED", "CAPABILITY_UNAVAILABLE"), (outcome["status"], outcome["reason"]))
+        self.assertEqual(1, len(stuck.calls("device.notifications", "dismiss")))
+
+    def test_the_app_of_a_clear_step_can_come_from_a_value(self):
+        runner = Runner()
+        runner.run({"schema": 1, "env": {"app": self.GEM}, "steps": [{"clearNotifications": {"package": "${app}"}}]})
+        self.assertEqual([{"package": self.GEM, "include_ongoing": False}], runner.calls("device.notifications", "list"))
 
 
 if __name__ == "__main__":

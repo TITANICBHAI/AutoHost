@@ -63,6 +63,7 @@ import app.autohost.core.engine.host.StateProvider
 import app.autohost.core.engine.host.StoreProvider
 import app.autohost.notify.AndroidNotificationSink
 import app.autohost.prompt.UiTextOverlay
+import app.autohost.surfaces.BallController
 import app.autohost.surfaces.BubbleController
 import app.autohost.surfaces.InspectorController
 import app.autohost.surfaces.SurfaceRuns
@@ -101,6 +102,7 @@ import app.autohost.service.RunForegroundService
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.asExecutor
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -202,8 +204,7 @@ class AppGraph(val application: Application) {
         dispatchers = dispatchers,
         scope = appScope,
         apiLevel = ApiGate.sdkInt,
-        viewportWidth = application.resources.displayMetrics.widthPixels,
-        viewportHeight = application.resources.displayMetrics.heightPixels,
+        viewport = { ScreenSize.of(application) },
     )
 
     /**
@@ -270,6 +271,19 @@ class AppGraph(val application: Application) {
                     application.resources.displayMetrics.widthPixels to
                         application.resources.displayMetrics.heightPixels
                 },
+                // INT-E3c: task_status waits on the same run records the chain runner reads for tasks.run
+                taskRuns = { runId, timeoutMs ->
+                    when (val outcome = chainRunner.await(runId, timeoutMs.coerceAtLeast(1_000L))) {
+                        is app.autohost.core.engine.host.TasksRunProvider.ChainRunner.Outcome.Terminal ->
+                            app.autohost.runtime.agent.ToolPipeline.TaskRuns.Outcome.Ended(outcome.status, outcome.result)
+                        is app.autohost.core.engine.host.TasksRunProvider.ChainRunner.Outcome.Timeout ->
+                            app.autohost.runtime.agent.ToolPipeline.TaskRuns.Outcome.StillRunning
+                        is app.autohost.core.engine.host.TasksRunProvider.ChainRunner.Outcome.UnknownRun ->
+                            app.autohost.runtime.agent.ToolPipeline.TaskRuns.Outcome.Gone
+                    }
+                },
+                // INT-V3 (ADR-106): the agent's screenshot tool hands the phone's file to this reader, which shrinks it and deletes it
+                pictureReader = app.autohost.agent.AgentPictureReader(screenshotFolder, dispatchers.io),
             ),
         )
     }
@@ -399,6 +413,10 @@ class AppGraph(val application: Application) {
     val database: AutoHostDatabase by lazy {
         Room.databaseBuilder(application, AutoHostDatabase::class.java, AutoHostDatabase.NAME)
             .addMigrations(*Migrations.ALL)
+            // INT-T6: Room's own default is four threads shared by the whole process. This code bridges into suspend calls
+            // with runBlocking in many places, and a thread that waits like that while it sits on one of the four can leave
+            // none for the call it waits on: CI runs 47-51 hung exactly so. An executor that grows cannot be used up by waiters.
+            .setQueryExecutor(dispatchers.io.asExecutor())
             .build()
     }
     val secretRegistry = SecretRegistry()
@@ -408,11 +426,14 @@ class AppGraph(val application: Application) {
         val enabled: Boolean = false,
         val anyProfileReady: Boolean = false,
         val anyUrlOk: Boolean = false,
+        /** INT-L1 (ADR-113): AI is on and the model the person let scripts use has its key and a valid address (`ai.llm`). */
+        val scriptsModelReady: Boolean = false,
     )
 
-    @Volatile
-    var aiFacts = AiFactsSnapshot()
-        private set
+    /** INT-L0: the facts sit in a holder that keeps the answer of the read that STARTED last (see LatestWins). */
+    private val aiFactsHolder = app.autohost.ai.LatestWins(AiFactsSnapshot())
+
+    val aiFacts: AiFactsSnapshot get() = aiFactsHolder.value
 
     /**
      * P14-06: recomputes the AI facts from the settings screen's state. Fail-closed: no facts
@@ -427,6 +448,23 @@ class AppGraph(val application: Application) {
     }
 
     suspend fun refreshAiFacts(enabled: Boolean, profiles: List<app.autohost.core.llm.ProviderProfile>, cleartextLoopback: Boolean) {
+        val ticket = aiFactsHolder.start()
+        aiFactsHolder.publish(ticket, aiFactsFor(enabled, profiles))
+    }
+
+    /**
+     * INT-L0: reads the saved AI settings (the master switch and the models) once, when the app starts. The facts used to stay
+     * blank, which means everything off, until the AI settings screen had been opened, so after a restart the Agent tab said AI
+     * was off and refused to start. A refresh from the AI settings screen that starts later always wins over this read, even
+     * when this one finishes after it. Public so a test can run it.
+     */
+    suspend fun loadAiFactsFromSettings() {
+        val ticket = aiFactsHolder.start()
+        val enabled = data.settings.bool(app.autohost.ai.AppProfileStore.SETTING_ENABLED)
+        aiFactsHolder.publish(ticket, aiFactsFor(enabled, aiProfileStore.loadProfiles()))
+    }
+
+    private suspend fun aiFactsFor(enabled: Boolean, profiles: List<app.autohost.core.llm.ProviderProfile>): AiFactsSnapshot {
         val anyKey = profiles.any { aiProfileStore.hasApiKey(it.id) }
         val urlEnv = app.autohost.core.llm.BaseUrlValidator.UrlEnv(
             cleartextLoopbackEnabled = loopbackCleartextAllowed(),
@@ -436,7 +474,12 @@ class AppGraph(val application: Application) {
             app.autohost.core.llm.BaseUrlValidator.validate(it.baseUrl, urlEnv) is
                 app.autohost.core.llm.BaseUrlValidator.Verdict.Accepted
         }
-        aiFacts = AiFactsSnapshot(enabled = enabled, anyProfileReady = anyKey, anyUrlOk = anyUrl)
+        // INT-L1: the one model scripts use (ScriptModelRules) must itself be usable, not just any model.
+        val scriptModel = app.autohost.ai.ScriptModelRules.pick(profiles)
+        val scriptsReady = enabled && scriptModel != null && aiProfileStore.hasApiKey(scriptModel.id) &&
+            app.autohost.core.llm.BaseUrlValidator.validate(scriptModel.baseUrl, urlEnv) is
+            app.autohost.core.llm.BaseUrlValidator.Verdict.Accepted
+        return AiFactsSnapshot(enabled = enabled, anyProfileReady = anyKey, anyUrlOk = anyUrl, scriptsModelReady = scriptsReady)
     }
 
     /** The one ProfileStore over the settings repo + SecretStore (the screen and the facts share it). */
@@ -796,7 +839,7 @@ class AppGraph(val application: Application) {
                 )
             }
             val notification = android.app.Notification.Builder(application, "needs_user")
-                .setSmallIcon(app.autohost.R.drawable.ic_autohost)
+                .setSmallIcon(app.autohost.R.drawable.ic_stat)
                 .setContentTitle("Task needs you")
                 .setContentText("Unlock the phone to run $taskId ($reason)")
                 .setAutoCancel(true)
@@ -846,9 +889,11 @@ class AppGraph(val application: Application) {
     )
     private val imeProvider = ImeProvider()
     private val screenProvider = ScreenProvider()
+    /** INT-V3: where every screenshot provider writes its files. The agent's picture reader reads (and deletes) only from here. */
+    private val screenshotFolder = File(File(application.filesDir, "runs"), "pending")
     private val screenshotProvider = ProjectionScreenshotProvider(
         clock = clock,
-        evidenceDir = File(File(application.filesDir, "runs"), "pending"),
+        evidenceDir = screenshotFolder,
         a11yActive = { ApiGate.sdkInt >= 30 && A11yBridge.connected },
         a11yCapture = {
             val service = A11yBridge.service.value
@@ -901,7 +946,7 @@ class AppGraph(val application: Application) {
     private val shellUiProvider = app.autohost.capabilities.shell.ShellUiProvider(shellTransports)
     private val shellScreenshotProvider = app.autohost.capabilities.shell.ShellScreenshotProvider(
         shellTransports,
-        File(File(application.filesDir, "runs"), "pending"),
+        screenshotFolder,
     )
 
     // ---- P9 part 2: app manage, logcat/device-control, settings write, self-heal, ui.automation ----
@@ -1241,18 +1286,24 @@ class AppGraph(val application: Application) {
      * store (locks apply to the child exactly like any other run).
      */
     private val chainRunner = object : app.autohost.core.engine.host.TasksRunProvider.ChainRunner {
-        override fun start(taskId: String, profileId: String?, args: JsonObject?, depth: Int): String? {
+        override fun start(taskId: String, profileId: String?, args: JsonObject?, depth: Int, parentRunId: String): String? {
             val payload = buildJsonObject {
                 put("chain_depth", depth)
-                put("parent_run", "tasks.run")
+                put("parent_run", parentRunId)
                 args?.let { put("args", it) }
             }
-            return kotlinx.coroutines.runBlocking {
+            val childRunId = kotlinx.coroutines.runBlocking {
                 startRun(taskId, profileId, "chain", payload)
+            } ?: return null
+            chainChildren.started(parentRunId, childRunId)
+            // INT-E3: the parent may have been stopped while the child was starting, after the observer took its entry
+            if (runStore.runs.value.firstOrNull { it.runId == parentRunId }?.status == RunStatus.CANCELLED) {
+                orchestrator.cancel(childRunId)
             }
+            return childRunId
         }
 
-        override fun await(runId: String, timeoutMs: Long): app.autohost.core.engine.host.TasksRunProvider.ChainRunner.Outcome {
+        override suspend fun await(runId: String, timeoutMs: Long): app.autohost.core.engine.host.TasksRunProvider.ChainRunner.Outcome {
             val deadline = clock.nowMs() + timeoutMs
             while (clock.nowMs() < deadline) {
                 val run = runStore.runs.value.firstOrNull { it.runId == runId }
@@ -1260,16 +1311,85 @@ class AppGraph(val application: Application) {
                     run == null -> return app.autohost.core.engine.host.TasksRunProvider.ChainRunner.Outcome.UnknownRun
                     run.status.terminal -> return app.autohost.core.engine.host.TasksRunProvider.ChainRunner.Outcome.Terminal(
                         run.status.name,
-                        (run.result?.get("result") as? JsonPrimitive)?.content,
+                        app.autohost.core.engine.host.TasksRunProvider.resultText(run.result),
                     )
                 }
-                Thread.sleep(200)
+                kotlinx.coroutines.delay(200) // not Thread.sleep: a stopped caller must be able to leave the wait at once
             }
             return app.autohost.core.engine.host.TasksRunProvider.ChainRunner.Outcome.Timeout
         }
     }
 
-    private val tasksRunProvider = app.autohost.core.engine.host.TasksRunProvider(chainRunner)
+    /**
+     * INT-E3: which runs each run started through tasks.run. When a run is stopped (the chat's Stop, a script's Stop,
+     * the global stop), the run observer below stops the tasks it started; a run that ends any other way leaves them going.
+     */
+    private val chainChildren = app.autohost.core.engine.host.ChainChildren()
+
+    /**
+     * INT-G3: what `tasks.run list` and `read` may tell a script about a task its grant names: the name, the description
+     * and, for a flow, the inputs it accepts with their defaults. The steps never leave through here. A flow file that
+     * is missing, too big, outside its own folder or not accepted by the parser simply shows no inputs.
+     */
+    private val taskCatalog = object : app.autohost.core.engine.host.TasksRunProvider.TaskCatalog {
+        override suspend fun describe(taskId: String): app.autohost.core.engine.host.TasksRunProvider.TaskInfo? {
+            val version = data.tasks.latestVersion(taskId) ?: return null
+            val manifest = try {
+                AhJson.json.decodeFromString(TaskManifest.serializer(), version.manifestJson)
+            } catch (e: kotlinx.serialization.SerializationException) {
+                return null
+            }
+            val inputs = if (manifest.runtime.type == "flow") {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    try {
+                        val folder = File(version.bundlePath).canonicalFile
+                        val file = File(folder, manifest.runtime.entry).canonicalFile
+                        if (file.isFile && file.path.startsWith(folder.path + File.separator) && file.length() <= 1_000_000L) {
+                            app.autohost.runtime.flow.FlowInterface.inputsOf(file.readText())
+                        } else {
+                            null
+                        }
+                    } catch (e: java.io.IOException) {
+                        null
+                    }
+                }
+            } else {
+                null
+            }
+            return app.autohost.core.engine.host.TasksRunProvider.TaskInfo(taskId, manifest.name, manifest.description, inputs)
+        }
+    }
+
+    private val tasksRunProvider = app.autohost.core.engine.host.TasksRunProvider(chainRunner, taskCatalog)
+
+    /** INT-L1 (ADR-113): the same model client the agent uses, for the one question a script asks (built when first needed). */
+    private val scriptModelGateway: app.autohost.core.llm.LlmGateway by lazy {
+        app.autohost.core.llm.LlmGateway(
+            profiles = aiProfileStore,
+            engine = app.autohost.core.llm.HttpUrlConnectionEngine(),
+            audit = { },
+            nowMs = { clock.nowMs() },
+            urlEnv = {
+                app.autohost.core.llm.BaseUrlValidator.UrlEnv(
+                    cleartextLoopbackEnabled = loopbackCleartextAllowed(),
+                    debugBuild = application.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0,
+                )
+            },
+        )
+    }
+
+    /**
+     * INT-L1 (ADR-113): `ai.llm` — a Python script asks the model the person switched "Let scripts use this model" on for one
+     * question and reads the answer. The policy (grant, limits, fixed failure text) is in the provider; the saved settings are
+     * read afresh for every question, so a switch just turned off holds on the next one.
+     */
+    private val aiLlmProvider = app.autohost.core.engine.host.AiLlmProvider(
+        app.autohost.ai.ScriptModelAsker(
+            aiEnabled = { data.settings.bool(app.autohost.ai.AppProfileStore.SETTING_ENABLED) },
+            profiles = { aiProfileStore.loadProfiles() },
+            chat = { profileId, request, budgetMs -> scriptModelGateway.chat(profileId, request, budgetMs) },
+        ),
+    )
 
     /** P8-08: the webhook endpoint → `external` trigger rules (Settings → Webhooks, S23). */
     val webhooks: app.autohost.webhook.WebhookController by lazy {
@@ -1315,8 +1435,44 @@ class AppGraph(val application: Application) {
     /** P7-06: floating control bubble (auto-shows for UI-acting runs, plan §10.3). */
     val bubble by lazy { BubbleController(this, surfacesPrefs, appScope) }
 
+    /** INT-B2 (ADR-107): the floating ball: off by default, a few actions over any app. */
+    val ball by lazy { BallController(this, surfacesPrefs, appScope) }
+
     /** P7-11: the on-device inspector overlay (bounds + ids, tap copies a selector). */
     val inspector by lazy { InspectorController(application, clock, appScope) }
+
+    /**
+     * INT-N2: lets the quick macro editor open another app, wait while the person goes to the screen they mean, and list what
+     * the accessibility service saw there. Reads one app at a time, only while it is in front, and keeps the newest snapshot in
+     * memory for at most ten minutes (nothing is logged or sent).
+     */
+    val screenPeek by lazy {
+        val reader = SimpleA11yReader({ A11yBridge.service.value }, clock)
+        app.autohost.ui2.macro.ScreenPeek(
+            clock = clock,
+            scope = appScope,
+            ready = { A11yBridge.connected },
+            foreground = { app.autohost.core.common.ForegroundTracker.state.value?.pkg.orEmpty() },
+            read = { pkg -> runCatching { reader.read(setOf(pkg)).nodes }.getOrDefault(emptyList()) },
+            openApp = { pkg ->
+                runCatching {
+                    val intent = application.packageManager.getLaunchIntentForPackage(pkg)
+                    if (intent == null) {
+                        false
+                    } else {
+                        application.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        true
+                    }
+                }.getOrDefault(false)
+            },
+        )
+    }
+
+    /**
+     * INT-B5: the one request from the floating ball's "Ask about this screen" to the agent chat. In memory, taken once, fresh
+     * for a minute; a prefill only, it sends nothing.
+     */
+    val screenQuestion by lazy { app.autohost.ui2.chat.ScreenQuestion(clock) }
 
     /** Per-run "acts on the UI" flag — the bubble policy's `auto` mode consumes it (plan §10.3). */
     private val runUiActing = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
@@ -1353,6 +1509,16 @@ class AppGraph(val application: Application) {
         AndroidSystemState.init(application)
         // P9-08: the exclusive-session toggle loads async; a11y reconnects close any live session.
         appScope.launch { loadUiAutomationToggle() }
+        // INT-L0: the AI facts come from the saved settings at start (they stayed blank until AI settings had been opened)
+        appScope.launch {
+            try {
+                loadAiFactsFromSettings()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                AhLog.e("app", "reading the saved AI settings failed: ${e.javaClass.name}") // the facts stay blank: fail closed
+            }
+        }
         appScope.launch {
             app.autohost.capabilities.a11y.A11yBridge.service.collect { service ->
                 uiAutomationController.onA11yEvent(service != null)
@@ -1362,7 +1528,9 @@ class AppGraph(val application: Application) {
         appScope.launch { shellRearmReminder.onBoot("app_start") }
         // P8-01/P8-05/P8-06: process context for the notification bridge, clipboard and intents.
         app.autohost.capabilities.clipboard.AndroidClipboard.init(application)
-        app.autohost.capabilities.intents.AndroidIntents.init(application)
+        // INT-N4c: activities (links, settings pages) start from the accessibility service's context while it is connected,
+        // the way `device.app launch` starts apps; the application context is the fallback (see AndroidIntents).
+        app.autohost.capabilities.intents.AndroidIntents.init(application) { A11yBridge.service.value }
         // P8-09: TTS warms up asynchronously; honesty preserved (calls before ready are refused).
         androidAudio.initTts()
         registerActivityFocusTracker()
@@ -1411,6 +1579,7 @@ class AppGraph(val application: Application) {
         registry.register(powerProvider)
         registry.register(settingsProvider)
         registry.register(tasksRunProvider)
+        registry.register(aiLlmProvider) // INT-L1
         registry.register(rawBridgeProvider)
         // P9-01..06: device.shell + the shell device.screenshot link (after the projection chain).
         registry.register(shellProvider)
@@ -1540,6 +1709,9 @@ class AppGraph(val application: Application) {
                         idleBudgetCache.remove(run.runId)
                         runUiActing.remove(run.runId)
                         bubble.forget(run.runId)
+                        // INT-E3: a stopped run takes the tasks it started with it; any other ending leaves them going
+                        val startedByIt = chainChildren.take(run.runId)
+                        if (run.status == RunStatus.CANCELLED) startedByIt.forEach { orchestrator.cancel(it) }
                     }
                     previousStatuses = previousStatuses + (run.runId to run.status.name)
                 }
@@ -1554,6 +1726,7 @@ class AppGraph(val application: Application) {
         // P7-06: the bubble subscribes to runs + a11y connection; P7-12: the a11y key filter gets
         // its config and the kill-switch hook (same process — plain lambdas, no binder hop).
         bubble.start()
+        ball.start()
         A11yBridge.keyFilterProvider = { surfacesPrefs.keyFilterSpec() }
         A11yBridge.globalStopHook = { reason -> globalStop(reason) }
 
@@ -1640,6 +1813,30 @@ class AppGraph(val application: Application) {
     }
 
     fun refreshDevTasks() = devTasks.refresh()
+
+    /** S04: Record, Studio and Ask stay hidden until the person turns on "Labs" in Settings. Default off. */
+    val labsEnabled = kotlinx.coroutines.flow.MutableStateFlow(false)
+
+    suspend fun loadLabsEnabled() {
+        labsEnabled.value = data.settings.bool(SETTING_LABS, false)
+    }
+
+    suspend fun setLabsEnabled(on: Boolean) {
+        labsEnabled.value = on
+        data.settings.setBool(SETTING_LABS, on)
+    }
+
+    /** UI v2: true once the person has finished (or skipped) the first-run checklist. Loaded at startup; false until then. */
+    val onboarded = kotlinx.coroutines.flow.MutableStateFlow(false)
+
+    suspend fun loadOnboarded() {
+        onboarded.value = data.settings.bool(SETTING_ONBOARDED, false)
+    }
+
+    suspend fun setOnboarded(done: Boolean) {
+        onboarded.value = done
+        data.settings.setBool(SETTING_ONBOARDED, done)
+    }
 
     /**
      * Crash-fix 1.3: runs one startup step so that a failure is logged and kept for the in-app crash report instead of
@@ -1752,6 +1949,12 @@ class AppGraph(val application: Application) {
 
         /** P4-13: persisted scheduler backend preference (`auto`|`alarm`|`work`|`job`). */
         const val SETTING_SCHEDULER_BACKEND = "scheduler.backend"
+
+        /** S04: the Labs switch (Record, Studio, Ask). Default off. */
+        const val SETTING_LABS = "ui.labs.enabled"
+
+        /** UI v2: the first-run checklist was finished or skipped. */
+        const val SETTING_ONBOARDED = "ui.onboarded"
 
         /** P9-08: the experimental exclusive UiAutomation provider toggle (default off). */
         const val SETTING_UI_AUTOMATION = "ui.automation.experimental"

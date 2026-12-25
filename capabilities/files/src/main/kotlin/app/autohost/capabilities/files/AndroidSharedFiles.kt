@@ -74,6 +74,29 @@ class AndroidSharedFiles(private val context: Context) : FilesSharedProvider.Sys
         DocumentsContract.deleteDocument(resolver, doc)
     }.getOrDefault(false)
 
+    // INT-G4: streams and folders for copy, move, zip and unzip (see SharedFileOps).
+
+    override fun openRead(treeUri: String, segments: List<String>): java.io.InputStream? = runCatching {
+        val doc = resolveDocument(treeUri, segments) ?: return null
+        resolver.openInputStream(doc)
+    }.getOrNull()
+
+    override fun openWrite(treeUri: String, segments: List<String>): java.io.OutputStream? = runCatching {
+        if (segments.isEmpty()) return null
+        val parent = resolveDir(treeUri, segments.dropLast(1)) ?: return null
+        val name = segments.last()
+        val target = findChild(parent, name)
+            ?: DocumentsContract.createDocument(resolver, parent, mimeTypeFor(name), name)
+            ?: return null
+        // "wt" truncates: some providers keep the old tail of a longer file when only "w" is asked for
+        resolver.openOutputStream(target, "wt")
+    }.getOrNull()
+
+    override fun createDirectory(treeUri: String, parent: List<String>, name: String): Boolean = runCatching {
+        val parentUri = resolveDir(treeUri, parent) ?: return false
+        DocumentsContract.createDocument(resolver, parentUri, DocumentsContract.Document.MIME_TYPE_DIR, name) != null
+    }.getOrDefault(false)
+
     override fun mediaList(mediaType: String, limit: Int): List<FilesSharedProvider.System.MediaRow>? = runCatching {
         val collection = collectionFor(mediaType) ?: return null
         resolver.query(
@@ -171,6 +194,13 @@ class AndroidSharedFiles(private val context: Context) : FilesSharedProvider.Sys
             }
         }
         return null
+    }
+
+    /** The type a new document is created with, from its extension (a zip is told apart from plain bytes). */
+    private fun mimeTypeFor(name: String): String {
+        val extension = name.substringAfterLast('.', "").lowercase()
+        if (extension.isEmpty()) return "application/octet-stream"
+        return android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension) ?: "application/octet-stream"
     }
 
     private fun collectionFor(mediaType: String): Uri? = when (mediaType) {

@@ -36,12 +36,13 @@ class VirtualClock:
 
 class SimError(Exception):
     def __init__(self, code: str, message: str = "", retryable: bool | None = None,
-                 fix_action: str | None = None) -> None:
+                 fix_action: str | None = None, reason: str | None = None) -> None:
         super().__init__(message or code)
         self.code = code
         self.message = message or code
         self.retryable = retryable
         self.fix_action = fix_action
+        self.reason = reason  # a reason code from schemas/errors.json (INT-L1: the model failures carry one)
 
 
 _CAPABILITIES = ["device.ui", "device.app", "device.screenshot", "device.screen", "device.ime", "net.http",
@@ -86,6 +87,8 @@ class FakeDevice:
         self.files: dict[str, Any] = {}
         # P8 part 2: granted SAF trees {tree_uri: {relpath: bytes-or-str}} + media rows.
         self.trees: dict[str, dict] = {}
+        # INT-G4: folders made on purpose (mkdir, unzip), so an empty one still shows in a listing.
+        self.tree_dirs: dict[str, set[str]] = {}
         self.media_rows: list[dict] = []
         self.media_permission = True
         self.clipboard: str | None = None
@@ -95,6 +98,7 @@ class FakeDevice:
         self.registered_secrets: list[str] = []  # X-12: mirrors the host's secret registry
         # P8 part 1: notifications buffer, hub event ring, focus flag, dispatched intents.
         self.system_notifications: list[dict] = []
+        self.pending_notifications: list[tuple[datetime, dict]] = []  # INT-N6b: see schedule_notification
         self.hub_events: list[dict] = []
         self.clipboard_focused = True
         self.intents_dispatched: list[dict] = []
@@ -112,6 +116,7 @@ class FakeDevice:
         self.vibrate_log: list[int] = []
         self.torch_on = False
         self.torch_available = True
+        self.media_key_log: list[str] = []
         self.played_tones: list[str] = []
         self.battery_state = {"level": 80, "charging": False, "plugged": "none", "health": "good"}
         self.wake_lock_held = False
@@ -120,6 +125,16 @@ class FakeDevice:
         self.overlays: list[dict] = []
         self.settings_table: dict = {}
         self.chain_results: dict[str, dict] = {}
+        self.chain_calls: list[dict] = []  # every tasks.run call a script made, arguments included
+        # INT-L1: ai.llm.chat. `llm_replies` is what the model answers next, in order: a str, a dict {text, truncated?,
+        # prompt_tokens?, completion_tokens?}, or a SimError (see llm_failure). `llm_calls` records the questions that passed the
+        # host's checks, the way the host would have put them to the model; `llm_used` is what the run's allowance counts.
+        self.llm_replies: list = []
+        self.llm_calls: list[dict] = []
+        self.llm_used = 0
+        # INT-G3: the tasks the grant names that are installed, as tasks.run list/read show them:
+        # id -> {"name": str, "description": str (optional), "inputs": {name: default} (optional, a flow's env)}
+        self.task_catalog: dict[str, dict] = {}
         self.raw_api_switch = False
         self.raw_bridge_authorized = False
         self.hook_names: list[str] = []
@@ -267,13 +282,35 @@ class FakeDevice:
 
     # ---- P8 test helpers ----------------------------------------------------
     def inject_notification(self, id: str, pkg: str, title: str = "", text: str = "",
-                            actions: list[str] | None = None, ongoing: bool = False) -> dict:
+                            actions: list[str] | None = None, ongoing: bool = False,
+                            posted_at_ms: int | None = None) -> dict:
         notif = {"id": id, "package": pkg, "title": title, "text": text,
                  "actions": [{"index": i, "label": label} for i, label in enumerate(actions or [])],
-                 "ongoing": ongoing}
+                 "ongoing": ongoing,
+                 # INT-N6a: epoch ms of the (last) post, like the phone's posted_at_ms; defaults to the virtual clock.
+                 "posted_at_ms": int(self.clock.now().timestamp() * 1000) if posted_at_ms is None else posted_at_ms}
         self.system_notifications = [n for n in self.system_notifications if n["id"] != id]
         self.system_notifications.append(notif)
         return notif
+
+    def schedule_notification(self, after_ms: int, id: str, pkg: str, title: str = "", text: str = "",
+                              posted_at_ms: int | None = None, **extra: Any) -> None:
+        """INT-N6b: a notification that arrives `after_ms` of virtual time from now. It lands while a
+        device.notifications wait_for polls (that wait advances the virtual clock), like an app posting it mid-wait."""
+        due = self.clock.now() + timedelta(milliseconds=after_ms)
+        self.pending_notifications.append((due, dict(id=id, pkg=pkg, title=title, text=text,
+                                                     posted_at_ms=posted_at_ms, **extra)))
+
+    def _deliver_due_notifications(self) -> None:
+        now = self.clock.now()
+        due = [item for item in self.pending_notifications if item[0] <= now]
+        if not due:
+            return
+        self.pending_notifications = [item for item in self.pending_notifications if item[0] > now]
+        for due_at, fields in due:
+            if fields.get("posted_at_ms") is None:
+                fields = dict(fields, posted_at_ms=int(due_at.timestamp() * 1000))
+            self.inject_notification(**fields)
 
     def emit_event(self, kind: str, payload: dict | None = None, pkg: str | None = None) -> None:
         """Pushes one event into the hub ring (mirrors the real EventHub dispatch path)."""
@@ -1109,6 +1146,7 @@ class FakeDevice:
             "device.audio": self._device_audio, "device.power": self._device_power,
             "ui.overlay": self._ui_overlay, "device.settings": self._device_settings,
             "tasks.run": self._tasks_run, "android.api.direct": self._android_direct,
+            "ai.llm": self._ai_llm,
             "device.shell": self._device_shell,
             "device.app.manage": self._device_app_manage, "device.logcat": self._device_logcat,
             "device.radio": self._device_radio, "device.display": self._device_display,
@@ -1223,6 +1261,15 @@ class FakeDevice:
             raise SimError("TIMEOUT", f"{pkg} did not reach the foreground", retryable=True)
         if method == "launch":
             pkg = a["package"]
+            unsupported = [k for k in ("activity", "uri", "user") if a.get(k) is not None]
+            if unsupported:
+                # INT-N5a: mirrors the phone, whose launch only opens the main screen (a link is device.intent's job).
+                raise SimError(
+                    "INVALID_ARGS",
+                    "launch only opens an app's main screen; " + ", ".join(f"'{k}'" for k in unsupported)
+                    + " is not supported here. To open a link or a particular screen use the intents capability"
+                    " (open_url or start_activity).",
+                )
             if pkg not in self.launch_map or pkg not in self.installed:
                 raise SimError("NOT_FOUND", f"{pkg} is not installed")
             self._goto(self.launch_map[pkg], reset=True)
@@ -1376,9 +1423,13 @@ class FakeDevice:
         if path.startswith("/") or "\\" in path or ":" in path:
             return None
         segs = [s for s in path.split("/") if s]
-        if any(s in (".", "..") for s in segs):
+        if any(s in (".", "..") for s in segs) or any(len(s) > 255 for s in segs):
             return None
         return segs
+
+    @staticmethod
+    def _raw(content: Any) -> bytes:
+        return content if isinstance(content, bytes) else str(content).encode("utf-8")
 
     def _tree_pick(self, tree: str) -> dict:
         if tree not in self.trees:
@@ -1395,12 +1446,14 @@ class FakeDevice:
                 raise SimError("SCOPE_VIOLATION", "path escapes the picked tree (.. / absolute)")
             key = "/".join(segs)
             if method == "list":
-                names = sorted({k.split("/")[len(segs)] for k in store if key == "" or k.startswith(key + "/")})
+                known = [*store, *self.tree_dirs.get(tree, ())]
+                prefix = key + "/" if key else ""
+                names = sorted({k[len(prefix):].split("/")[0] for k in known if k.startswith(prefix) and len(k) > len(prefix)})
                 entries = []
                 for n in names:
                     full = f"{key}/{n}" if key else n
-                    is_dir = any(k.startswith(full + "/") for k in store)
-                    entries.append({"name": n, "dir": is_dir, "size": 0 if is_dir else len(str(store.get(full, "")))})
+                    is_dir = full in self.tree_dirs.get(tree, ()) or any(k.startswith(full + "/") for k in known)
+                    entries.append({"name": n, "dir": is_dir, "size": 0 if is_dir else len(self._raw(store.get(full, "")))})
                 return {"entries": entries, "truncated": False}
             if method == "read":
                 if key not in store:
@@ -1418,6 +1471,8 @@ class FakeDevice:
                 raise SimError("NOT_FOUND", f"{key} does not exist in the tree")
             store.pop(key)
             return {"deleted": True}
+        if method in ("mkdir", "copy", "move", "zip", "unzip"):
+            return self._files_shared_ops(method, a)
         if method in ("media_list", "media_read", "media_write", "media_delete"):
             grant_media = self.media_scope
             if not grant_media:
@@ -1447,6 +1502,303 @@ class FakeDevice:
                     return {"deleted": True}
             raise SimError("NOT_FOUND", f"media row {a.get('id')} does not exist")
         raise SimError("INVALID_ARGS", f"unknown files.shared method '{method}'")
+
+    # ---- INT-G4: mkdir / copy / move / zip / unzip (mirrors capabilities/files SharedFileOps, ADR-111) ------
+
+    # The caps of SharedFilesPolicy. A test may lower them on its own device to keep the archives small.
+    archive_max_entries = 1_000
+    archive_max_bytes = 256 * 1024 * 1024
+    archive_max_depth = 32
+    zip_max_paths = 200
+
+    def _archive_entry(self, name: str) -> list[str] | None:
+        """Where an archive entry lands, relative to the folder it is unpacked into; None when it could point outside."""
+        if name.startswith("/"):
+            return None
+        clean = name[:-1] if name.endswith("/") else name
+        while clean.startswith("./"):
+            clean = clean[2:]
+        if clean == ".":
+            clean = ""
+        return self._segments(clean)
+
+    def _files_shared_ops(self, method: str, a: dict) -> Any:
+        import io
+        import zipfile
+        import zlib
+
+        tree = a.get("tree", "")
+        store = self._tree_pick(tree)
+        dirs = self.tree_dirs.setdefault(tree, set())
+        overwrite = a.get("overwrite") is True or a.get("overwrite") == "true"
+        megabytes = self.archive_max_bytes // (1024 * 1024)
+
+        def shown(text: str) -> str:
+            return "".join(ch for ch in text if ch >= " ")[:60]
+
+        def path_of(value: Any) -> list[str]:
+            segs = self._segments(value if isinstance(value, str) else "")
+            if segs is None:
+                raise SimError("SCOPE_VIOLATION", "path escapes the picked tree (.. / absolute)")
+            return segs
+
+        def target() -> list[str]:
+            if a.get("to") is None:
+                raise SimError("INVALID_ARGS", '"to" is required')
+            return path_of(a.get("to"))
+
+        def kind(segs: list[str]) -> str | None:
+            key = "/".join(segs)
+            if not key:
+                return "dir"
+            if key in store:
+                return "file"
+            prefix = key + "/"
+            if key in dirs or any(k.startswith(prefix) for k in (*store, *dirs)):
+                return "dir"
+            return None
+
+        def children(segs: list[str]) -> list[str]:
+            prefix = "/".join(segs) + "/" if segs else ""
+            known = (*store, *dirs)
+            return sorted({k[len(prefix):].split("/")[0] for k in known if k.startswith(prefix) and len(k) > len(prefix)})
+
+        def not_found(segs: list[str]) -> SimError:
+            return SimError("NOT_FOUND", f'nothing at "{"/".join(segs)}" in the tree')
+
+        def make_folders(segs: list[str]) -> bool | None:
+            """True = something was made, False = already there, None = a file is in the way."""
+            made = False
+            for i in range(1, len(segs) + 1):
+                here = kind(segs[:i])
+                if here == "file":
+                    return None
+                if here is None:
+                    dirs.add("/".join(segs[:i]))
+                    made = True
+            return made
+
+        def refuse_taken(segs: list[str]) -> None:
+            there = kind(segs)
+            if there is None:
+                return
+            name = "/".join(segs)
+            if there == "dir":
+                raise SimError("INVALID_ARGS", f'"{name}" is a folder, so a file cannot go there')
+            if not overwrite:
+                raise SimError("INVALID_ARGS", f'"{name}" already exists; pass overwrite=true to replace it')
+
+        if method == "mkdir":
+            folder = path_of(a.get("path"))
+            if not folder:
+                raise SimError("INVALID_ARGS", '"path" is required: the folder to make')
+            created = make_folders(folder)
+            if created is None:
+                raise SimError("CAPABILITY_UNAVAILABLE", "a file is in the way, or the document tree refused the folder")
+            return {"created": created}
+
+        if method in ("copy", "move"):
+            source = path_of(a.get("path"))
+            to = target()
+            if not source or not to:
+                raise SimError("INVALID_ARGS", '"path" and "to" must each name a file')
+            here = kind(source)
+            if here is None:
+                raise not_found(source)
+            if here == "dir":
+                raise SimError("INVALID_ARGS", '"path" is a folder; copy and move work on one file at a time')
+            if source == to:
+                raise SimError("INVALID_ARGS", '"to" is the file that "path" already names')
+            refuse_taken(to)
+            if make_folders(to[:-1]) is None:
+                raise SimError("CAPABILITY_UNAVAILABLE", 'could not make the folder that "to" sits in')
+            data = self._raw(store["/".join(source)])
+            store["/".join(to)] = data
+            if method == "copy":
+                return {"copied": len(data)}
+            dirs.update("/".join(source[:i]) for i in range(1, len(source)))  # the folder it sat in stays
+            del store["/".join(source)]
+            return {"moved": True}
+
+        if method == "zip":
+            listed = a.get("paths")
+            if not isinstance(listed, list):
+                raise SimError("INVALID_ARGS", '"paths" must be a list of files or folders')
+            if len(listed) > self.zip_max_paths:
+                raise SimError("INVALID_ARGS", f"name at most {self.zip_max_paths} paths, or zip a folder instead")
+            sources: list[list[str]] = []
+            for item in listed:
+                if not isinstance(item, str):
+                    raise SimError("INVALID_ARGS", '"paths" must be a list of text paths')
+                sources.append(path_of(item))
+            to = target()
+            if not sources:
+                raise SimError("INVALID_ARGS", '"paths" must name at least one file or folder')
+            if not to:
+                raise SimError("INVALID_ARGS", '"to" must name the archive to make')
+            plan: list[tuple[str, list[str], bool]] = []
+            names: set[str] = set()
+
+            def collect(segs: list[str], entry_name: str, here: str | None, depth: int) -> None:
+                if len(plan) >= self.archive_max_entries:
+                    raise SimError("INVALID_ARGS", f"more than {self.archive_max_entries} entries; zip fewer at a time")
+                if here == "file":
+                    plan.append((entry_name, segs, False))
+                    return
+                if depth >= self.archive_max_depth:
+                    raise SimError("INVALID_ARGS", "folders are nested too deeply to zip")
+                plan.append((entry_name + "/", segs, True))
+                for child in children(segs):
+                    collect(segs + [child], f"{entry_name}/{child}", kind(segs + [child]), depth + 1)
+
+            for source in sources:
+                if not source:
+                    raise SimError("INVALID_ARGS", 'a path in "paths" is empty; name a file or a folder inside the tree')
+                if len(to) >= len(source) and to[: len(source)] == source:
+                    raise SimError("INVALID_ARGS", "the archive cannot be made inside something it contains")
+                top = kind(source)
+                if top is None:
+                    raise not_found(source)
+                if source[-1] in names:
+                    raise SimError("INVALID_ARGS", f'two items are both called "{source[-1]}"; an archive could hold only one')
+                names.add(source[-1])
+                collect(source, source[-1], top, 0)
+            declared = sum(len(self._raw(store["/".join(segs)])) for _, segs, is_dir in plan if not is_dir)
+            if declared > self.archive_max_bytes:
+                raise SimError("INVALID_ARGS", f"that is more than {megabytes} MB; zip less at a time")
+            refuse_taken(to)
+            if make_folders(to[:-1]) is None:
+                raise SimError("CAPABILITY_UNAVAILABLE", 'could not make the folder that "to" sits in')
+            buffer = io.BytesIO()
+            files = packed = 0
+            with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+                for entry_name, segs, is_dir in plan:
+                    if is_dir:
+                        archive.writestr(entry_name, b"")
+                        continue
+                    data = self._raw(store["/".join(segs)])
+                    archive.writestr(entry_name, data)
+                    files += 1
+                    packed += len(data)
+            store["/".join(to)] = buffer.getvalue()
+            return {"files": files, "bytes": packed}
+
+        # unzip: the archive is untrusted. Read it once without writing anything, then write.
+        source = path_of(a.get("path"))
+        to = target()
+        if not source:
+            raise SimError("INVALID_ARGS", '"path" must name the archive to unpack')
+        here = kind(source)
+        if here is None:
+            raise not_found(source)
+        if here == "dir":
+            raise SimError("INVALID_ARGS", '"path" is a folder, not an archive')
+        try:
+            archive = zipfile.ZipFile(io.BytesIO(self._raw(store["/".join(source)])))
+        except zipfile.BadZipFile:
+            raise SimError("INVALID_ARGS", "the archive has no entries, or it is not a zip file") from None
+        unpack: list[tuple[list[str], bool, bytes]] = []
+        files_used: set[str] = set()
+        folders_used: set[str] = set()
+        unpacked = 0
+
+        def clash(inside: list[str], is_dir: bool) -> str | None:
+            for i in range(1, len(inside)):
+                prefix = "/".join(inside[:i])
+                if prefix in files_used:
+                    return prefix
+                folders_used.add(prefix)
+            key = "/".join(inside)
+            if is_dir:
+                if key in files_used:
+                    return key
+                folders_used.add(key)
+            else:
+                if key in files_used or key in folders_used:
+                    return key
+                files_used.add(key)
+            return None
+
+        def drain(info: Any, budget: int) -> bytes:
+            """What the entry really unpacks to, counted as it is read and never from the size the archive claims."""
+            out = bytearray()
+            try:
+                with archive.open(info) as handle:
+                    while True:
+                        chunk = handle.read(65536)
+                        if not chunk:
+                            break
+                        out += chunk
+                        if len(out) > budget:
+                            raise SimError("INVALID_ARGS", f"the archive unpacks to more than {megabytes} MB; nothing was unpacked")
+            except (zipfile.BadZipFile, RuntimeError, NotImplementedError, EOFError, zlib.error):
+                raise SimError("INVALID_ARGS", "that is not a readable zip archive; nothing was unpacked") from None
+            return bytes(out)
+
+        with archive:
+            for info in archive.infolist():
+                inside = self._archive_entry(info.filename)
+                if inside is None:
+                    raise SimError(
+                        "INVALID_ARGS",
+                        f'the archive has an entry ("{shown(info.filename)}") that points outside the folder; nothing was unpacked',
+                    )
+                is_dir = info.is_dir()
+                payload = b"" if is_dir else drain(info, self.archive_max_bytes - unpacked)
+                unpacked += len(payload)
+                if not inside:
+                    if not is_dir:
+                        raise SimError("INVALID_ARGS", "the archive has a file with no name; nothing was unpacked")
+                    continue
+                if len(unpack) >= self.archive_max_entries:
+                    raise SimError(
+                        "INVALID_ARGS",
+                        f"the archive holds more than {self.archive_max_entries} entries; nothing was unpacked",
+                    )
+                twice = clash(inside, is_dir)
+                if twice is not None:
+                    raise SimError(
+                        "INVALID_ARGS",
+                        f'the archive uses "{shown(twice)}" twice, or as both a file and a folder; nothing was unpacked',
+                    )
+                unpack.append((to + inside, is_dir, payload))
+        if not unpack:
+            raise SimError("INVALID_ARGS", "the archive has no entries, or it is not a zip file")
+        for segs, is_dir, _payload in unpack:
+            for depth in range(1, len(segs)):
+                above = kind(segs[:depth])
+                if above is None:
+                    break
+                if above == "file":
+                    raise SimError(
+                        "INVALID_ARGS",
+                        f'"{shown("/".join(segs[:depth]))}" is a file, so a folder cannot go there; nothing was unpacked',
+                    )
+            there = kind(segs)
+            if there is None:
+                continue
+            name = shown("/".join(segs))
+            if is_dir:
+                if there == "file":
+                    raise SimError("INVALID_ARGS", f'"{name}" is a file, so a folder cannot go there; nothing was unpacked')
+                continue
+            if there == "dir":
+                raise SimError("INVALID_ARGS", f'"{name}" is a folder, so a file cannot go there; nothing was unpacked')
+            if not overwrite:
+                raise SimError(
+                    "INVALID_ARGS",
+                    f'"{name}" already exists; pass overwrite=true to replace it; nothing was unpacked',
+                )
+        files = written = 0
+        for segs, is_dir, payload in unpack:
+            if is_dir:
+                make_folders(segs)
+                continue
+            make_folders(segs[:-1])
+            store["/".join(segs)] = payload
+            files += 1
+            written += len(payload)
+        return {"files": files, "bytes": written}
 
     def _net_ws(self, method: str, a: dict) -> Any:
         url = a.get("url", "")
@@ -1534,6 +1886,12 @@ class FakeDevice:
                 raise SimError("INVALID_ARGS", "tone must be beep|confirm|alert")
             self.played_tones.append(tone)
             return {"played": True}
+        if method == "media_key":
+            key = a.get("key")
+            if key not in ("play_pause", "play", "pause", "next", "previous", "stop"):
+                raise SimError("INVALID_ARGS", "key must be play_pause|play|pause|next|previous|stop")
+            self.media_key_log.append(key)
+            return {"sent": True}
         raise SimError("INVALID_ARGS", f"unknown device.audio method '{method}'")
 
     def _device_power(self, method: str, a: dict) -> Any:
@@ -1606,16 +1964,117 @@ class FakeDevice:
                     "path": self.settings_write_path, "verified": True}
         raise SimError("INVALID_ARGS", f"unknown device.settings method '{method}'")
 
+    @staticmethod
+    def _task_info(task_id: str, entry: dict, with_inputs: bool) -> dict:
+        """A catalog entry the way the host shows a task: never its steps; inputs only for read."""
+        info: dict = {"id": task_id, "name": entry.get("name", task_id)}
+        if entry.get("description"):
+            info["description"] = entry["description"]
+        if with_inputs and entry.get("inputs") is not None:
+            info["inputs"] = dict(entry["inputs"])
+        return info
+
     def _tasks_run(self, method: str, a: dict) -> Any:
+        if method == "list":
+            return {"tasks": [self._task_info(task_id, entry, False)
+                              for task_id, entry in tuple(self.task_catalog.items())[:100]]}
+        if method == "read":
+            wanted = a.get("task", "")
+            if not wanted:
+                raise SimError("INVALID_ARGS", "\"task\" is required")
+            if wanted not in self.task_catalog:
+                raise SimError("NOT_FOUND", f"task \"{wanted}\" is not installed")
+            return self._task_info(wanted, self.task_catalog[wanted], True)
         if method != "run":
             raise SimError("INVALID_ARGS", f"unknown tasks.run method '{method}'")
         task = a.get("task", "")
+        self.chain_calls.append(dict(a))
         if task not in self.chain_results:
             raise SimError("NOT_FOUND", f"no task {task}")
         outcome = self.chain_results[task]
         if isinstance(outcome, SimError):
             raise outcome
         return {"run_id": f"chain-{len(self.chain_results)}", **outcome}
+
+    # ---- INT-L1 (ADR-113): ai.llm — a script asks the person's chosen model one question ----------
+
+    LLM_MAX_CHARS = 20_000        # prompt + system together (UTF-16 units, as the host counts them)
+    LLM_MAX_PER_RUN = 20
+    LLM_MAX_PER_TASK_PER_HOUR = 60  # not simulated: one simulated run never lasts an hour of questions
+    LLM_DEFAULT_TOKENS, LLM_MIN_TOKENS, LLM_MAX_TOKENS = 512, 1, 2048
+
+    @staticmethod
+    def llm_failure(kind: str) -> SimError:
+        """The error the host gives when the model cannot answer. Queue it in `llm_replies` to see how a script copes.
+
+        kind: ai_off, no_model, auth, rate_limited, unreachable, context_overflow, filtered, bad_response.
+        """
+        code, message, reason, fix = {
+            "ai_off": ("NEEDS_SETUP", "AI features are turned off (Settings > AI features)",
+                       "AI_DISABLED", "OPEN_AI_SETTINGS"),
+            "no_model": ("NEEDS_SETUP", "no AI model is set up for scripts (turn on \"Let scripts use this model\" "
+                         "for one model in AI features)", "AI_NOT_CONFIGURED", "OPEN_AI_SETTINGS"),
+            "auth": ("NEEDS_SETUP", "the AI model refused the saved key", "MODEL_AUTH", "OPEN_AI_SETTINGS"),
+            "rate_limited": ("RATE_LIMITED", "the AI model is busy; try again later", "MODEL_RATE_LIMITED", None),
+            "unreachable": ("CAPABILITY_UNAVAILABLE", "the AI model could not be reached", "MODEL_UNREACHABLE", None),
+            "context_overflow": ("INVALID_ARGS", "the question is too long for this AI model",
+                                 "MODEL_CONTEXT_OVERFLOW", None),
+            "filtered": ("INVALID_ARGS", "the AI model declined to answer", "MODEL_FILTERED", None),
+            "bad_response": ("INTERNAL", "the AI model's answer could not be read", "MODEL_BAD_RESPONSE", None),
+        }[kind]
+        return SimError(code, message, fix_action=fix, reason=reason)
+
+    @staticmethod
+    def _utf16_len(text: str) -> int:
+        return len(text.encode("utf-16-le")) // 2
+
+    def _ai_llm(self, method: str, a: dict) -> Any:
+        if method != "chat":
+            raise SimError("INVALID_ARGS", f"unknown ai.llm method '{method}'")
+        if "ai.llm" not in self.grants:
+            raise SimError("PERMISSION_DENIED", "the run has no ai.llm grant (ask for it in the script's permissions)",
+                           fix_action="OPEN_PERMISSION_REVIEW")
+        prompt = a.get("prompt")
+        if not isinstance(prompt, str) or not prompt.strip():
+            raise SimError("INVALID_ARGS", "\"prompt\" is required and must be text")
+        system = a.get("system")
+        if system is not None and not isinstance(system, str):
+            raise SimError("INVALID_ARGS", "\"system\" must be text")
+        system = system if system and system.strip() else None
+        if self._utf16_len(prompt) + (self._utf16_len(system) if system else 0) > self.LLM_MAX_CHARS:
+            raise SimError("INVALID_ARGS", f"\"prompt\" and \"system\" together are limited to {self.LLM_MAX_CHARS} characters")
+        max_tokens = self.LLM_DEFAULT_TOKENS
+        if a.get("max_tokens") is not None:
+            wanted = a["max_tokens"]
+            if isinstance(wanted, bool) or not isinstance(wanted, int):
+                raise SimError("INVALID_ARGS", "\"max_tokens\" must be a whole number")
+            max_tokens = max(self.LLM_MIN_TOKENS, min(self.LLM_MAX_TOKENS, wanted))
+        temperature = a.get("temperature")
+        if temperature is not None:
+            if (isinstance(temperature, bool) or not isinstance(temperature, (int, float))
+                    or not 0 <= temperature <= 2):
+                raise SimError("INVALID_ARGS", "\"temperature\" must be a number from 0 to 2")
+            temperature = float(temperature)
+        if self.llm_used >= self.LLM_MAX_PER_RUN:
+            raise SimError("RATE_LIMITED", f"too many questions to the AI model (at most {self.LLM_MAX_PER_RUN} in one "
+                           f"run and {self.LLM_MAX_PER_TASK_PER_HOUR} per task in an hour)")
+        if not self.llm_replies:
+            raise SimError("INTERNAL", "the simulator has no AI reply queued (add one to device.llm_replies)")
+        self.llm_calls.append({"prompt": prompt, "system": system, "max_tokens": max_tokens, "temperature": temperature})
+        outcome = self.llm_replies.pop(0)
+        if isinstance(outcome, SimError):
+            # a question that never went out (AI features off, no model for scripts) does not use the allowance
+            if outcome.reason not in ("AI_DISABLED", "AI_NOT_CONFIGURED"):
+                self.llm_used += 1
+            raise outcome
+        self.llm_used += 1
+        if isinstance(outcome, str):
+            outcome = {"text": outcome}
+        reply: dict = {"text": str(outcome.get("text", "")), "truncated": bool(outcome.get("truncated", False))}
+        for key in ("prompt_tokens", "completion_tokens"):
+            if outcome.get(key) is not None:
+                reply[key] = int(outcome[key])
+        return reply
 
     def _android_direct(self, method: str, a: dict) -> Any:
         if method != "authorize":
@@ -1674,14 +2133,34 @@ class FakeDevice:
             pkg = a.get("package")
             title = a.get("title_regex")
             text = a.get("text_regex")
-            for n in self.system_notifications:
-                if pkg is not None and n["package"] != pkg:
-                    continue
-                if title is not None and not _re.search(title, n.get("title", "")):
-                    continue
-                if text is not None and not _re.search(text, n.get("text", "")):
-                    continue
-                return {"found": True, "notification": n}
+            words = a.get("contains")
+            words = words.strip().lower() if isinstance(words, str) and words.strip() else None
+            since = a.get("since_ms")
+            timeout_ms = a.get("timeout_ms")
+            timeout_ms = 10_000 if not isinstance(timeout_ms, int) or isinstance(timeout_ms, bool) else max(0, timeout_ms)
+            waited = 0
+            while True:
+                # INT-N6b: arrivals scheduled with schedule_notification land while the wait polls, in virtual time.
+                self._deliver_due_notifications()
+                for n in self.system_notifications:
+                    if pkg is not None and n["package"] != pkg:
+                        continue
+                    # INT-N6a: mirrors the phone: only what was posted or updated at/after since_ms, and plain words
+                    # (any case) anywhere in the title, text, sub-text or expanded text.
+                    if since is not None and n.get("posted_at_ms", 0) < since:
+                        continue
+                    if words is not None and not any(words in str(n.get(k, "")).lower() for k in ("title", "text", "subtext", "big_text")):
+                        continue
+                    if title is not None and not _re.search(title, n.get("title", "")):
+                        continue
+                    if text is not None and not _re.search(text, n.get("text", "")):
+                        continue
+                    return {"found": True, "notification": n}
+                if waited >= timeout_ms:
+                    break
+                step_ms = min(250, timeout_ms - waited)
+                self.clock.sleep(step_ms / 1000.0)
+                waited += step_ms
             raise SimError("TIMEOUT", "no matching notification within the timeout")
         raise SimError("INVALID_ARGS", f"unknown device.notifications method {method}")
 

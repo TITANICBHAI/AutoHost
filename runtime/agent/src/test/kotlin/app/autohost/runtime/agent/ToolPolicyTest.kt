@@ -248,4 +248,243 @@ class ToolPolicyTest {
             ToolPolicy.check(input("ui_hide_keyboard", foregroundPkg = "com.unknown.test"), ctx()),
         )
     }
+
+    // --- INT-E1: run_task (a saved task the person allowed for this run) -------------------------
+
+    private fun taskInput(
+        id: String = "daily.upload",
+        foregroundPkg: String? = "com.normal.test",
+        sessionAllowed: Set<String> = emptySet(),
+        label: String? = "Daily upload",
+    ) = input(
+        "run_task",
+        argsJson = """{"task":"$id"}""",
+        foregroundPkg = foregroundPkg,
+        nodeLabel = label,
+        sessionAllowed = sessionAllowed,
+    )
+
+    @Test
+    fun `given a saved task when checked then it asks every time and the ask names the task`() {
+        val decision = ToolPolicy.check(taskInput(), ctx())
+        assertTrue(decision is ToolPolicy.Decision.Ask)
+        assertTrue((decision as ToolPolicy.Decision.Ask).reason.contains("Daily upload"))
+    }
+
+    @Test
+    fun `given the person allowed that one task for the run when checked then it starts without asking`() {
+        val decision = ToolPolicy.check(
+            taskInput(sessionAllowed = setOf(ToolPolicy.taskSubject("daily.upload"))),
+            ctx(),
+        )
+        assertEquals(ToolPolicy.Decision.Allow, decision)
+    }
+
+    @Test
+    fun `given another task or an app on the run list when a task is checked then it still asks`() {
+        val otherTask = ToolPolicy.check(
+            taskInput(sessionAllowed = setOf(ToolPolicy.taskSubject("other.task"))),
+            ctx(),
+        )
+        assertTrue(otherTask is ToolPolicy.Decision.Ask)
+        val anApp = ToolPolicy.check(taskInput(sessionAllowed = setOf("com.normal.test")), ctx())
+        assertTrue(anApp is ToolPolicy.Decision.Ask)
+    }
+
+    @Test
+    fun `given a task allowed for the run when a click in a cautious app is checked then the click still asks`() {
+        val decision = ToolPolicy.check(
+            input(
+                "ui_click",
+                argsJson = """{"id":"[1]"}""",
+                targetPkg = "com.unknown.test",
+                foregroundPkg = "com.unknown.test",
+                nodeLabel = "Go",
+                sessionAllowed = setOf(ToolPolicy.taskSubject("daily.upload")),
+            ),
+            ctx(),
+        )
+        assertTrue(decision is ToolPolicy.Decision.Ask)
+    }
+
+    @Test
+    fun `given a blocked app on screen when a saved task is checked then denied before anything asks`() {
+        val decision = ToolPolicy.check(taskInput(foregroundPkg = "com.bank.test"), ctx())
+        assertTrue(decision is ToolPolicy.Decision.Deny)
+        assertEquals("OBSERVATION_BLOCKED", (decision as ToolPolicy.Decision.Deny).reason)
+    }
+
+    @Test
+    fun `given a saved task started from outside the target apps when checked then it is only asked about`() {
+        // a saved task may be started from the launcher or from any app: the foreground is no package rule for it
+        val decision = ToolPolicy.check(taskInput(foregroundPkg = "com.elsewhere.test"), ctx())
+        assertTrue(decision is ToolPolicy.Decision.Ask)
+    }
+
+    @Test
+    fun `given run_task without a task when checked then denied as invalid`() {
+        val decision = ToolPolicy.check(input("run_task", argsJson = "{}"), ctx())
+        assertTrue(decision is ToolPolicy.Decision.Deny)
+        assertEquals("INVALID_ARGS", (decision as ToolPolicy.Decision.Deny).code)
+    }
+
+    // --- INT-AK1: ui_system_key (Home / Recents / Enter, only for a request the person allowed them for) ---
+
+    private fun keysCtx(packages: Set<String> = this.packages) = ToolPolicy.Context(packages, sensitivity, systemKeys = true)
+
+    private fun keyInput(key: String, foregroundPkg: String? = "com.normal.test", sessionAllowed: Set<String> = emptySet()) =
+        input("ui_system_key", argsJson = """{"key":"$key"}""", foregroundPkg = foregroundPkg, sessionAllowed = sessionAllowed)
+
+    @Test
+    fun `given a request that was not allowed system keys when any system key is checked then denied`() {
+        assertEquals(false, ToolPolicy.Context(packages, sensitivity).systemKeys)
+        for (key in listOf("home", "recents", "enter")) {
+            val decision = ToolPolicy.check(keyInput(key), ctx())
+            assertTrue("$key: $decision", decision is ToolPolicy.Decision.Deny)
+            assertEquals("CAPABILITY_NOT_GRANTED", (decision as ToolPolicy.Decision.Deny).reason)
+        }
+    }
+
+    @Test
+    fun `given system keys allowed when home or recents is checked then allowed, even over a blocked app (an escape, like back)`() {
+        for (key in listOf("home", "recents")) {
+            assertEquals(key, ToolPolicy.Decision.Allow, ToolPolicy.check(keyInput(key), keysCtx()))
+            assertEquals(key, ToolPolicy.Decision.Allow, ToolPolicy.check(keyInput(key, foregroundPkg = "com.bank.test"), keysCtx()))
+            assertEquals(key, ToolPolicy.Decision.Allow, ToolPolicy.check(keyInput(key, foregroundPkg = null), keysCtx()))
+        }
+    }
+
+    @Test
+    fun `given system keys allowed when enter is checked in a normal app of the run then allowed`() {
+        assertEquals(ToolPolicy.Decision.Allow, ToolPolicy.check(keyInput("enter"), keysCtx()))
+    }
+
+    @Test
+    fun `given system keys allowed when enter is checked in an unknown app then it asks, and the run list skips that ask for that app only`() {
+        val asked = ToolPolicy.check(keyInput("enter", foregroundPkg = "com.unknown.test"), keysCtx())
+        assertTrue(asked is ToolPolicy.Decision.Ask)
+        val listed = ToolPolicy.check(
+            keyInput("enter", foregroundPkg = "com.unknown.test", sessionAllowed = setOf("com.unknown.test")),
+            keysCtx(),
+        )
+        assertEquals(ToolPolicy.Decision.Allow, listed)
+        val other = ToolPolicy.check(
+            keyInput("enter", foregroundPkg = "com.unknown.test", sessionAllowed = setOf("com.normal.test")),
+            keysCtx(),
+        )
+        assertTrue(other is ToolPolicy.Decision.Ask)
+    }
+
+    @Test
+    fun `given system keys allowed when enter is checked over a blocked app then denied, and the run list does not help`() {
+        val decision = ToolPolicy.check(
+            keyInput("enter", foregroundPkg = "com.bank.test", sessionAllowed = setOf("com.bank.test")),
+            keysCtx(),
+        )
+        assertTrue(decision is ToolPolicy.Decision.Deny)
+        assertEquals("OBSERVATION_BLOCKED", (decision as ToolPolicy.Decision.Deny).reason)
+    }
+
+    @Test
+    fun `given system keys allowed when enter is checked outside the run's apps or with no known app then denied`() {
+        // the phone does not check which app the focused field is in for this key, so the policy does
+        val outside = ToolPolicy.check(keyInput("enter", foregroundPkg = "com.other.app"), keysCtx())
+        assertTrue(outside is ToolPolicy.Decision.Deny)
+        assertEquals("CAPABILITY_NOT_GRANTED", (outside as ToolPolicy.Decision.Deny).reason)
+        assertTrue(ToolPolicy.check(keyInput("enter", foregroundPkg = null), keysCtx()) is ToolPolicy.Decision.Deny)
+        // after Home the launcher is in front, and it is not one of the run's apps either
+        assertTrue(ToolPolicy.check(keyInput("enter", foregroundPkg = "com.android.launcher"), keysCtx()) is ToolPolicy.Decision.Deny)
+    }
+
+    @Test
+    fun `given system keys allowed when a key that is not a system key is checked then denied as invalid`() {
+        for (key in listOf("back", "lock", "power_dialog", "notifications", "quick_settings", "volume_up", "")) {
+            val decision = ToolPolicy.check(keyInput(key), keysCtx())
+            assertTrue("$key: $decision", decision is ToolPolicy.Decision.Deny)
+            assertEquals("INVALID_ARGS", (decision as ToolPolicy.Decision.Deny).code)
+        }
+    }
+
+    @Test
+    fun `given system keys allowed when ui_press is checked then it is still back only`() {
+        val home = ToolPolicy.check(
+            input("ui_press", argsJson = """{"key":"home"}""", foregroundPkg = "com.normal.test"),
+            keysCtx(),
+        )
+        assertTrue(home is ToolPolicy.Decision.Deny)
+        assertEquals(
+            ToolPolicy.Decision.Allow,
+            ToolPolicy.check(input("ui_press", argsJson = """{"key":"back"}""", foregroundPkg = "com.normal.test"), keysCtx()),
+        )
+    }
+
+    // --- INT-V2: ui_screenshot (a picture of the screen, only for a request the person allowed it for) ---
+
+    private fun shotCtx(packages: Set<String> = this.packages) = ToolPolicy.Context(packages, sensitivity, screenshots = true)
+
+    private fun shotInput(foregroundPkg: String? = "com.normal.test", sessionAllowed: Set<String> = emptySet()) =
+        input("ui_screenshot", foregroundPkg = foregroundPkg, sessionAllowed = sessionAllowed)
+
+    @Test
+    fun `given a request that was not allowed screenshots when a picture is checked then denied, even in a normal app`() {
+        assertEquals(false, ToolPolicy.Context(packages, sensitivity).screenshots)
+        val decision = ToolPolicy.check(shotInput(sessionAllowed = setOf(ToolPolicy.pictureSubject("com.normal.test"))), ctx())
+        assertTrue(decision is ToolPolicy.Decision.Deny)
+        assertEquals("CAPABILITY_NOT_GRANTED", (decision as ToolPolicy.Decision.Deny).reason)
+    }
+
+    @Test
+    fun `given screenshots allowed when a picture is checked in an app of the run then it asks the first time, in a normal app and in an unknown one`() {
+        for (app in listOf("com.normal.test", "com.unknown.test")) {
+            val decision = ToolPolicy.check(shotInput(foregroundPkg = app), shotCtx())
+            assertTrue("$app: $decision", decision is ToolPolicy.Decision.Ask)
+        }
+    }
+
+    @Test
+    fun `given screenshots allowed when the person allowed one app's pictures for the run then that app is not asked again, and no other`() {
+        val listed = setOf(ToolPolicy.pictureSubject("com.normal.test"))
+        assertEquals(ToolPolicy.Decision.Allow, ToolPolicy.check(shotInput(sessionAllowed = listed), shotCtx()))
+        val other = ToolPolicy.check(shotInput(foregroundPkg = "com.unknown.test", sessionAllowed = listed), shotCtx())
+        assertTrue(other is ToolPolicy.Decision.Ask)
+    }
+
+    @Test
+    fun `given screenshots allowed when a blocked app is in front then denied, and the run list does not help`() {
+        val decision = ToolPolicy.check(
+            shotInput(
+                foregroundPkg = "com.bank.test",
+                sessionAllowed = setOf(ToolPolicy.pictureSubject("com.bank.test"), "com.bank.test"),
+            ),
+            shotCtx(),
+        )
+        assertTrue(decision is ToolPolicy.Decision.Deny)
+        assertEquals("OBSERVATION_BLOCKED", (decision as ToolPolicy.Decision.Deny).reason)
+    }
+
+    @Test
+    fun `given screenshots allowed when none of the run's apps is in front then denied`() {
+        // the launcher after Home, an app outside the run, and not knowing which app is in front
+        for (app in listOf("com.android.launcher", "com.other.app", null)) {
+            val decision = ToolPolicy.check(shotInput(foregroundPkg = app), shotCtx())
+            assertTrue("$app: $decision", decision is ToolPolicy.Decision.Deny)
+            assertEquals("$app", "CAPABILITY_NOT_GRANTED", (decision as ToolPolicy.Decision.Deny).reason)
+        }
+    }
+
+    @Test
+    fun `given pictures and clicks when one is allowed for the run then the other still asks`() {
+        // a picture entry never skips a click ask in an unknown app, and an app entry or a task entry never skips a picture ask
+        val click = input(
+            "ui_click", argsJson = """{"selector":"OK"}""", foregroundPkg = "com.unknown.test",
+            sessionAllowed = setOf(ToolPolicy.pictureSubject("com.unknown.test")),
+        )
+        assertTrue(ToolPolicy.check(click, shotCtx()) is ToolPolicy.Decision.Ask)
+        val picture = shotInput(
+            foregroundPkg = "com.unknown.test",
+            sessionAllowed = setOf("com.unknown.test", ToolPolicy.taskSubject("t1")),
+        )
+        assertTrue(ToolPolicy.check(picture, shotCtx()) is ToolPolicy.Decision.Ask)
+        assertEquals("picture:com.unknown.test", ToolPolicy.pictureSubject("com.unknown.test"))
+    }
 }

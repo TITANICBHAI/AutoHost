@@ -17,6 +17,8 @@ class SimTransport:
                 err["retryable"] = exc.retryable
             if exc.fix_action is not None:
                 err["fixAction"] = exc.fix_action
+            if exc.reason is not None:
+                err["reason"] = exc.reason
             return {"ok": False, "error": err}
 
     def emit(self, event: dict) -> None:

@@ -25,6 +25,8 @@ class AudioPowerProviderTest {
         var torch = false
         var torchOk = true
         val tones = mutableListOf<String>()
+        val mediaKeys = mutableListOf<String>()
+        var mediaKeyOk = true
         override fun volume(stream: String) = volumes[stream] ?: Triple(0, 15, true)
         override fun setVolume(stream: String, level: Int): Boolean {
             val (_, max, _) = volumes[stream] ?: return false
@@ -53,6 +55,11 @@ class AudioPowerProviderTest {
         override fun torchAvailable() = torchOk
         override fun playTone(tone: String): Boolean {
             tones.add(tone)
+            return true
+        }
+        override fun mediaKey(key: String): Boolean {
+            if (!mediaKeyOk) return false
+            mediaKeys.add(key)
             return true
         }
     }
@@ -129,6 +136,35 @@ class AudioPowerProviderTest {
         val refused = provider.call("flashlight", buildJsonObject { put("on", true) })
         assertEquals(ErrorCode.CAPABILITY_UNAVAILABLE.name, refused.error?.code)
         assertEquals("FLASHLIGHT_UNAVAILABLE", refused.error?.reason)
+    }
+
+    @Test fun `media keys reach the phone one press at a time`() {
+        val audio = FakeAudio()
+        val provider = AudioProvider(audio)
+        val keys = listOf("play_pause", "play", "pause", "next", "previous", "stop")
+        for (key in keys) {
+            val sent = provider.call("media_key", buildJsonObject { put("key", key) })
+            assertTrue(key, sent.result!!.jsonObject["sent"]!!.jsonPrimitive.content.toBooleanStrict())
+        }
+        assertEquals(keys, audio.mediaKeys)
+        assertEquals(keys.toSet(), AudioProvider.MEDIA_KEYS)
+        assertTrue("media_key" in AudioProvider.METHODS)
+    }
+
+    @Test fun `media key needs a known key`() {
+        val audio = FakeAudio()
+        val provider = AudioProvider(audio)
+        assertEquals(ErrorCode.INVALID_ARGS.name, provider.call("media_key").error?.code)
+        assertEquals(ErrorCode.INVALID_ARGS.name, provider.call("media_key", buildJsonObject { put("key", "rewind") }).error?.code)
+        assertEquals(emptyList<String>(), audio.mediaKeys)
+    }
+
+    @Test fun `media key refused by the phone is honest`() {
+        val audio = FakeAudio()
+        audio.mediaKeyOk = false
+        val refused = AudioProvider(audio).call("media_key", buildJsonObject { put("key", "next") })
+        assertEquals(ErrorCode.CAPABILITY_UNAVAILABLE.name, refused.error?.code)
+        assertEquals(null, refused.result)
     }
 
     @Test fun `battery wake lock and keep awake`() {

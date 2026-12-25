@@ -26,9 +26,14 @@ object FlowParser {
         "launchApp", "stopApp", "openLink", "tapOn", "longPressOn", "inputText", "eraseText",
         "pressKey", "scroll", "scrollUntilVisible", "swipe", "hideKeyboard", "waitFor", "waitUntil",
         "waitForAnimationToEnd", "assertVisible", "assertNotVisible", "copyTextFrom", "setClipboard",
-        "takeScreenshot", "notify", "runFlow", "repeat", "retry", "log", "setResult", "nextRun",
-        "ask", "defineVariables",
+        "takeScreenshot", "notify", "runFlow", "runTask", "repeat", "retry", "log", "setResult", "nextRun",
+        "ask", "defineVariables", "waitForNotification",
+        "getClipboard", "setVolume", "setRinger", "flashlight", "clearNotifications",
+        "mediaKey", "wait",
     )
+
+    /** The longest one `wait` step may be: an hour. The run's own time limits still apply. */
+    const val MAX_WAIT_MS = 3_600_000L
     val SELECTOR_KEYS: Set<String> = setOf(
         "text", "id", "desc", "class", "package", "index", "enabled", "checked", "selected",
         "focused", "clickable", "visible", "bounds",
@@ -48,6 +53,9 @@ object FlowParser {
     private val DIRECTIONS = setOf("up", "down", "left", "right")
     private val LOG_LEVELS = setOf("debug", "info", "warn", "error")
     private val ASK_KINDS = setOf("confirm", "text", "choice")
+    private val VOLUME_STREAMS = setOf("music", "ring", "notification", "alarm")
+    private val RINGER_MODES = setOf("normal", "silent", "vibrate")
+    private val MEDIA_KEYS = setOf("play_pause", "play", "pause", "next", "previous", "stop")
     private val TOP_LEVEL_KEYS = setOf("schema", "name", "tags", "env", "onFlowStart", "onFlowComplete", "steps")
 
     private val lenient = Json { ignoreUnknownKeys = true; isLenient = true }
@@ -255,9 +263,15 @@ object FlowParser {
             Extras()
         }
         "swipe" -> {
-            listOf("x1", "y1", "x2", "y2").forEach { requireInt(body, it, where, minimum = 0) }
+            listOf("x1", "y1", "x2", "y2").forEach { requireSwipePoint(body, it, where) }
             if (body["duration"] != null) requireInt(body, "duration", where, minimum = 0)
             reject(body, setOf("x1", "y1", "x2", "y2", "duration") + MODIFIER_KEYS, where)
+            Extras()
+        }
+        // INT-N3a: it takes no selector and no argument (the Python reference has the same rule). Without this branch it
+        // fell into the selector-shaped `else` below and every `{"hideKeyboard": {}}` was refused as "needs a selector".
+        "hideKeyboard" -> {
+            reject(body, MODIFIER_KEYS, where)
             Extras()
         }
         "waitUntil" -> {
@@ -274,6 +288,14 @@ object FlowParser {
             reject(body, setOf("timeout") + MODIFIER_KEYS, where)
             Extras()
         }
+        // INT-N6b: waits for a notification from one app, optionally containing some words (plain text, not a pattern).
+        // There is deliberately no `into`: the step is a signal, it does not copy what the notification says.
+        "waitForNotification" -> {
+            requireStr(body, "package", where)
+            if (body["contains"] != null) requireStr(body, "contains", where)
+            reject(body, setOf("package", "contains") + MODIFIER_KEYS, where)
+            Extras()
+        }
         "copyTextFrom" -> {
             requireSelector(body, where)
             requireStr(body, "into", where)
@@ -286,6 +308,60 @@ object FlowParser {
                 die("$where: secret must be a boolean")
             }
             reject(body, setOf("text", "secret") + MODIFIER_KEYS, where)
+            Extras()
+        }
+        // INT-G1: the phone controls. Each one is a single broker method on the phone itself; none of them touches an app's screen.
+        "getClipboard" -> {
+            requireStr(body, "into", where)
+            reject(body, setOf("into") + MODIFIER_KEYS, where)
+            Extras()
+        }
+        "setVolume" -> {
+            requirePercent(body, where)
+            if (body["stream"] != null) {
+                requireStr(body, "stream", where)
+                if (JsonValues.str(body.getValue("stream")) !in VOLUME_STREAMS) {
+                    die("$where: stream must be one of ${renderSorted(VOLUME_STREAMS)}")
+                }
+            }
+            reject(body, setOf("percent", "stream") + MODIFIER_KEYS, where)
+            Extras()
+        }
+        "setRinger" -> {
+            requireStr(body, "mode", where)
+            if (JsonValues.str(body.getValue("mode")) !in RINGER_MODES) {
+                die("$where: mode must be one of ${renderSorted(RINGER_MODES)}")
+            }
+            reject(body, setOf("mode") + MODIFIER_KEYS, where)
+            Extras()
+        }
+        "flashlight" -> {
+            if (body["on"] == null || JsonValues.bool(body.getValue("on")) == null) die("$where: on must be true or false")
+            reject(body, setOf("on") + MODIFIER_KEYS, where)
+            Extras()
+        }
+        "mediaKey" -> {
+            requireStr(body, "key", where)
+            if (JsonValues.str(body.getValue("key")) !in MEDIA_KEYS) {
+                die("$where: key must be one of ${renderSorted(MEDIA_KEYS)}")
+            }
+            reject(body, setOf("key") + MODIFIER_KEYS, where)
+            Extras()
+        }
+        // INT-M1: a plain pause, so the next step does not race the screen that is still loading.
+        "wait" -> {
+            val value = body["duration"]
+            val ms = if (value == null || JsonValues.isBool(value) || !JsonValues.isInt(value)) null
+            else (value as JsonPrimitive).content.toLongOrNull()
+            if (ms == null || ms < 0 || ms > MAX_WAIT_MS) {
+                die("$where: duration must be a whole number of milliseconds from 0 to $MAX_WAIT_MS")
+            }
+            reject(body, setOf("duration") + MODIFIER_KEYS, where)
+            Extras()
+        }
+        "clearNotifications" -> {
+            requireStr(body, "package", where)
+            reject(body, setOf("package") + MODIFIER_KEYS, where)
             Extras()
         }
         "takeScreenshot" -> {
@@ -345,6 +421,22 @@ object FlowParser {
             }
             Extras()
         }
+        "runTask" -> {
+            requireStr(body, "task", where)
+            if ("\${" in JsonValues.str(body.getValue("task"))) {
+                die("$where: task must be a fixed task id (no variables), so the permission review can list it")
+            }
+            val args = body["args"]
+            if (args != null) {
+                if (args !is JsonObject) die("$where: args must be an object")
+                for ((name, value) in args) {
+                    if (!JsonValues.isScalar(value)) die("$where: args.$name must be text, a number or true/false")
+                }
+            }
+            if (body["into"] != null) requireStr(body, "into", where)
+            reject(body, setOf("task", "args", "into") + MODIFIER_KEYS, where)
+            Extras()
+        }
         "runFlow" -> {
             requireStr(body, "file", where)
             if (body["env"] != null) checkEnvMap(body.getValue("env"), "$where: runFlow env")
@@ -400,11 +492,28 @@ object FlowParser {
         }
     }
 
+    /** INT-M1: a swipe point is whole pixels, or a share of the screen such as "50%". */
+    private fun requireSwipePoint(body: JsonObject, key: String, where: String) {
+        val value = body[key]
+        val pixels = value != null && !JsonValues.isBool(value) && JsonValues.isInt(value) && JsonValues.int(value) >= 0
+        if (!pixels && ScreenShare.of(value) == null) {
+            die("$where: $key must be an integer >= 0 or a share of the screen from \"0%\" to \"100%\"")
+        }
+    }
+
     private fun requireInt(body: JsonObject, key: String, where: String, minimum: Int) {
         val value = body[key]
         if (value == null || JsonValues.isBool(value) || !JsonValues.isInt(value) || JsonValues.int(value) < minimum) {
             die("$where: $key must be an integer >= $minimum")
         }
+    }
+
+    /** INT-G1: a volume is a whole number from 0 to 100 (the phone's audio capability reads it as a percentage of the stream's range). */
+    private fun requirePercent(body: JsonObject, where: String) {
+        val value = body["percent"]
+        val percent = if (value == null || JsonValues.isBool(value) || !JsonValues.isInt(value)) null
+        else (value as JsonPrimitive).content.toIntOrNull()
+        if (percent == null || percent < 0 || percent > 100) die("$where: percent must be a whole number from 0 to 100")
     }
 
     private fun requireSelector(body: JsonObject, where: String) {

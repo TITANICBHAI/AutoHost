@@ -1,27 +1,68 @@
 package app.autohost.capabilities.ime
 
 import android.inputmethodservice.InputMethodService
+import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
+import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
+import android.view.inputmethod.InputMethodManager
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.TextView
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 
 /**
- * The AutoHost keyboard: the reliable text-entry surface for the `set_text` chain (plan §7.6). It draws
- * nothing (a 1 px view keeps the session alive); its job is to be the *selected* IME so
- * `InputConnection.commitText` works from the background, and to own clipboard reads on API 29+ where
- * only the focused app and the default IME may read the clipboard.
+ * The AutoHost keyboard: the reliable text-entry surface for the `set_text` chain (plan §7.6). It has no keys;
+ * its job is to be the *selected* IME so `InputConnection.commitText` works from the background, and to own
+ * clipboard reads on API 29+ where only the focused app and the default IME may read the clipboard. INT-K2: it
+ * draws one thin bar that says so and switches back to the person's own keyboard, so nobody is left with a
+ * keyboard they cannot type on.
  */
 class AutoHostKeyboardService : InputMethodService() {
 
     private var sessionToken: String? = null
     private var editorInfo: EditorInfo? = null
 
-    override fun onCreateInputView(): View =
-        android.view.View(this).apply { minimumWidth = 1; minimumHeight = 1 }
+    override fun onCreateInputView(): View {
+        val density = resources.displayMetrics.density
+        fun px(dp: Int): Int = (dp * density).toInt()
+        val label = TextView(this).apply {
+            text = getString(R.string.ime_bar_text)
+            setTextColor(0xFFFFFFFF.toInt())
+            textSize = 13f
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val back = Button(this).apply {
+            text = getString(R.string.ime_bar_switch)
+            isAllCaps = false
+            setOnClickListener { switchBack() }
+        }
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = px(48)
+            setBackgroundColor(0xFF1E1B4B.toInt())
+            setPadding(px(12), px(4), px(8), px(4))
+            addView(label)
+            addView(back)
+        }
+    }
+
+    /** Back to the keyboard the person used before; with none to go back to, Android's switcher opens instead. */
+    private fun switchBack() {
+        val switched = try {
+            switchToPreviousInputMethod()
+        } catch (e: RuntimeException) {
+            false
+        }
+        if (!switched) {
+            (getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager)?.showInputMethodPicker()
+        }
+    }
 
     override fun onStartInput(attribute: EditorInfo?, restarting: Boolean) {
         super.onStartInput(attribute, restarting)

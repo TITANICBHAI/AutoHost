@@ -69,7 +69,7 @@ object Spake2P256 {
         if (p1.x == p2.x && p1.y.add(p2.y).mod(P) == BigInteger.ZERO) return null
         val lambda = if (p1 == p2) {
             p1.x.multiply(p1.x).multiply(BigInteger.valueOf(3)).add(A_FIELD)
-                .multiply(p1.y.multiply(BigInteger.TWO).modInverse(P)).mod(P)
+                .multiply(p1.y.multiply(BigInteger.valueOf(2)).modInverse(P)).mod(P) // BigInteger.TWO needs Android 13
         } else {
             p2.y.subtract(p1.y).multiply(p2.x.subtract(p1.x).modInverse(P)).mod(P)
         }
@@ -182,7 +182,9 @@ object Spake2P256 {
 
     /** RFC 5869 HKDF-SHA256. */
     fun hkdf(ikm: ByteArray, salt: ByteArray, info: ByteArray, length: Int): ByteArray {
-        val prk = hmac(salt, ikm)
+        // RFC 5869 §2.2: an absent salt is HashLen zero bytes. HMAC pads a short key with zeros, so this is the same
+        // value as an empty key, but SecretKeySpec refuses an empty key ("Empty key") — pairing would crash.
+        val prk = hmac(if (salt.isEmpty()) ByteArray(32) else salt, ikm)
         val okm = java.io.ByteArrayOutputStream()
         var t = ByteArray(0)
         var counter = 1

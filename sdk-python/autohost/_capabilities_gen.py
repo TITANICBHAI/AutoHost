@@ -171,7 +171,8 @@ CATALOG = [
         "name": "long_click",
         "params": {
           "retry_if_no_change": "bool?",
-          "target": "NodeRef|Selector"
+          "target": "NodeRef|Selector",
+          "timeout_ms": "int?"
         },
         "requires": "device.ui.act",
         "returns": "{method:string, verified?:bool, effect?:'changed|unchanged|unverifiable', warnings?:[string]}",
@@ -197,6 +198,7 @@ CATALOG = [
           "secret": "bool?",
           "target": "NodeRef|Selector",
           "text": "string",
+          "timeout_ms": "int?",
           "verify": "bool?"
         },
         "requires": "device.ui.act",
@@ -447,7 +449,7 @@ CATALOG = [
         "timeoutMs": 120000
       },
       {
-        "description": "Verify the foreground package after launch; blocked background starts are silent.",
+        "description": "Verify the foreground package after launch; blocked background starts are silent. Opens the app's main screen only: activity, uri and user are refused with INVALID_ARGS (a link or a particular screen is device.intent open_url or start_activity).",
         "errors": [
           "SCOPE_VIOLATION",
           "NOT_FOUND"
@@ -1087,7 +1089,7 @@ CATALOG = [
         "timeoutMs": 15000
       },
       {
-        "description": "Block until a matching notification appears (P8-01).",
+        "description": "Block until a matching notification appears (P8-01). contains is plain words (any case) looked for in the title, text and expanded text. since_ms (epoch milliseconds) ignores notifications posted or updated before it, so one left in the shade from earlier cannot satisfy the wait.",
         "errors": [
           "PERMISSION_DENIED",
           "SCOPE_VIOLATION",
@@ -1099,7 +1101,9 @@ CATALOG = [
         ],
         "name": "wait_for",
         "params": {
+          "contains": "string?",
           "package": "string?",
+          "since_ms": "int?",
           "text_regex": "string?",
           "timeout_ms": "int?",
           "title_regex": "string?"
@@ -1381,6 +1385,103 @@ CATALOG = [
         "returns": "{deleted:bool}",
         "risk": "medium",
         "timeoutMs": 10000
+      },
+      {
+        "description": "Make a folder, and any missing parents, inside a granted tree. Safe to repeat.",
+        "errors": [
+          "SCOPE_VIOLATION",
+          "INVALID_ARGS",
+          "CAPABILITY_UNAVAILABLE"
+        ],
+        "name": "mkdir",
+        "params": {
+          "path": "string",
+          "tree": "string"
+        },
+        "requires": "files.shared",
+        "returns": "{created:bool}",
+        "risk": "low",
+        "timeoutMs": 10000
+      },
+      {
+        "description": "Copy one file inside a granted tree, streamed so size is no problem. Refuses to replace a file unless overwrite is true.",
+        "errors": [
+          "SCOPE_VIOLATION",
+          "NOT_FOUND",
+          "INVALID_ARGS",
+          "CAPABILITY_UNAVAILABLE"
+        ],
+        "name": "copy",
+        "params": {
+          "overwrite": "bool?",
+          "path": "string",
+          "to": "string",
+          "tree": "string"
+        },
+        "requires": "files.shared",
+        "returns": "{copied:int}",
+        "risk": "medium",
+        "timeoutMs": 120000
+      },
+      {
+        "description": "Move or rename one file inside a granted tree: copies it, then removes the original. Refuses to replace a file unless overwrite is true.",
+        "errors": [
+          "SCOPE_VIOLATION",
+          "NOT_FOUND",
+          "INVALID_ARGS",
+          "CAPABILITY_UNAVAILABLE"
+        ],
+        "name": "move",
+        "params": {
+          "overwrite": "bool?",
+          "path": "string",
+          "to": "string",
+          "tree": "string"
+        },
+        "requires": "files.shared",
+        "returns": "{moved:bool}",
+        "risk": "medium",
+        "timeoutMs": 120000
+      },
+      {
+        "description": "Zip files and folders of a granted tree into one archive in the same tree (at most 1000 entries and 256 MB). Refuses to replace a file unless overwrite is true.",
+        "errors": [
+          "SCOPE_VIOLATION",
+          "NOT_FOUND",
+          "INVALID_ARGS",
+          "CAPABILITY_UNAVAILABLE"
+        ],
+        "name": "zip",
+        "params": {
+          "overwrite": "bool?",
+          "paths": "[string]",
+          "to": "string",
+          "tree": "string"
+        },
+        "requires": "files.shared",
+        "returns": "{files:int,bytes:int}",
+        "risk": "medium",
+        "timeoutMs": 120000
+      },
+      {
+        "description": "Unzip an archive into a folder of the same tree. The archive is untrusted: an entry that points outside the folder, more than 1000 entries or more than 256 MB unpacked make it refuse before anything is written. Refuses to replace a file unless overwrite is true.",
+        "errors": [
+          "SCOPE_VIOLATION",
+          "NOT_FOUND",
+          "INVALID_ARGS",
+          "CAPABILITY_UNAVAILABLE"
+        ],
+        "name": "unzip",
+        "params": {
+          "overwrite": "bool?",
+          "path": "string",
+          "to": "string",
+          "tree": "string"
+        },
+        "requires": "files.shared",
+        "returns": "{files:int,bytes:int}",
+        "risk": "medium",
+        "timeoutMs": 120000
       },
       {
         "description": "Newest MediaStore rows for a media type.",
@@ -1689,6 +1790,21 @@ CATALOG = [
         "returns": "{played:bool}",
         "risk": "low",
         "timeoutMs": 10000
+      },
+      {
+        "description": "Press a media button (play/pause, play, pause, next, previous, stop) for whichever player the phone treats as current. The result says the key was sent, not that a player reacted.",
+        "errors": [
+          "INVALID_ARGS",
+          "CAPABILITY_UNAVAILABLE"
+        ],
+        "name": "media_key",
+        "params": {
+          "key": "'play_pause|play|pause|next|previous|stop'"
+        },
+        "requires": "device.audio",
+        "returns": "{sent:bool}",
+        "risk": "low",
+        "timeoutMs": 10000
       }
     ],
     "minSdk": 29,
@@ -1698,7 +1814,7 @@ CATALOG = [
         "scope": {}
       }
     ],
-    "summary": "Volume, ringer, DND status (honest), TTS, vibrate, flashlight. DND changes need policy access (setup action).",
+    "summary": "Volume, ringer, DND status (honest), TTS, vibrate, flashlight, media keys. DND changes need policy access (setup action).",
     "tiers": [
       "T0"
     ]
@@ -1931,6 +2047,36 @@ CATALOG = [
         "returns": "{run_id:string, status:string, result:string?}",
         "risk": "medium",
         "timeoutMs": 600000
+      },
+      {
+        "description": "The installed tasks this grant names: id, name and description for each, at most 100. A task the grant does not name never shows.",
+        "errors": [
+          "PERMISSION_DENIED",
+          "CAPABILITY_UNAVAILABLE"
+        ],
+        "name": "list",
+        "params": {},
+        "requires": "tasks.run",
+        "returns": "{tasks:[TaskInfo]}",
+        "risk": "low",
+        "timeoutMs": 10000
+      },
+      {
+        "description": "What one task this grant names looks like from outside: id, name, description and, for a flow, the inputs it accepts with their defaults. Never its steps.",
+        "errors": [
+          "PERMISSION_DENIED",
+          "SCOPE_VIOLATION",
+          "NOT_FOUND",
+          "CAPABILITY_UNAVAILABLE"
+        ],
+        "name": "read",
+        "params": {
+          "task": "string"
+        },
+        "requires": "tasks.run",
+        "returns": "TaskInfo",
+        "risk": "low",
+        "timeoutMs": 10000
       }
     ],
     "minSdk": 29,
@@ -1942,7 +2088,7 @@ CATALOG = [
         }
       }
     ],
-    "summary": "Start another task/profile and await its result (chaining). Depth/cycle limited; counts toward locks.",
+    "summary": "Start another task/profile and await its result (chaining). Depth/cycle limited; counts toward locks. Also lists the tasks this grant names and reads what inputs one accepts (never its steps).",
     "tiers": [
       "host"
     ]
@@ -3628,6 +3774,45 @@ CATALOG = [
     "summary": "The device dials OUT to a control/reporting host (plan 6.5): nothing listens on the device. Token rides the first frame (never the URL); plain ws:// only for localhost, wss:// otherwise. Off by default: needs the net.reverse grant AND the net_reverse switch.",
     "tiers": [
       "T0"
+    ]
+  },
+  {
+    "androidAccess": [],
+    "id": "ai.llm",
+    "methods": [
+      {
+        "description": "Send one prompt (and an optional system line) to the chosen model and wait for its answer. At most 20000 characters in all; max_tokens is clamped to 1..2048 (default 512).",
+        "errors": [
+          "INVALID_ARGS",
+          "PERMISSION_DENIED",
+          "NEEDS_SETUP",
+          "RATE_LIMITED",
+          "CAPABILITY_UNAVAILABLE",
+          "INTERNAL"
+        ],
+        "name": "chat",
+        "params": {
+          "max_tokens": "int? (default 512, clamped to 1..2048)",
+          "prompt": "string",
+          "system": "string?",
+          "temperature": "double? (0..2)"
+        },
+        "requires": "ai.llm",
+        "returns": "{text:string, truncated:bool, prompt_tokens?:int, completion_tokens?:int}",
+        "risk": "medium",
+        "timeoutMs": 120000
+      }
+    ],
+    "minSdk": 29,
+    "permissions": [
+      {
+        "id": "ai.llm",
+        "scope": {}
+      }
+    ],
+    "summary": "Ask the AI model the person chose for scripts one question and get its answer as text. One turn only: no tools, no pictures, no history. Needs AI features on and exactly one model with \"Let scripts use this model\" switched on; the script cannot pick the model or see keys; calls are capped per run and per hour. The answer is untrusted text.",
+    "tiers": [
+      "host"
     ]
   }
 ]

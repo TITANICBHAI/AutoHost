@@ -47,6 +47,7 @@ internal class FakeUiActions : UiActions {
     var pasteOutcome = true
     val texts = mutableListOf<String>()
     val swipes = mutableListOf<FloatArray>()
+    val swipeDurations = mutableListOf<Long>()
     val globals = mutableListOf<String>()
 
     override fun click(info: android.view.accessibility.AccessibilityNodeInfo?): NodeActions.ClickOutcome {
@@ -76,6 +77,7 @@ internal class FakeUiActions : UiActions {
 
     override fun swipe(x1: Float, y1: Float, x2: Float, y2: Float, durationMs: Long): Boolean {
         swipes.add(floatArrayOf(x1, y1, x2, y2))
+        swipeDurations.add(durationMs)
         return true
     }
 
@@ -325,6 +327,70 @@ class A11yUiProviderTest {
         assertEquals(ErrorCode.TEXT_INPUT_REJECTED.name, result.error?.code)
     }
 
+    // INT-M1f: flows, macros and the Python SDK send the selector nested under `target`.
+
+    @Test
+    fun `given click by target selector as flows send it then the element is clicked`() = runTest {
+        setUpProvider(snapshotOf(*tree().toTypedArray()))
+        val target = buildJsonObject { put("selector", selectorFor(idTerm("fx_btn_continue"))) }
+        val clicked = provider.invoke(ctx, "click", buildJsonObject { put("target", target); put("timeout_ms", 10_000) })
+        assertTrue(clicked.ok)
+        assertEquals("true", (clicked.result!!.jsonObject["verified"] as JsonPrimitive).content)
+        val held = provider.invoke(ctx, "long_click", buildJsonObject { put("target", target) })
+        assertTrue(held.ok)
+        assertEquals(listOf("click", "long_click"), actions.clicks)
+    }
+
+    @Test
+    fun `given set_text by target selector as flows send it then the field is written`() = runTest {
+        setUpProvider(snapshotOf(*tree().toTypedArray()))
+        val result = provider.invoke(ctx, "set_text", buildJsonObject {
+            put("target", buildJsonObject { put("selector", selectorFor(idTerm("fx_text"))) })
+            put("text", "hello")
+            put("secret", false)
+        })
+        assertTrue(result.ok)
+        assertEquals("hello", actions.texts.single())
+    }
+
+    @Test
+    fun `given target selector matching nothing then not found rather than invalid args`() = runTest {
+        setUpProvider(snapshotOf(*tree().toTypedArray()))
+        val result = provider.invoke(ctx, "click", buildJsonObject {
+            put("target", buildJsonObject { put("selector", selectorFor(idTerm("fx_not_there"))) })
+        })
+        assertEquals(ErrorCode.NOT_FOUND.name, result.error?.code)
+        assertEquals("NO_MATCH", result.error?.reason)
+        assertTrue(actions.clicks.isEmpty())
+    }
+
+    // INT-M1g: a timeout makes the phone wait for the element; without one it looks once.
+    @Test
+    fun `given a late element when clicked with a timeout then it is waited for`() = runTest {
+        setUpProvider(snapshotOf(*tree().toTypedArray()))
+        var reads = 0
+        val lateReader = object : A11yReader by reader {
+            override fun read(packages: Set<String>?): A11ySnapshot =
+                if (++reads < 2) snapshotOf() else reader.read(packages)
+        }
+        provider = A11yUiProvider(
+            reader = lateReader,
+            registry = registry,
+            actions = actions,
+            windowChanges = { windowChangeMs },
+            clock = clock,
+            connected = { connected },
+            pollIntervalMs = 10,
+        )
+        val target = buildJsonObject { put("selector", selectorFor(idTerm("fx_btn_continue"))) }
+        val once = provider.invoke(ctx, "click", buildJsonObject { put("target", target) })
+        assertEquals(ErrorCode.NOT_FOUND.name, once.error?.code)
+        reads = 0
+        val waited = provider.invoke(ctx, "click", buildJsonObject { put("target", target); put("timeout_ms", 5_000) })
+        assertTrue(waited.ok)
+        assertEquals(listOf("click"), actions.clicks)
+    }
+
     @Test
     fun `given press with unknown key then invalid args and with back then performed`() = runTest {
         setUpProvider(snapshotOf())
@@ -350,6 +416,29 @@ class A11yUiProviderTest {
         })
         assertTrue(result.ok)
         assertEquals(1, actions.swipes.size)
+    }
+
+    @Test
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    fun `given a swipe then the call answers only once the gesture has had its time`() = runTest {
+        setUpProvider(snapshotOf())
+        val before = testScheduler.currentTime
+        val result = provider.invoke(ctx, "swipe", buildJsonObject {
+            put("x1", 100); put("y1", 200); put("x2", 100); put("y2", 800); put("duration_ms", 700)
+        })
+        assertTrue(result.ok)
+        assertEquals("the gesture and a short margin, so the next one cannot cancel it", 750L, testScheduler.currentTime - before)
+    }
+
+    @Test
+    fun `given a swipe with no time or too much then it is drawn within Android's limits`() = runTest {
+        setUpProvider(snapshotOf())
+        for (ms in listOf(0L, 90_000L)) {
+            provider.invoke(ctx, "swipe", buildJsonObject {
+                put("x1", 1); put("y1", 2); put("x2", 3); put("y2", 4); put("duration_ms", ms)
+            })
+        }
+        assertEquals(listOf(1L, 60_000L), actions.swipeDurations)
     }
 
     @Test

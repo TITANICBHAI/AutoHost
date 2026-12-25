@@ -26,6 +26,35 @@ class AgentViewTest {
             """{"package":"$pkg","keyboard":"$keyboard","node_count":${nodes.size},"nodes":[${nodes.joinToString(",") { it.toString() }}]}""",
         ).jsonObject
 
+    /** INT-A8: a snapshot whose keyboard member is exactly what the caller writes (empty = no member at all). */
+    private fun snapshotWithKeyboard(keyboardMember: String) = Json.parseToJsonElement(
+        "{\"package\":\"com.x\",$keyboardMember\"node_count\":0,\"nodes\":[]}",
+    ).jsonObject
+
+    @Test
+    fun `given the phone service reports keyboard true when rendered then the header says visible`() {
+        val rendered = view.render(snapshotWithKeyboard("\"keyboard\":true,"), generation = 1)
+        assertTrue(rendered.text, rendered.text.startsWith("SCREEN gen=1 app=com.x keyboard=visible "))
+    }
+
+    @Test
+    fun `given the phone service reports keyboard false when rendered then the header says hidden`() {
+        val rendered = view.render(snapshotWithKeyboard("\"keyboard\":false,"), generation = 1)
+        assertTrue(rendered.text, rendered.text.startsWith("SCREEN gen=1 app=com.x keyboard=hidden "))
+    }
+
+    @Test
+    fun `given the older word shape visible when rendered then the header still says visible`() {
+        val rendered = view.render(snapshotWithKeyboard("\"keyboard\":\"visible\","), generation = 1)
+        assertTrue(rendered.text, rendered.text.startsWith("SCREEN gen=1 app=com.x keyboard=visible "))
+    }
+
+    @Test
+    fun `given no keyboard member when rendered then the header says hidden`() {
+        val rendered = view.render(snapshotWithKeyboard(""), generation = 1)
+        assertTrue(rendered.text, rendered.text.startsWith("SCREEN gen=1 app=com.x keyboard=hidden "))
+    }
+
     @Test
     fun `given a snapshot when rendered then the header and lines use generation-local ids`() {
         val rendered = view.render(snapshot(node("ref-1", "Switch", "dnd", "Do Not Disturb", flags = "clickable,checked")), generation = 7)
@@ -75,9 +104,13 @@ class AgentViewTest {
 
     @Test
     fun `given a node id from the previous generation when resolved then STALE_OBSERVATION`() {
-        val gen1 = view.render(snapshot(node("ref-1", "Button", "b", "Go")), generation = 1).index
+        // generation 1 has ids [1] and [2]; generation 2 only has [1] — so [2] existed before and is gone now
+        val gen1 = view.render(
+            snapshot(node("ref-1", "Button", "b", "Go"), node("ref-2", "Button", "c", "More")),
+            generation = 1,
+        ).index
         val gen2 = view.render(snapshot(node("ref-9", "Button", "b2", "Other")), generation = 2).index
-        val verdict = view.resolveForCall(gen2, gen1, 1)
+        val verdict = AgentView.resolveForCall(gen2, gen1, 2)
         assertTrue(verdict is AhResult.Err)
         assertEquals("STALE_OBSERVATION", (verdict as AhResult.Err).error.reason)
     }
@@ -86,7 +119,7 @@ class AgentViewTest {
     fun `given an id that never existed when resolved then INVALID_ARGS (never a guess)`() {
         val gen1 = view.render(snapshot(node("ref-1", "Button", "b", "Go")), generation = 1).index
         val gen2 = view.render(snapshot(node("ref-9", "Button", "b2", "Other")), generation = 2).index
-        val verdict = view.resolveForCall(gen2, gen1, 5)
+        val verdict = AgentView.resolveForCall(gen2, gen1, 5)
         assertTrue(verdict is AhResult.Err)
         assertEquals("INVALID_ARGS", (verdict as AhResult.Err).error.code)
     }
@@ -94,8 +127,9 @@ class AgentViewTest {
     @Test
     fun `given the current generation when resolved then the entry resolves`() {
         val gen2 = view.render(snapshot(node("ref-9", "Button", "b2", "Other")), generation = 2).index
-        val verdict = view.resolveForCall(gen2, null, 1)
-        assertEquals("ref-9", (verdict as AhResult.Ok).value.ref)
+        val verdict = AgentView.resolveForCall(gen2, null, 1)
+        assertTrue(verdict is AhResult.Ok)
+        assertEquals("ref-9", verdict.getOrNull()!!.ref)
     }
 
     @Test
@@ -109,10 +143,10 @@ class AgentViewTest {
     fun `given only the focus moved when fingerprinted then the fingerprint is the same (focused excluded, the RM-A4 rule)`() {
         val a = snapshot(
             node("ref-1", "EditText", "a", ""),
-            node("ref-2", "EditText", "b", "", flags = "focused"),
+            node("ref-2", "EditText", "b", "", flags = "clickable,focused"),
         )
         val b = snapshot(
-            node("ref-1", "EditText", "a", "", flags = "focused"),
+            node("ref-1", "EditText", "a", "", flags = "clickable,focused"),
             node("ref-2", "EditText", "b", ""),
         )
         assertEquals(view.fingerprint(a), view.fingerprint(b))

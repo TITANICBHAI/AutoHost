@@ -1,9 +1,12 @@
 package app.autohost.runtime.flow
 
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 
 /**
@@ -19,6 +22,15 @@ internal typealias CommandExecutor =
  * the Kotlin mirror of the `_x_*` executors in `sdk-python/autohost_ref/flows.py`.
  */
 internal object CommandExecutors {
+    /** INT-A: how long a runTask step waits for the other task when the step has no `timeout`. */
+    private const val TASK_WAIT_MS = 60_000L
+
+    /** INT-N6b: one broker wait for a notification is at most this long, so a pause or a cancel is noticed between slices. */
+    private const val NOTIFICATION_WAIT_SLICE_MS = 60_000L
+
+    /** INT-G1: one clearNotifications step dismisses at most this many, so a phone with a flooded shade cannot keep a run busy. */
+    private const val MAX_CLEARED = 100
+
     private val registry: Map<String, CommandExecutor> = mapOf(
         "launchApp" to ::launchApp,
         "stopApp" to ::stopApp,
@@ -35,6 +47,7 @@ internal object CommandExecutors {
         "waitFor" to ::waitFor,
         "waitUntil" to ::waitUntil,
         "waitForAnimationToEnd" to ::waitForAnimationToEnd,
+        "waitForNotification" to ::waitForNotification,
         "assertVisible" to ::assertVisible,
         "assertNotVisible" to ::assertNotVisible,
         "copyTextFrom" to ::copyTextFrom,
@@ -46,9 +59,17 @@ internal object CommandExecutors {
         "retry" to ::retry,
         "log" to ::log,
         "setResult" to ::setResult,
+        "runTask" to ::runTask,
         "nextRun" to ::nextRun,
         "ask" to ::ask,
         "defineVariables" to ::defineVariables,
+        "getClipboard" to ::getClipboard,
+        "setVolume" to ::setVolume,
+        "setRinger" to ::setRinger,
+        "flashlight" to ::flashlight,
+        "clearNotifications" to ::clearNotifications,
+        "mediaKey" to ::mediaKey,
+        "wait" to ::pauseFor,
     )
 
     suspend fun execute(step: app.autohost.core.model.FlowStep, scope: FlowScope, ex: FlowExec,
@@ -120,13 +141,26 @@ internal object CommandExecutors {
         FlowInterpreter.call(ex, "device.app", "stop", buildJsonObject { put("package", pkg) }, label)
     }
 
+    /**
+     * INT-N4a: a link goes through `device.intent`. It used to call `device.app launch` with a `uri`, but that method
+     * reads only `package`: a link that named an app silently opened the app's home screen, and a link without one
+     * failed with INVALID_ARGS ("launch needs a 'package' argument"). Without an app: `open_url` (http and https only;
+     * the system picks the app). With an app: a VIEW `start_activity` aimed at that package, which the grant must list
+     * under `packages`. Neither waits for the page to appear; follow the step with a wait for something on it.
+     */
     private suspend fun openLink(step: app.autohost.core.model.FlowStep, scope: FlowScope, ex: FlowExec, state: RunState, label: String) {
         val url = argString(step, "url", scope, label)
-        val args = buildJsonObject {
-            put("uri", url)
-            if (body(step)["package"] != null) put("package", argString(step, "package", scope, label))
+        if (body(step)["package"] == null) {
+            FlowInterpreter.call(ex, "device.intent", "open_url", buildJsonObject { put("url", url) }, label)
+            return
         }
-        FlowInterpreter.call(ex, "device.app", "launch", args, label)
+        val pkg = argString(step, "package", scope, label)
+        val args = buildJsonObject {
+            put("action", "android.intent.action.VIEW")
+            put("component", pkg)
+            put("data", url)
+        }
+        FlowInterpreter.call(ex, "device.intent", "start_activity", args, label)
     }
 
     // --- ui act -----------------------------------------------------------------------------
@@ -152,8 +186,10 @@ internal object CommandExecutors {
         if (argBool(step, "waitToSettle", label)) {
             FlowInterpreter.call(ex, "device.ui", "wait_for_settle", buildJsonObject { }, label)
         }
+        // INT-M1g: the phone keeps looking for the element this long, the same as for a tap.
         FlowInterpreter.call(ex, "device.ui", "long_click", buildJsonObject {
             put("target", buildJsonObject { put("selector", wire) })
+            put("timeout_ms", FlowInterpreter.timeoutMs(step))
         }, label, wire)
     }
 
@@ -165,6 +201,7 @@ internal object CommandExecutors {
             put("target", buildJsonObject { put("selector", wire) })
             put("text", text)
             put("secret", secret)
+            put("timeout_ms", FlowInterpreter.timeoutMs(step))
         }, label, wire)
     }
 
@@ -174,6 +211,7 @@ internal object CommandExecutors {
             put("target", buildJsonObject { put("selector", wire) })
             put("text", "")
             put("secret", false)
+            put("timeout_ms", FlowInterpreter.timeoutMs(step))
         }, label, wire)
     }
 
@@ -185,8 +223,7 @@ internal object CommandExecutors {
 
     private suspend fun scroll(step: app.autohost.core.model.FlowStep, scope: FlowScope, ex: FlowExec, state: RunState, label: String) {
         val direction = (body(step)["direction"] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: "down"
-        val w = ex.viewportWidth
-        val h = ex.viewportHeight
+        val (w, h) = ex.viewport()
         val cx = w / 2
         val cy = h / 2
         val (x1, y1, x2, y2) = when (direction) {
@@ -213,11 +250,22 @@ internal object CommandExecutors {
     }
 
     private suspend fun swipe(step: app.autohost.core.model.FlowStep, scope: FlowScope, ex: FlowExec, state: RunState, label: String) {
+        val (width, height) = ex.viewport()
         val args = buildJsonObject {
-            for (key in listOf("x1", "y1", "x2", "y2")) put(key, JsonValues.int(body(step).getValue(key)))
+            for (key in listOf("x1", "y1", "x2", "y2")) {
+                val value = body(step).getValue(key)
+                val share = ScreenShare.of(value)
+                val extent = if (key.startsWith("x")) width else height
+                put(key, if (share == null) JsonValues.int(value) else ScreenShare.pixel(share, extent))
+            }
             if (body(step)["duration"] != null) put("duration_ms", JsonValues.int(body(step).getValue("duration")))
         }
         FlowInterpreter.call(ex, "device.ui", "swipe", args, label)
+    }
+
+    /** INT-M1: a plain pause. The host's sleep stops when the run is stopped and holds while it is paused. */
+    private suspend fun pauseFor(step: app.autohost.core.model.FlowStep, scope: FlowScope, ex: FlowExec, state: RunState, label: String) {
+        ex.sleep(JsonValues.long(body(step).getValue("duration")))
     }
 
     private suspend fun hideKeyboard(step: app.autohost.core.model.FlowStep, scope: FlowScope, ex: FlowExec, state: RunState, label: String) {
@@ -259,6 +307,42 @@ internal object CommandExecutors {
         }
     }
 
+    /**
+     * INT-N6b: waits until the named app posts a notification (optionally one that mentions some words) that is newer
+     * than anything the app already had in the shade when the step began. Without that, a "Your video is ready" left over
+     * from yesterday would end the wait at once. The starting point is read from the device (the newest arrival time among
+     * the app's current notifications), so the runner needs no clock of its own. One broker wait lasts at most
+     * [NOTIFICATION_WAIT_SLICE_MS], so a pause or a cancel is noticed between slices; the step's `timeout` (default 10
+     * seconds) is the total. The step is a signal only: nothing the notification says is kept.
+     */
+    private suspend fun waitForNotification(step: app.autohost.core.model.FlowStep, scope: FlowScope, ex: FlowExec, state: RunState, label: String) {
+        val pkg = argString(step, "package", scope, label)
+        val words = argString(step, "contains", scope, label, required = false, allowEmpty = true).trim().ifEmpty { null }
+        val existing = FlowInterpreter.call(ex, "device.notifications", "list", buildJsonObject { put("package", pkg) }, label)
+        val newest = (existing["notifications"] as? JsonArray)
+            ?.mapNotNull { ((it as? JsonObject)?.get("posted_at_ms") as? JsonPrimitive)?.longOrNull }
+            ?.maxOrNull()
+        var remaining = FlowInterpreter.timeoutMs(step)
+        while (true) {
+            val slice = minOf(remaining, NOTIFICATION_WAIT_SLICE_MS)
+            try {
+                FlowInterpreter.call(ex, "device.notifications", "wait_for", buildJsonObject {
+                    put("package", pkg)
+                    if (words != null) put("contains", words)
+                    if (newest != null) put("since_ms", newest + 1)
+                    put("timeout_ms", slice)
+                }, label)
+                return
+            } catch (failure: FlowFailure) {
+                if (failure.code != "TIMEOUT") throw failure
+            }
+            remaining -= slice
+            if (remaining <= 0) break
+            ex.checkCancel()
+        }
+        throw FlowFailure("TIMEOUT", "no matching notification arrived in time", retryable = true, label = label)
+    }
+
     private suspend fun assertVisible(step: app.autohost.core.model.FlowStep, scope: FlowScope, ex: FlowExec, state: RunState, label: String) {
         val wire = selectorWire(step, scope, label)
         if (FlowInterpreter.find(ex, wire, 1, label).isEmpty()) {
@@ -295,7 +379,71 @@ internal object CommandExecutors {
     private suspend fun setClipboard(step: app.autohost.core.model.FlowStep, scope: FlowScope, ex: FlowExec, state: RunState, label: String) {
         val secret = argBool(step, "secret", label)
         val text = secretText(step, "text", scope, label, allowSecrets = secret)
-        FlowInterpreter.call(ex, "device.ime", "clipboard_set", buildJsonObject { put("text", text) }, label)
+        // INT-G1: the system clipboard always accepts a write; the keyboard route this used before worked only once the
+        // AutoHost keyboard was switched on, so a macro that copied text failed on a phone that had not set it up.
+        FlowInterpreter.call(ex, "device.clipboard", "set", buildJsonObject { put("text", text) }, label)
+    }
+
+    /**
+     * INT-G1: keeps what is on the clipboard under `into`. Android lets only the keyboard read the clipboard while another app
+     * is in front, so this goes through the AutoHost keyboard; without it the phone answers NEEDS_SETUP and the step fails with
+     * that. An empty clipboard gives an empty text.
+     */
+    private suspend fun getClipboard(step: app.autohost.core.model.FlowStep, scope: FlowScope, ex: FlowExec, state: RunState, label: String) {
+        val out = FlowInterpreter.call(ex, "device.ime", "clipboard_get", buildJsonObject { }, label)
+        val text = (out["text"] as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty()
+        scope.env[JsonValues.str(body(step).getValue("into"))] = JsonPrimitive(text)
+    }
+
+    /** INT-G1: sets one volume to a percentage of its range (the phone's audio capability reads `level` as 0 to 100). */
+    private suspend fun setVolume(step: app.autohost.core.model.FlowStep, scope: FlowScope, ex: FlowExec, state: RunState, label: String) {
+        val stream = (body(step)["stream"] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: "music"
+        val percent = JsonValues.int(body(step).getValue("percent"))
+        FlowInterpreter.call(ex, "device.audio", "volume", buildJsonObject {
+            put("stream", stream)
+            put("level", percent)
+        }, label)
+    }
+
+    /** INT-G1: normal, vibrate or silent. A phone that wants "Do not disturb access" for it answers NEEDS_SETUP. */
+    private suspend fun setRinger(step: app.autohost.core.model.FlowStep, scope: FlowScope, ex: FlowExec, state: RunState, label: String) {
+        val mode = JsonValues.str(body(step).getValue("mode"))
+        FlowInterpreter.call(ex, "device.audio", "ringer", buildJsonObject { put("mode", mode) }, label)
+    }
+
+    private suspend fun flashlight(step: app.autohost.core.model.FlowStep, scope: FlowScope, ex: FlowExec, state: RunState, label: String) {
+        val on = JsonValues.bool(body(step).getValue("on")) == true
+        FlowInterpreter.call(ex, "device.audio", "flashlight", buildJsonObject { put("on", on) }, label)
+    }
+
+    /** INT-G2: one media button (play/pause, next, ...). The phone answers that the key was sent, not that a player reacted. */
+    private suspend fun mediaKey(step: app.autohost.core.model.FlowStep, scope: FlowScope, ex: FlowExec, state: RunState, label: String) {
+        val key = JsonValues.str(body(step).getValue("key"))
+        FlowInterpreter.call(ex, "device.audio", "media_key", buildJsonObject { put("key", key) }, label)
+    }
+
+    /**
+     * INT-G1: dismisses what one app has in the notification list now (the notifications the phone lets go: ongoing ones, like a
+     * playing song, stay). It asks for the list and then dismisses each one by the id the phone gave; nothing the notifications say
+     * is kept, and the run's `device.notifications` grant decides which apps it may see at all.
+     */
+    private suspend fun clearNotifications(step: app.autohost.core.model.FlowStep, scope: FlowScope, ex: FlowExec, state: RunState, label: String) {
+        val pkg = argString(step, "package", scope, label)
+        val shown = FlowInterpreter.call(ex, "device.notifications", "list", buildJsonObject {
+            put("package", pkg)
+            put("include_ongoing", false)
+        }, label)
+        val rows = shown["notifications"] as? JsonArray ?: JsonArray(emptyList())
+        val ids = rows.mapNotNull { row -> ((row as? JsonObject)?.get("id") as? JsonPrimitive)?.takeIf { it.isString }?.content }
+        for (id in ids.take(MAX_CLEARED)) {
+            try {
+                FlowInterpreter.call(ex, "device.notifications", "dismiss", buildJsonObject { put("id", id) }, label)
+            } catch (failure: FlowFailure) {
+                // One that went away between the list and now (replaced, or swiped by the person) is what clearing wants.
+                // Any other refusal, such as the phone saying no, still ends the step with the phone's own code.
+                if (failure.code != "NOT_FOUND") throw failure
+            }
+        }
     }
 
     private suspend fun takeScreenshot(step: app.autohost.core.model.FlowStep, scope: FlowScope, ex: FlowExec, state: RunState, label: String) {
@@ -352,6 +500,60 @@ internal object CommandExecutors {
         val code = argString(step, "code", scope, label)
         val data = scope.resolveValue(body(step)["data"] ?: buildJsonObject { })
         state.result = code to (data as? JsonObject ?: JsonObject(emptyMap()))
+    }
+
+    /**
+     * INT-A: run another task (a macro, a flow or a Python script) and wait for it. This is the `tasks.run` broker call,
+     * so the target has to be named in this task's `tasks.run` grant and the chain depth limit applies. The values in
+     * `args` reach a flow only through the names its own `env` block declares (INT-B). With `into`, the variable holds
+     * what came back ({status, run_id, code, data, text}) even when the step then fails, so an optional step can still
+     * be inspected. Without a `timeout`, the wait is [TASK_WAIT_MS]; the host never waits longer than ten minutes.
+     */
+    private suspend fun runTask(step: app.autohost.core.model.FlowStep, scope: FlowScope, ex: FlowExec, state: RunState, label: String) {
+        val task = argString(step, "task", scope, label)
+        val args = scope.resolveValue(body(step)["args"] ?: JsonObject(emptyMap())) as? JsonObject ?: JsonObject(emptyMap())
+        for ((name, value) in args) {
+            if (!JsonValues.isScalar(value)) {
+                throw FlowFailure("INVALID_ARGS", "$label: args.$name must be text, a number or true/false", label = label)
+            }
+        }
+        val out = FlowInterpreter.call(ex, "tasks.run", "run", buildJsonObject {
+            put("task", task)
+            if (args.isNotEmpty()) put("args", args)
+            put("timeout_ms", step.timeoutMs ?: TASK_WAIT_MS)
+        }, label)
+        val status = (out["status"] as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty()
+        val into = (body(step)["into"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+        if (into != null) scope.env[into] = taskAnswer(out, status)
+        when (status) {
+            "SUCCEEDED" -> Unit
+            "RUNNING" -> throw FlowFailure(
+                "TIMEOUT", "$label: task '$task' was still running when the wait ended", retryable = true, label = label,
+            )
+            "CANCELLED" -> throw FlowFailure("CANCELLED", "$label: task '$task' was cancelled", label = label)
+            else -> throw FlowFailure(
+                "INTERNAL", "$label: task '$task' ended ${status.ifEmpty { "without a status" }}", label = label,
+            )
+        }
+    }
+
+    /**
+     * What `into` holds after a runTask. `code` and `data` come from the child's `setResult` (the host hands them back
+     * as JSON text); a child that answered with plain text, or with nothing, leaves them empty and the plain text in
+     * `text`. Every field is always present, so a placeholder such as env.name.code never stays a literal.
+     */
+    private fun taskAnswer(out: JsonObject, status: String): JsonObject {
+        val text = (out["result"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+        val decoded = text?.let { runCatching { Json.parseToJsonElement(it) }.getOrNull() } as? JsonObject
+        val code = (decoded?.get("code") as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty()
+        val data = (decoded?.get("data") as? JsonObject) ?: JsonObject(emptyMap())
+        return buildJsonObject {
+            put("status", status)
+            put("run_id", (out["run_id"] as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty())
+            put("code", code)
+            put("data", data)
+            put("text", text.orEmpty())
+        }
     }
 
     private suspend fun nextRun(step: app.autohost.core.model.FlowStep, scope: FlowScope, ex: FlowExec, state: RunState, label: String) {

@@ -11,6 +11,7 @@ import kotlinx.coroutines.delay
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 
 /**
@@ -149,10 +150,17 @@ class NotificationsProvider(
         val packageFilter = args["package"]?.let { (it as? JsonPrimitive)?.content }
         val titleRegex = args["title_regex"]?.let { (it as? JsonPrimitive)?.content }
         val textRegex = args["text_regex"]?.let { (it as? JsonPrimitive)?.content }
+        // INT-N6a: plain words (no regex for a caller to get wrong) and "only what arrived after". Without since_ms a
+        // notification that has sat in the shade since yesterday ("Your video is ready") matches at once, and a macro
+        // that waits for today's video would carry on too early.
+        val words = (args["contains"] as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim()?.takeIf { it.isNotEmpty() }
+        val sinceMs = (args["since_ms"] as? JsonPrimitive)?.longOrNull
         val deadline = clock.monotonicMs() + timeoutMs
         while (clock.monotonicMs() < deadline) {
             val items = scopedItems(ctx)
                 .filter { packageFilter == null || it.pkg == packageFilter }
+                .filter { sinceMs == null || it.postedAtMs >= sinceMs }
+                .filter { words == null || it.mentions(words) }
                 .filter { matches(titleRegex, it.title) && matches(textRegex, it.text + " " + it.bigText) }
             if (items.isNotEmpty()) {
                 return Envelope.ok(buildJsonObject {
@@ -164,6 +172,10 @@ class NotificationsProvider(
         }
         return Envelope.err(ErrorCode.TIMEOUT, "no matching notification within ${timeoutMs}ms")
     }
+
+    /** INT-N6a: the words appear, in any case, in the title, the text, the sub-text or the expanded text. */
+    private fun NotificationBridge.Active.mentions(words: String): Boolean =
+        listOf(title, text, subtext, bigText).any { it.contains(words, ignoreCase = true) }
 
     private fun matches(pattern: String?, value: String): Boolean {
         if (pattern == null) return true

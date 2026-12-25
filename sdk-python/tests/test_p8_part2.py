@@ -66,6 +66,162 @@ class FilesSharedTests(unittest.TestCase):
         self.assertIn("runtime permission", str(ctx.exception))
 
 
+def archive_of(entries):
+    """A zip file's bytes holding the given (name, text) entries; the names are written exactly as given."""
+    import io
+    import zipfile
+
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        for name, body in entries:
+            archive.writestr(name, body)
+    return buffer.getvalue()
+
+
+class FilesSharedOpsTests(unittest.TestCase):
+    """INT-G4 (ADR-111): make a folder, copy, move, zip and unzip inside one granted tree."""
+
+    def setUp(self):
+        self.device = FakeDevice(SCREENS, launch_map={"com.fixture": "main"})
+        make_runtime(self.device)
+        self.device.add_tree(TREE, {"docs/a.txt": "A", "docs/sub/b.txt": "B", "c.txt": "C"})
+
+    def names(self, path=""):
+        return sorted(r["name"] for r in files.shared.list(TREE, path))
+
+    def test_mkdir_makes_the_parents_too_and_says_so_only_once(self):
+        self.assertTrue(files.shared.mkdir(TREE, "made/deep/er"))
+        self.assertEqual(["deep"], self.names("made"))
+        self.assertEqual([], self.names("made/deep/er"))
+        self.assertFalse(files.shared.mkdir(TREE, "made/deep"))
+        with self.assertRaises(errors.CapabilityUnavailable):
+            files.shared.mkdir(TREE, "c.txt/inside")
+        with self.assertRaises(errors.InvalidArgs):
+            files.shared.mkdir(TREE, "")
+
+    def test_copy_keeps_the_original_and_move_takes_it_away(self):
+        self.assertEqual(1, files.shared.copy(TREE, "c.txt", "out/c2.txt"))
+        self.assertEqual("C", files.shared.read(TREE, "out/c2.txt"))
+        self.assertEqual("C", files.shared.read(TREE, "c.txt"))
+        self.assertTrue(files.shared.move(TREE, "c.txt", "out/c3.txt"))
+        self.assertEqual("C", files.shared.read(TREE, "out/c3.txt"))
+        with self.assertRaises(errors.NotFound):
+            files.shared.read(TREE, "c.txt")
+
+    def test_a_move_leaves_the_folder_it_came_from(self):
+        files.shared.move(TREE, "docs/a.txt", "elsewhere/a.txt")
+        files.shared.move(TREE, "docs/sub/b.txt", "elsewhere/b.txt")
+        self.assertEqual(["sub"], self.names("docs"))
+        self.assertEqual([], self.names("docs/sub"))
+
+    def test_nothing_is_replaced_unless_overwrite_is_true(self):
+        files.shared.write(TREE, "x.txt", "old")
+        with self.assertRaises(errors.InvalidArgs):
+            files.shared.copy(TREE, "c.txt", "x.txt")
+        self.assertEqual("old", files.shared.read(TREE, "x.txt"))
+        files.shared.copy(TREE, "c.txt", "x.txt", overwrite=True)
+        self.assertEqual("C", files.shared.read(TREE, "x.txt"))
+        with self.assertRaises(errors.InvalidArgs):
+            files.shared.move(TREE, "c.txt", "x.txt")
+        with self.assertRaises(errors.InvalidArgs):
+            files.shared.copy(TREE, "docs", "docs2")
+        with self.assertRaises(errors.InvalidArgs):
+            files.shared.copy(TREE, "c.txt", "c.txt")
+        with self.assertRaises(errors.NotFound):
+            files.shared.copy(TREE, "missing.txt", "z.txt")
+
+    def test_zip_then_unzip_gives_everything_back_including_an_empty_folder(self):
+        files.shared.mkdir(TREE, "docs/empty")
+        packed = files.shared.zip(TREE, ["docs", "c.txt"], "out/pack.zip")
+        self.assertEqual({"files": 3, "bytes": 3}, packed)
+        self.assertEqual(["pack.zip"], self.names("out"))
+        unpacked = files.shared.unzip(TREE, "out/pack.zip", "restored")
+        self.assertEqual({"files": 3, "bytes": 3}, unpacked)
+        self.assertEqual("A", files.shared.read(TREE, "restored/docs/a.txt"))
+        self.assertEqual("B", files.shared.read(TREE, "restored/docs/sub/b.txt"))
+        self.assertEqual("C", files.shared.read(TREE, "restored/c.txt"))
+        self.assertEqual(["a.txt", "empty", "sub"], self.names("restored/docs"))
+        with self.assertRaises(errors.InvalidArgs):
+            files.shared.unzip(TREE, "out/pack.zip", "restored")
+        again = files.shared.unzip(TREE, "out/pack.zip", "restored", overwrite=True)
+        self.assertEqual({"files": 3, "bytes": 3}, again)
+
+    def test_zip_refuses_what_it_cannot_do(self):
+        files.shared.write(TREE, "other/a.txt", "O")
+        with self.assertRaises(errors.NotFound):
+            files.shared.zip(TREE, ["nothing"], "o.zip")
+        with self.assertRaises(errors.InvalidArgs):
+            files.shared.zip(TREE, ["docs"], "docs/inside.zip")
+        with self.assertRaises(errors.InvalidArgs):
+            files.shared.zip(TREE, ["docs/a.txt", "other/a.txt"], "o.zip")
+        with self.assertRaises(errors.InvalidArgs):
+            files.shared.zip(TREE, [], "o.zip")
+        with self.assertRaises(errors.InvalidArgs):
+            files.shared.zip(TREE, [str(n) for n in range(201)], "o.zip")
+        files.shared.zip(TREE, ["c.txt"], "o.zip")
+        with self.assertRaises(errors.InvalidArgs):
+            files.shared.zip(TREE, ["docs"], "o.zip")
+        self.assertEqual(["c.txt", "docs", "o.zip", "other"], self.names())
+
+    def test_an_archive_that_points_outside_the_folder_writes_nothing(self):
+        for name in ("../evil.txt", "/abs.txt", "a/../../b.txt", "C:/x.txt", "a\\b.txt", "./../c.txt"):
+            self.device.add_tree(TREE, {"evil.zip": archive_of([("ok.txt", "fine"), (name, "bad")])})
+            with self.assertRaises(errors.InvalidArgs, msg=name):
+                files.shared.unzip(TREE, "evil.zip", "dest")
+            self.assertEqual(["evil.zip"], self.names(), name)
+
+    def test_an_archive_with_too_many_entries_is_refused_before_it_writes(self):
+        entries = [("f%d.txt" % n, "x") for n in range(1001)]
+        self.device.add_tree(TREE, {"many.zip": archive_of(entries)})
+        with self.assertRaises(errors.InvalidArgs):
+            files.shared.unzip(TREE, "many.zip", "dest")
+        self.assertEqual(["many.zip"], self.names())
+        self.device.add_tree(TREE, {"fits.zip": archive_of(entries[:1000])})
+        self.assertEqual({"files": 1000, "bytes": 1000}, files.shared.unzip(TREE, "fits.zip", "dest"))
+
+    def test_an_archive_that_unpacks_to_too_much_is_refused_by_what_it_really_holds(self):
+        self.device.archive_max_bytes = 1_000
+        self.device.add_tree(TREE, {"big.zip": archive_of([("zeros.bin", "0" * 5_000)])})
+        with self.assertRaises(errors.InvalidArgs):
+            files.shared.unzip(TREE, "big.zip", "dest")
+        self.assertEqual(["big.zip"], self.names())
+
+    def test_an_archive_cannot_unpack_over_a_file_where_a_folder_must_go(self):
+        self.device.add_tree(TREE, {
+            "pack.zip": archive_of([("docs/a.txt", "A")]), "dest": "a file", "other/docs": "a file too",
+        })
+        with self.assertRaises(errors.InvalidArgs):
+            files.shared.unzip(TREE, "pack.zip", "dest")
+        with self.assertRaises(errors.InvalidArgs):
+            files.shared.unzip(TREE, "pack.zip", "other", overwrite=True)
+        self.assertEqual("a file too", files.shared.read(TREE, "other/docs"))
+
+    def test_not_a_zip_and_missing_and_folder_are_refused(self):
+        self.device.add_tree(TREE, {"note.zip": "plain text, not a zip", "d/x.txt": "x"})
+        with self.assertRaises(errors.InvalidArgs):
+            files.shared.unzip(TREE, "note.zip", "dest")
+        with self.assertRaises(errors.NotFound):
+            files.shared.unzip(TREE, "gone.zip", "dest")
+        with self.assertRaises(errors.InvalidArgs):
+            files.shared.unzip(TREE, "d", "dest")
+
+    def test_paths_that_leave_the_tree_and_ungranted_trees_are_scope_violations(self):
+        attempts = (
+            lambda: files.shared.copy(TREE, "c.txt", "../x.txt"),
+            lambda: files.shared.move(TREE, "c.txt", "/x.txt"),
+            lambda: files.shared.zip(TREE, ["../c.txt"], "o.zip"),
+            lambda: files.shared.zip(TREE, ["c.txt"], "../o.zip"),
+            lambda: files.shared.unzip(TREE, "a.zip", "../out"),
+            lambda: files.shared.mkdir(TREE, "../x"),
+            lambda: files.shared.mkdir("content://other/tree/x", "x"),
+            lambda: files.shared.copy("content://other/tree/x", "c.txt", "d.txt"),
+        )
+        for attempt in attempts:
+            with self.assertRaises(errors.ScopeViolation):
+                attempt()
+        self.assertEqual(["c.txt", "docs"], self.names())
+
+
 class NetWsTests(unittest.TestCase):
     def setUp(self):
         self.device = FakeDevice(SCREENS, launch_map={"com.fixture": "main"})
@@ -146,6 +302,16 @@ class AudioTests(unittest.TestCase):
         self.device.torch_available = False
         with self.assertRaises(errors.CapabilityUnavailable):
             audio.flashlight(True)
+
+    def test_media_keys_are_sent_one_at_a_time(self):
+        for key in audio.MEDIA_KEYS:
+            self.assertTrue(audio.media_key(key)["sent"])
+        self.assertEqual(["play_pause", "play", "pause", "next", "previous", "stop"], self.device.media_key_log)
+
+    def test_media_key_rejects_an_unknown_key(self):
+        with self.assertRaises(errors.InvalidArgs):
+            audio.media_key("rewind")
+        self.assertEqual([], self.device.media_key_log)
 
 
 class PowerTests(unittest.TestCase):

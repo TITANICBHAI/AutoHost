@@ -312,15 +312,164 @@
         },
         "calls": [
           [
-            "device.app",
-            "launch",
+            "device.intent",
+            "start_activity",
             {
-              "uri": "https://example.com/p",
-              "package": "com.example.app"
+              "action": "android.intent.action.VIEW",
+              "component": "com.example.app",
+              "data": "https://example.com/p"
             }
           ]
         ],
         "events": []
+      },
+      "device": {
+        "screens": {
+          "home": {
+            "package": "com.example.app",
+            "nodes": [
+              {
+                "cls": "android.widget.TextView",
+                "id": "fx_title",
+                "text": "Example app"
+              },
+              {
+                "cls": "android.widget.Button",
+                "clickable": true,
+                "id": "fx_btn_continue",
+                "text": "Continue"
+              }
+            ],
+            "on_click": {
+              "fx_btn_continue": "done"
+            }
+          },
+          "done": {
+            "package": "com.example.app",
+            "nodes": [
+              {
+                "cls": "android.widget.TextView",
+                "id": "fx_done",
+                "text": "Done"
+              }
+            ]
+          }
+        },
+        "launch_map": {
+          "com.example.app": "home"
+        }
+      }
+    },
+    {
+      "kind": "run",
+      "name": "open_link_without_package",
+      "flow": {
+        "schema": 1,
+        "steps": [
+          {
+            "openLink": {
+              "url": "https://example.com/p"
+            }
+          }
+        ]
+      },
+      "expected": {
+        "outcome": {
+          "status": "SUCCEEDED",
+          "result": {
+            "code": "OK",
+            "data": {}
+          }
+        },
+        "calls": [
+          [
+            "device.intent",
+            "open_url",
+            {
+              "url": "https://example.com/p"
+            }
+          ]
+        ],
+        "events": []
+      },
+      "device": {
+        "screens": {
+          "home": {
+            "package": "com.example.app",
+            "nodes": [
+              {
+                "cls": "android.widget.TextView",
+                "id": "fx_title",
+                "text": "Example app"
+              },
+              {
+                "cls": "android.widget.Button",
+                "clickable": true,
+                "id": "fx_btn_continue",
+                "text": "Continue"
+              }
+            ],
+            "on_click": {
+              "fx_btn_continue": "done"
+            }
+          },
+          "done": {
+            "package": "com.example.app",
+            "nodes": [
+              {
+                "cls": "android.widget.TextView",
+                "id": "fx_done",
+                "text": "Done"
+              }
+            ]
+          }
+        },
+        "launch_map": {
+          "com.example.app": "home"
+        }
+      }
+    },
+    {
+      "kind": "run",
+      "name": "open_link_refuses_a_non_web_address",
+      "flow": {
+        "schema": 1,
+        "steps": [
+          {
+            "openLink": {
+              "url": "file:///sdcard/x.html"
+            }
+          }
+        ]
+      },
+      "expected": {
+        "outcome": {
+          "status": "FAILED",
+          "reason": "SCOPE_VIOLATION",
+          "message": "only http/https URLs are allowed"
+        },
+        "calls": [
+          [
+            "device.intent",
+            "open_url",
+            {
+              "url": "file:///sdcard/x.html"
+            }
+          ]
+        ],
+        "events": [
+          {
+            "type": "evidence",
+            "data": {
+              "step": "openLink",
+              "command": "openLink",
+              "code": "SCOPE_VIOLATION",
+              "retryable": false,
+              "message": "only http/https URLs are allowed",
+              "selector": null
+            }
+          }
+        ]
       },
       "device": {
         "screens": {
@@ -642,6 +791,66 @@
               "x2": 300,
               "y2": 400,
               "duration_ms": 250
+            }
+          ]
+        ],
+        "events": []
+      },
+      "device": {
+        "screens": {
+          "scroller": {
+            "package": "com.example.scroll",
+            "nodes": [
+              {
+                "id": "fx_top",
+                "text": "Top"
+              }
+            ],
+            "hidden_nodes": [
+              {
+                "id": "fx_target",
+                "text": "Target"
+              }
+            ],
+            "reveal_after": 3
+          }
+        },
+        "start": "scroller"
+      }
+    },
+    {
+      "kind": "run",
+      "name": "swipe_shares_of_the_screen",
+      "flow": {
+        "schema": 1,
+        "steps": [
+          {
+            "swipe": {
+              "x1": "50%",
+              "y1": 200,
+              "x2": "100%",
+              "y2": "12.5%"
+            }
+          }
+        ]
+      },
+      "expected": {
+        "outcome": {
+          "status": "SUCCEEDED",
+          "result": {
+            "code": "OK",
+            "data": {}
+          }
+        },
+        "calls": [
+          [
+            "device.ui",
+            "swipe",
+            {
+              "x1": 540,
+              "y1": 200,
+              "x2": 1079,
+              "y2": 300
             }
           ]
         ],
@@ -1824,7 +2033,8 @@
                 }
               },
               "text": "s3cr3t",
-              "secret": true
+              "secret": true,
+              "timeout_ms": 10000
             }
           ]
         ],
@@ -1901,7 +2111,8 @@
                 }
               },
               "text": "${secret.pw}",
-              "secret": false
+              "secret": false,
+              "timeout_ms": 10000
             }
           ]
         ],
@@ -2001,7 +2212,8 @@
                 }
               },
               "text": "hello",
-              "secret": false
+              "secret": false,
+              "timeout_ms": 10000
             }
           ],
           [
@@ -2025,7 +2237,8 @@
                 }
               },
               "text": "",
-              "secret": false
+              "secret": false,
+              "timeout_ms": 10000
             }
           ],
           [
@@ -2097,8 +2310,8 @@
         },
         "calls": [
           [
-            "device.ime",
-            "clipboard_set",
+            "device.clipboard",
+            "set",
             {
               "text": "hi"
             }
@@ -3891,6 +4104,26 @@
     },
     {
       "kind": "parse_error",
+      "name": "parse_error_swipe_share_over_100",
+      "flow": {
+        "schema": 1,
+        "steps": [
+          {
+            "swipe": {
+              "x1": "101%",
+              "y1": 200,
+              "x2": 300,
+              "y2": 400
+            }
+          }
+        ]
+      },
+      "expected": {
+        "error": "flow invalid: steps[0]: x1 must be an integer >= 0 or a share of the screen from \"0%\" to \"100%\""
+      }
+    },
+    {
+      "kind": "parse_error",
       "name": "parse_error_unknown_selector_key",
       "flow": {
         "schema": 1,
@@ -3904,6 +4137,1905 @@
       },
       "expected": {
         "error": "flow invalid: steps[0]: needs at least one selector key (above, below, bounds, checked, childOf, class, clickable, containsChild, containsDescendants, desc, enabled, focused, id, index, leftOf, package, rightOf, selected, text, visible)"
+      }
+    },
+    {
+      "kind": "parse_error",
+      "name": "parse_error_run_task_templated_id",
+      "flow": {
+        "schema": 1,
+        "steps": [
+          {
+            "runTask": {
+              "task": "gemini-${which}"
+            }
+          }
+        ]
+      },
+      "expected": {
+        "error": "flow invalid: steps[0]: task must be a fixed task id (no variables), so the permission review can list it"
+      }
+    },
+    {
+      "kind": "parse_error",
+      "name": "parse_error_run_task_missing_id",
+      "flow": {
+        "schema": 1,
+        "steps": [
+          {
+            "runTask": {
+              "into": "r"
+            }
+          }
+        ]
+      },
+      "expected": {
+        "error": "flow invalid: steps[0]: task must be a non-empty string, got nothing"
+      }
+    },
+    {
+      "kind": "parse_error",
+      "name": "parse_error_run_task_args_not_object",
+      "flow": {
+        "schema": 1,
+        "steps": [
+          {
+            "runTask": {
+              "task": "t",
+              "args": [
+                "x"
+              ]
+            }
+          }
+        ]
+      },
+      "expected": {
+        "error": "flow invalid: steps[0]: args must be an object"
+      }
+    },
+    {
+      "kind": "parse_error",
+      "name": "parse_error_run_task_nested_input",
+      "flow": {
+        "schema": 1,
+        "steps": [
+          {
+            "runTask": {
+              "task": "t",
+              "args": {
+                "a": {
+                  "b": 1
+                }
+              }
+            }
+          }
+        ]
+      },
+      "expected": {
+        "error": "flow invalid: steps[0]: args.a must be text, a number or true/false"
+      }
+    },
+    {
+      "kind": "parse_error",
+      "name": "parse_error_run_task_unknown_key",
+      "flow": {
+        "schema": 1,
+        "steps": [
+          {
+            "runTask": {
+              "task": "t",
+              "profile": "p"
+            }
+          }
+        ]
+      },
+      "expected": {
+        "error": "flow invalid: steps[0]: unknown key(s) ['profile']"
+      }
+    },
+    {
+      "kind": "run",
+      "name": "wait_for_notification_ignores_an_old_one_and_catches_a_new_one",
+      "flow": {
+        "schema": 1,
+        "steps": [
+          {
+            "waitForNotification": {
+              "package": "com.example.gem",
+              "contains": "ready",
+              "timeout": 120
+            }
+          }
+        ]
+      },
+      "expected": {
+        "outcome": {
+          "status": "SUCCEEDED",
+          "result": {
+            "code": "OK",
+            "data": {}
+          }
+        },
+        "calls": [
+          [
+            "device.notifications",
+            "list",
+            {
+              "package": "com.example.gem"
+            }
+          ],
+          [
+            "device.notifications",
+            "wait_for",
+            {
+              "package": "com.example.gem",
+              "contains": "ready",
+              "since_ms": 1001,
+              "timeout_ms": 60000
+            }
+          ]
+        ],
+        "events": []
+      },
+      "device": {
+        "screens": {
+          "home": {
+            "package": "com.example.app",
+            "nodes": [
+              {
+                "cls": "android.widget.TextView",
+                "id": "fx_title",
+                "text": "Example app"
+              },
+              {
+                "cls": "android.widget.Button",
+                "clickable": true,
+                "id": "fx_btn_continue",
+                "text": "Continue"
+              }
+            ],
+            "on_click": {
+              "fx_btn_continue": "done"
+            }
+          },
+          "done": {
+            "package": "com.example.app",
+            "nodes": [
+              {
+                "cls": "android.widget.TextView",
+                "id": "fx_done",
+                "text": "Done"
+              }
+            ]
+          }
+        },
+        "launch_map": {
+          "com.example.app": "home"
+        },
+        "system_notifications": [
+          {
+            "id": "old",
+            "package": "com.example.gem",
+            "title": "Video ready",
+            "posted_at_ms": 1000
+          }
+        ],
+        "notification_arrivals": [
+          {
+            "after_ms": 30000,
+            "id": "new",
+            "package": "com.example.gem",
+            "title": "Video ready",
+            "posted_at_ms": 40000
+          }
+        ]
+      }
+    },
+    {
+      "kind": "run",
+      "name": "wait_for_notification_with_nothing_there_sets_no_cutoff",
+      "flow": {
+        "schema": 1,
+        "steps": [
+          {
+            "waitForNotification": {
+              "package": "com.example.gem",
+              "timeout": 20
+            }
+          }
+        ]
+      },
+      "expected": {
+        "outcome": {
+          "status": "SUCCEEDED",
+          "result": {
+            "code": "OK",
+            "data": {}
+          }
+        },
+        "calls": [
+          [
+            "device.notifications",
+            "list",
+            {
+              "package": "com.example.gem"
+            }
+          ],
+          [
+            "device.notifications",
+            "wait_for",
+            {
+              "package": "com.example.gem",
+              "timeout_ms": 20000
+            }
+          ]
+        ],
+        "events": []
+      },
+      "device": {
+        "screens": {
+          "home": {
+            "package": "com.example.app",
+            "nodes": [
+              {
+                "cls": "android.widget.TextView",
+                "id": "fx_title",
+                "text": "Example app"
+              },
+              {
+                "cls": "android.widget.Button",
+                "clickable": true,
+                "id": "fx_btn_continue",
+                "text": "Continue"
+              }
+            ],
+            "on_click": {
+              "fx_btn_continue": "done"
+            }
+          },
+          "done": {
+            "package": "com.example.app",
+            "nodes": [
+              {
+                "cls": "android.widget.TextView",
+                "id": "fx_done",
+                "text": "Done"
+              }
+            ]
+          }
+        },
+        "launch_map": {
+          "com.example.app": "home"
+        },
+        "notification_arrivals": [
+          {
+            "after_ms": 5000,
+            "id": "n",
+            "package": "com.example.gem",
+            "title": "Hello",
+            "posted_at_ms": 5000
+          }
+        ]
+      }
+    },
+    {
+      "kind": "run",
+      "name": "wait_for_notification_times_out_in_slices",
+      "flow": {
+        "schema": 1,
+        "steps": [
+          {
+            "waitForNotification": {
+              "package": "com.example.gem",
+              "timeout": 150
+            }
+          }
+        ]
+      },
+      "expected": {
+        "outcome": {
+          "status": "FAILED",
+          "reason": "TIMEOUT",
+          "message": "no matching notification arrived in time"
+        },
+        "calls": [
+          [
+            "device.notifications",
+            "list",
+            {
+              "package": "com.example.gem"
+            }
+          ],
+          [
+            "device.notifications",
+            "wait_for",
+            {
+              "package": "com.example.gem",
+              "timeout_ms": 60000
+            }
+          ],
+          [
+            "device.notifications",
+            "wait_for",
+            {
+              "package": "com.example.gem",
+              "timeout_ms": 60000
+            }
+          ],
+          [
+            "device.notifications",
+            "wait_for",
+            {
+              "package": "com.example.gem",
+              "timeout_ms": 30000
+            }
+          ]
+        ],
+        "events": [
+          {
+            "type": "evidence",
+            "data": {
+              "step": "waitForNotification",
+              "command": "waitForNotification",
+              "code": "TIMEOUT",
+              "retryable": true,
+              "message": "no matching notification arrived in time",
+              "selector": null
+            }
+          }
+        ]
+      },
+      "device": {
+        "screens": {
+          "home": {
+            "package": "com.example.app",
+            "nodes": [
+              {
+                "cls": "android.widget.TextView",
+                "id": "fx_title",
+                "text": "Example app"
+              },
+              {
+                "cls": "android.widget.Button",
+                "clickable": true,
+                "id": "fx_btn_continue",
+                "text": "Continue"
+              }
+            ],
+            "on_click": {
+              "fx_btn_continue": "done"
+            }
+          },
+          "done": {
+            "package": "com.example.app",
+            "nodes": [
+              {
+                "cls": "android.widget.TextView",
+                "id": "fx_done",
+                "text": "Done"
+              }
+            ]
+          }
+        },
+        "launch_map": {
+          "com.example.app": "home"
+        }
+      }
+    },
+    {
+      "kind": "run",
+      "name": "wait_for_notification_ignores_another_apps_notification",
+      "flow": {
+        "schema": 1,
+        "steps": [
+          {
+            "waitForNotification": {
+              "package": "com.example.gem",
+              "timeout": 10
+            }
+          }
+        ]
+      },
+      "expected": {
+        "outcome": {
+          "status": "FAILED",
+          "reason": "TIMEOUT",
+          "message": "no matching notification arrived in time"
+        },
+        "calls": [
+          [
+            "device.notifications",
+            "list",
+            {
+              "package": "com.example.gem"
+            }
+          ],
+          [
+            "device.notifications",
+            "wait_for",
+            {
+              "package": "com.example.gem",
+              "timeout_ms": 10000
+            }
+          ]
+        ],
+        "events": [
+          {
+            "type": "evidence",
+            "data": {
+              "step": "waitForNotification",
+              "command": "waitForNotification",
+              "code": "TIMEOUT",
+              "retryable": true,
+              "message": "no matching notification arrived in time",
+              "selector": null
+            }
+          }
+        ]
+      },
+      "device": {
+        "screens": {
+          "home": {
+            "package": "com.example.app",
+            "nodes": [
+              {
+                "cls": "android.widget.TextView",
+                "id": "fx_title",
+                "text": "Example app"
+              },
+              {
+                "cls": "android.widget.Button",
+                "clickable": true,
+                "id": "fx_btn_continue",
+                "text": "Continue"
+              }
+            ],
+            "on_click": {
+              "fx_btn_continue": "done"
+            }
+          },
+          "done": {
+            "package": "com.example.app",
+            "nodes": [
+              {
+                "cls": "android.widget.TextView",
+                "id": "fx_done",
+                "text": "Done"
+              }
+            ]
+          }
+        },
+        "launch_map": {
+          "com.example.app": "home"
+        },
+        "notification_arrivals": [
+          {
+            "after_ms": 2000,
+            "id": "x",
+            "package": "com.example.other",
+            "title": "Hi",
+            "posted_at_ms": 2000
+          }
+        ]
+      }
+    },
+    {
+      "kind": "run",
+      "name": "wait_for_notification_stops_when_notification_access_is_off",
+      "flow": {
+        "schema": 1,
+        "steps": [
+          {
+            "waitForNotification": {
+              "package": "com.example.gem",
+              "timeout": 30
+            }
+          }
+        ]
+      },
+      "expected": {
+        "outcome": {
+          "status": "FAILED",
+          "reason": "NEEDS_SETUP",
+          "message": "notification access is off"
+        },
+        "calls": [
+          [
+            "device.notifications",
+            "list",
+            {
+              "package": "com.example.gem"
+            }
+          ]
+        ],
+        "events": [
+          {
+            "type": "evidence",
+            "data": {
+              "step": "waitForNotification",
+              "command": "waitForNotification",
+              "code": "NEEDS_SETUP",
+              "retryable": false,
+              "message": "notification access is off",
+              "selector": null
+            }
+          }
+        ]
+      },
+      "device": {
+        "screens": {
+          "home": {
+            "package": "com.example.app",
+            "nodes": [
+              {
+                "cls": "android.widget.TextView",
+                "id": "fx_title",
+                "text": "Example app"
+              },
+              {
+                "cls": "android.widget.Button",
+                "clickable": true,
+                "id": "fx_btn_continue",
+                "text": "Continue"
+              }
+            ],
+            "on_click": {
+              "fx_btn_continue": "done"
+            }
+          },
+          "done": {
+            "package": "com.example.app",
+            "nodes": [
+              {
+                "cls": "android.widget.TextView",
+                "id": "fx_done",
+                "text": "Done"
+              }
+            ]
+          }
+        },
+        "launch_map": {
+          "com.example.app": "home"
+        },
+        "fail_first": {
+          "device.notifications.list": [
+            {
+              "code": "NEEDS_SETUP",
+              "message": "notification access is off"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "kind": "parse_error",
+      "name": "parse_error_wait_for_notification_missing_app",
+      "flow": {
+        "schema": 1,
+        "steps": [
+          {
+            "waitForNotification": {
+              "contains": "ready"
+            }
+          }
+        ]
+      },
+      "expected": {
+        "error": "flow invalid: steps[0]: package must be a non-empty string, got nothing"
+      }
+    },
+    {
+      "kind": "parse_error",
+      "name": "parse_error_wait_for_notification_keeps_nothing",
+      "flow": {
+        "schema": 1,
+        "steps": [
+          {
+            "waitForNotification": {
+              "package": "com.example.gem",
+              "into": "text"
+            }
+          }
+        ]
+      },
+      "expected": {
+        "error": "flow invalid: steps[0]: unknown key(s) ['into']"
+      }
+    },
+    {
+      "kind": "run",
+      "name": "clipboard_round_trip",
+      "flow": {
+        "schema": 1,
+        "steps": [
+          {
+            "setClipboard": {
+              "text": "video idea: ${topic}"
+            }
+          },
+          {
+            "getClipboard": {
+              "into": "got"
+            }
+          },
+          {
+            "log": {
+              "message": "clipboard says ${got}"
+            }
+          }
+        ]
+      },
+      "expected": {
+        "outcome": {
+          "status": "SUCCEEDED",
+          "result": {
+            "code": "OK",
+            "data": {}
+          }
+        },
+        "calls": [
+          [
+            "device.clipboard",
+            "set",
+            {
+              "text": "video idea: cats"
+            }
+          ],
+          [
+            "device.ime",
+            "clipboard_get",
+            {}
+          ]
+        ],
+        "events": [
+          {
+            "type": "log",
+            "level": "info",
+            "message": "clipboard says video idea: cats"
+          }
+        ]
+      },
+      "config": {
+        "topic": "cats"
+      },
+      "device": {
+        "screens": {
+          "home": {
+            "package": "com.example.app",
+            "nodes": [
+              {
+                "cls": "android.widget.TextView",
+                "id": "fx_title",
+                "text": "Example app"
+              },
+              {
+                "cls": "android.widget.Button",
+                "clickable": true,
+                "id": "fx_btn_continue",
+                "text": "Continue"
+              }
+            ],
+            "on_click": {
+              "fx_btn_continue": "done"
+            }
+          },
+          "done": {
+            "package": "com.example.app",
+            "nodes": [
+              {
+                "cls": "android.widget.TextView",
+                "id": "fx_done",
+                "text": "Done"
+              }
+            ]
+          }
+        },
+        "launch_map": {
+          "com.example.app": "home"
+        }
+      }
+    },
+    {
+      "kind": "run",
+      "name": "clipboard_read_of_an_empty_clipboard_is_empty_text",
+      "flow": {
+        "schema": 1,
+        "steps": [
+          {
+            "getClipboard": {
+              "into": "got"
+            }
+          },
+          {
+            "log": {
+              "message": "[${got}]"
+            }
+          }
+        ]
+      },
+      "expected": {
+        "outcome": {
+          "status": "SUCCEEDED",
+          "result": {
+            "code": "OK",
+            "data": {}
+          }
+        },
+        "calls": [
+          [
+            "device.ime",
+            "clipboard_get",
+            {}
+          ]
+        ],
+        "events": [
+          {
+            "type": "log",
+            "level": "info",
+            "message": "[]"
+          }
+        ]
+      },
+      "device": {
+        "screens": {
+          "home": {
+            "package": "com.example.app",
+            "nodes": [
+              {
+                "cls": "android.widget.TextView",
+                "id": "fx_title",
+                "text": "Example app"
+              },
+              {
+                "cls": "android.widget.Button",
+                "clickable": true,
+                "id": "fx_btn_continue",
+                "text": "Continue"
+              }
+            ],
+            "on_click": {
+              "fx_btn_continue": "done"
+            }
+          },
+          "done": {
+            "package": "com.example.app",
+            "nodes": [
+              {
+                "cls": "android.widget.TextView",
+                "id": "fx_done",
+                "text": "Done"
+              }
+            ]
+          }
+        },
+        "launch_map": {
+          "com.example.app": "home"
+        }
+      }
+    },
+    {
+      "kind": "run",
+      "name": "phone_volume_ringer_and_flashlight",
+      "flow": {
+        "schema": 1,
+        "steps": [
+          {
+            "setVolume": {
+              "percent": 30
+            }
+          },
+          {
+            "setVolume": {
+              "stream": "ring",
+              "percent": 0
+            }
+          },
+          {
+            "setRinger": {
+              "mode": "vibrate"
+            }
+          },
+          {
+            "flashlight": {
+              "on": true
+            }
+          },
+          {
+            "flashlight": {
+              "on": false
+            }
+          }
+        ]
+      },
+      "expected": {
+        "outcome": {
+          "status": "SUCCEEDED",
+          "result": {
+            "code": "OK",
+            "data": {}
+          }
+        },
+        "calls": [
+          [
+            "device.audio",
+            "volume",
+            {
+              "stream": "music",
+              "level": 30
+            }
+          ],
+          [
+            "device.audio",
+            "volume",
+            {
+              "stream": "ring",
+              "level": 0
+            }
+          ],
+          [
+            "device.audio",
+            "ringer",
+            {
+              "mode": "vibrate"
+            }
+          ],
+          [
+            "device.audio",
+            "flashlight",
+            {
+              "on": true
+            }
+          ],
+          [
+            "device.audio",
+            "flashlight",
+            {
+              "on": false
+            }
+          ]
+        ],
+        "events": []
+      },
+      "device": {
+        "screens": {
+          "home": {
+            "package": "com.example.app",
+            "nodes": [
+              {
+                "cls": "android.widget.TextView",
+                "id": "fx_title",
+                "text": "Example app"
+              },
+              {
+                "cls": "android.widget.Button",
+                "clickable": true,
+                "id": "fx_btn_continue",
+                "text": "Continue"
+              }
+            ],
+            "on_click": {
+              "fx_btn_continue": "done"
+            }
+          },
+          "done": {
+            "package": "com.example.app",
+            "nodes": [
+              {
+                "cls": "android.widget.TextView",
+                "id": "fx_done",
+                "text": "Done"
+              }
+            ]
+          }
+        },
+        "launch_map": {
+          "com.example.app": "home"
+        }
+      }
+    },
+    {
+      "kind": "run",
+      "name": "flashlight_refused_by_the_phone_fails_the_step",
+      "flow": {
+        "schema": 1,
+        "steps": [
+          {
+            "flashlight": {
+              "on": true
+            }
+          }
+        ]
+      },
+      "expected": {
+        "outcome": {
+          "status": "FAILED",
+          "reason": "CAPABILITY_UNAVAILABLE",
+          "message": "the torch is unavailable (camera in use or no flash unit)"
+        },
+        "calls": [
+          [
+            "device.audio",
+            "flashlight",
+            {
+              "on": true
+            }
+          ]
+        ],
+        "events": [
+          {
+            "type": "evidence",
+            "data": {
+              "step": "flashlight",
+              "command": "flashlight",
+              "code": "CAPABILITY_UNAVAILABLE",
+              "retryable": false,
+              "message": "the torch is unavailable (camera in use or no flash unit)",
+              "selector": null
+            }
+          }
+        ]
+      },
+      "device": {
+        "screens": {
+          "home": {
+            "package": "com.example.app",
+            "nodes": [
+              {
+                "cls": "android.widget.TextView",
+                "id": "fx_title",
+                "text": "Example app"
+              },
+              {
+                "cls": "android.widget.Button",
+                "clickable": true,
+                "id": "fx_btn_continue",
+                "text": "Continue"
+              }
+            ],
+            "on_click": {
+              "fx_btn_continue": "done"
+            }
+          },
+          "done": {
+            "package": "com.example.app",
+            "nodes": [
+              {
+                "cls": "android.widget.TextView",
+                "id": "fx_done",
+                "text": "Done"
+              }
+            ]
+          }
+        },
+        "launch_map": {
+          "com.example.app": "home"
+        },
+        "fail_first": {
+          "device.audio.flashlight": [
+            {
+              "code": "CAPABILITY_UNAVAILABLE",
+              "message": "the torch is unavailable (camera in use or no flash unit)"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "kind": "run",
+      "name": "clear_notifications_dismisses_only_the_named_apps",
+      "flow": {
+        "schema": 1,
+        "steps": [
+          {
+            "clearNotifications": {
+              "package": "com.example.gem"
+            }
+          }
+        ]
+      },
+      "expected": {
+        "outcome": {
+          "status": "SUCCEEDED",
+          "result": {
+            "code": "OK",
+            "data": {}
+          }
+        },
+        "calls": [
+          [
+            "device.notifications",
+            "list",
+            {
+              "package": "com.example.gem",
+              "include_ongoing": false
+            }
+          ],
+          [
+            "device.notifications",
+            "dismiss",
+            {
+              "id": "a"
+            }
+          ],
+          [
+            "device.notifications",
+            "dismiss",
+            {
+              "id": "c"
+            }
+          ]
+        ],
+        "events": []
+      },
+      "device": {
+        "screens": {
+          "home": {
+            "package": "com.example.app",
+            "nodes": [
+              {
+                "cls": "android.widget.TextView",
+                "id": "fx_title",
+                "text": "Example app"
+              },
+              {
+                "cls": "android.widget.Button",
+                "clickable": true,
+                "id": "fx_btn_continue",
+                "text": "Continue"
+              }
+            ],
+            "on_click": {
+              "fx_btn_continue": "done"
+            }
+          },
+          "done": {
+            "package": "com.example.app",
+            "nodes": [
+              {
+                "cls": "android.widget.TextView",
+                "id": "fx_done",
+                "text": "Done"
+              }
+            ]
+          }
+        },
+        "launch_map": {
+          "com.example.app": "home"
+        },
+        "system_notifications": [
+          {
+            "id": "a",
+            "package": "com.example.gem",
+            "title": "One",
+            "posted_at_ms": 1000
+          },
+          {
+            "id": "b",
+            "package": "com.example.other",
+            "title": "Two",
+            "posted_at_ms": 1100
+          },
+          {
+            "id": "c",
+            "package": "com.example.gem",
+            "title": "Three",
+            "posted_at_ms": 1200
+          }
+        ]
+      }
+    },
+    {
+      "kind": "run",
+      "name": "clear_notifications_with_nothing_there_only_asks_for_the_list",
+      "flow": {
+        "schema": 1,
+        "steps": [
+          {
+            "clearNotifications": {
+              "package": "com.example.gem"
+            }
+          }
+        ]
+      },
+      "expected": {
+        "outcome": {
+          "status": "SUCCEEDED",
+          "result": {
+            "code": "OK",
+            "data": {}
+          }
+        },
+        "calls": [
+          [
+            "device.notifications",
+            "list",
+            {
+              "package": "com.example.gem",
+              "include_ongoing": false
+            }
+          ]
+        ],
+        "events": []
+      },
+      "device": {
+        "screens": {
+          "home": {
+            "package": "com.example.app",
+            "nodes": [
+              {
+                "cls": "android.widget.TextView",
+                "id": "fx_title",
+                "text": "Example app"
+              },
+              {
+                "cls": "android.widget.Button",
+                "clickable": true,
+                "id": "fx_btn_continue",
+                "text": "Continue"
+              }
+            ],
+            "on_click": {
+              "fx_btn_continue": "done"
+            }
+          },
+          "done": {
+            "package": "com.example.app",
+            "nodes": [
+              {
+                "cls": "android.widget.TextView",
+                "id": "fx_done",
+                "text": "Done"
+              }
+            ]
+          }
+        },
+        "launch_map": {
+          "com.example.app": "home"
+        }
+      }
+    },
+    {
+      "kind": "run",
+      "name": "clear_notifications_stops_when_notification_access_is_off",
+      "flow": {
+        "schema": 1,
+        "steps": [
+          {
+            "clearNotifications": {
+              "package": "com.example.gem"
+            }
+          }
+        ]
+      },
+      "expected": {
+        "outcome": {
+          "status": "FAILED",
+          "reason": "NEEDS_SETUP",
+          "message": "notification access is off"
+        },
+        "calls": [
+          [
+            "device.notifications",
+            "list",
+            {
+              "package": "com.example.gem",
+              "include_ongoing": false
+            }
+          ]
+        ],
+        "events": [
+          {
+            "type": "evidence",
+            "data": {
+              "step": "clearNotifications",
+              "command": "clearNotifications",
+              "code": "NEEDS_SETUP",
+              "retryable": false,
+              "message": "notification access is off",
+              "selector": null
+            }
+          }
+        ]
+      },
+      "device": {
+        "screens": {
+          "home": {
+            "package": "com.example.app",
+            "nodes": [
+              {
+                "cls": "android.widget.TextView",
+                "id": "fx_title",
+                "text": "Example app"
+              },
+              {
+                "cls": "android.widget.Button",
+                "clickable": true,
+                "id": "fx_btn_continue",
+                "text": "Continue"
+              }
+            ],
+            "on_click": {
+              "fx_btn_continue": "done"
+            }
+          },
+          "done": {
+            "package": "com.example.app",
+            "nodes": [
+              {
+                "cls": "android.widget.TextView",
+                "id": "fx_done",
+                "text": "Done"
+              }
+            ]
+          }
+        },
+        "launch_map": {
+          "com.example.app": "home"
+        },
+        "fail_first": {
+          "device.notifications.list": [
+            {
+              "code": "NEEDS_SETUP",
+              "message": "notification access is off"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "kind": "run",
+      "name": "clear_notifications_skips_one_that_is_already_gone",
+      "flow": {
+        "schema": 1,
+        "steps": [
+          {
+            "clearNotifications": {
+              "package": "com.example.gem"
+            }
+          }
+        ]
+      },
+      "expected": {
+        "outcome": {
+          "status": "SUCCEEDED",
+          "result": {
+            "code": "OK",
+            "data": {}
+          }
+        },
+        "calls": [
+          [
+            "device.notifications",
+            "list",
+            {
+              "package": "com.example.gem",
+              "include_ongoing": false
+            }
+          ],
+          [
+            "device.notifications",
+            "dismiss",
+            {
+              "id": "a"
+            }
+          ],
+          [
+            "device.notifications",
+            "dismiss",
+            {
+              "id": "c"
+            }
+          ]
+        ],
+        "events": []
+      },
+      "device": {
+        "screens": {
+          "home": {
+            "package": "com.example.app",
+            "nodes": [
+              {
+                "cls": "android.widget.TextView",
+                "id": "fx_title",
+                "text": "Example app"
+              },
+              {
+                "cls": "android.widget.Button",
+                "clickable": true,
+                "id": "fx_btn_continue",
+                "text": "Continue"
+              }
+            ],
+            "on_click": {
+              "fx_btn_continue": "done"
+            }
+          },
+          "done": {
+            "package": "com.example.app",
+            "nodes": [
+              {
+                "cls": "android.widget.TextView",
+                "id": "fx_done",
+                "text": "Done"
+              }
+            ]
+          }
+        },
+        "launch_map": {
+          "com.example.app": "home"
+        },
+        "system_notifications": [
+          {
+            "id": "a",
+            "package": "com.example.gem",
+            "title": "One",
+            "posted_at_ms": 1000
+          },
+          {
+            "id": "c",
+            "package": "com.example.gem",
+            "title": "Three",
+            "posted_at_ms": 1200
+          }
+        ],
+        "fail_first": {
+          "device.notifications.dismiss": [
+            {
+              "code": "NOT_FOUND",
+              "message": "no notification with that id in the visible scope"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "kind": "run",
+      "name": "clear_notifications_stops_when_the_phone_refuses_a_dismissal",
+      "flow": {
+        "schema": 1,
+        "steps": [
+          {
+            "clearNotifications": {
+              "package": "com.example.gem"
+            }
+          }
+        ]
+      },
+      "expected": {
+        "outcome": {
+          "status": "FAILED",
+          "reason": "CAPABILITY_UNAVAILABLE",
+          "message": "the system refused the dismissal"
+        },
+        "calls": [
+          [
+            "device.notifications",
+            "list",
+            {
+              "package": "com.example.gem",
+              "include_ongoing": false
+            }
+          ],
+          [
+            "device.notifications",
+            "dismiss",
+            {
+              "id": "a"
+            }
+          ]
+        ],
+        "events": [
+          {
+            "type": "evidence",
+            "data": {
+              "step": "clearNotifications",
+              "command": "clearNotifications",
+              "code": "CAPABILITY_UNAVAILABLE",
+              "retryable": false,
+              "message": "the system refused the dismissal",
+              "selector": null
+            }
+          }
+        ]
+      },
+      "device": {
+        "screens": {
+          "home": {
+            "package": "com.example.app",
+            "nodes": [
+              {
+                "cls": "android.widget.TextView",
+                "id": "fx_title",
+                "text": "Example app"
+              },
+              {
+                "cls": "android.widget.Button",
+                "clickable": true,
+                "id": "fx_btn_continue",
+                "text": "Continue"
+              }
+            ],
+            "on_click": {
+              "fx_btn_continue": "done"
+            }
+          },
+          "done": {
+            "package": "com.example.app",
+            "nodes": [
+              {
+                "cls": "android.widget.TextView",
+                "id": "fx_done",
+                "text": "Done"
+              }
+            ]
+          }
+        },
+        "launch_map": {
+          "com.example.app": "home"
+        },
+        "system_notifications": [
+          {
+            "id": "a",
+            "package": "com.example.gem",
+            "title": "One",
+            "posted_at_ms": 1000
+          },
+          {
+            "id": "c",
+            "package": "com.example.gem",
+            "title": "Three",
+            "posted_at_ms": 1200
+          }
+        ],
+        "fail_first": {
+          "device.notifications.dismiss": [
+            {
+              "code": "CAPABILITY_UNAVAILABLE",
+              "message": "the system refused the dismissal"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "kind": "parse_error",
+      "name": "parse_error_set_volume_over_100",
+      "flow": {
+        "schema": 1,
+        "steps": [
+          {
+            "setVolume": {
+              "percent": 101
+            }
+          }
+        ]
+      },
+      "expected": {
+        "error": "flow invalid: steps[0]: percent must be a whole number from 0 to 100"
+      }
+    },
+    {
+      "kind": "parse_error",
+      "name": "parse_error_set_volume_unknown_stream",
+      "flow": {
+        "schema": 1,
+        "steps": [
+          {
+            "setVolume": {
+              "percent": 5,
+              "stream": "voice"
+            }
+          }
+        ]
+      },
+      "expected": {
+        "error": "flow invalid: steps[0]: stream must be one of ['alarm', 'music', 'notification', 'ring']"
+      }
+    },
+    {
+      "kind": "parse_error",
+      "name": "parse_error_set_ringer_unknown_mode",
+      "flow": {
+        "schema": 1,
+        "steps": [
+          {
+            "setRinger": {
+              "mode": "loud"
+            }
+          }
+        ]
+      },
+      "expected": {
+        "error": "flow invalid: steps[0]: mode must be one of ['normal', 'silent', 'vibrate']"
+      }
+    },
+    {
+      "kind": "parse_error",
+      "name": "parse_error_flashlight_needs_on_or_off",
+      "flow": {
+        "schema": 1,
+        "steps": [
+          {
+            "flashlight": {
+              "on": "yes"
+            }
+          }
+        ]
+      },
+      "expected": {
+        "error": "flow invalid: steps[0]: on must be true or false"
+      }
+    },
+    {
+      "kind": "parse_error",
+      "name": "parse_error_get_clipboard_needs_a_name",
+      "flow": {
+        "schema": 1,
+        "steps": [
+          {
+            "getClipboard": {}
+          }
+        ]
+      },
+      "expected": {
+        "error": "flow invalid: steps[0]: into must be a non-empty string, got nothing"
+      }
+    },
+    {
+      "kind": "parse_error",
+      "name": "parse_error_clear_notifications_needs_an_app",
+      "flow": {
+        "schema": 1,
+        "steps": [
+          {
+            "clearNotifications": {}
+          }
+        ]
+      },
+      "expected": {
+        "error": "flow invalid: steps[0]: package must be a non-empty string, got nothing"
+      }
+    },
+    {
+      "kind": "run",
+      "name": "media_keys_press_one_button_per_step",
+      "flow": {
+        "schema": 1,
+        "steps": [
+          {
+            "mediaKey": {
+              "key": "pause"
+            }
+          },
+          {
+            "mediaKey": {
+              "key": "next"
+            }
+          },
+          {
+            "mediaKey": {
+              "key": "previous"
+            }
+          },
+          {
+            "mediaKey": {
+              "key": "play_pause"
+            }
+          }
+        ]
+      },
+      "expected": {
+        "outcome": {
+          "status": "SUCCEEDED",
+          "result": {
+            "code": "OK",
+            "data": {}
+          }
+        },
+        "calls": [
+          [
+            "device.audio",
+            "media_key",
+            {
+              "key": "pause"
+            }
+          ],
+          [
+            "device.audio",
+            "media_key",
+            {
+              "key": "next"
+            }
+          ],
+          [
+            "device.audio",
+            "media_key",
+            {
+              "key": "previous"
+            }
+          ],
+          [
+            "device.audio",
+            "media_key",
+            {
+              "key": "play_pause"
+            }
+          ]
+        ],
+        "events": []
+      },
+      "device": {
+        "screens": {
+          "home": {
+            "package": "com.example.app",
+            "nodes": [
+              {
+                "cls": "android.widget.TextView",
+                "id": "fx_title",
+                "text": "Example app"
+              },
+              {
+                "cls": "android.widget.Button",
+                "clickable": true,
+                "id": "fx_btn_continue",
+                "text": "Continue"
+              }
+            ],
+            "on_click": {
+              "fx_btn_continue": "done"
+            }
+          },
+          "done": {
+            "package": "com.example.app",
+            "nodes": [
+              {
+                "cls": "android.widget.TextView",
+                "id": "fx_done",
+                "text": "Done"
+              }
+            ]
+          }
+        },
+        "launch_map": {
+          "com.example.app": "home"
+        }
+      }
+    },
+    {
+      "kind": "run",
+      "name": "media_key_refused_by_the_phone_fails_the_step",
+      "flow": {
+        "schema": 1,
+        "steps": [
+          {
+            "mediaKey": {
+              "key": "stop"
+            }
+          }
+        ]
+      },
+      "expected": {
+        "outcome": {
+          "status": "FAILED",
+          "reason": "CAPABILITY_UNAVAILABLE",
+          "message": "this device did not accept the media button"
+        },
+        "calls": [
+          [
+            "device.audio",
+            "media_key",
+            {
+              "key": "stop"
+            }
+          ]
+        ],
+        "events": [
+          {
+            "type": "evidence",
+            "data": {
+              "step": "mediaKey",
+              "command": "mediaKey",
+              "code": "CAPABILITY_UNAVAILABLE",
+              "retryable": false,
+              "message": "this device did not accept the media button",
+              "selector": null
+            }
+          }
+        ]
+      },
+      "device": {
+        "screens": {
+          "home": {
+            "package": "com.example.app",
+            "nodes": [
+              {
+                "cls": "android.widget.TextView",
+                "id": "fx_title",
+                "text": "Example app"
+              },
+              {
+                "cls": "android.widget.Button",
+                "clickable": true,
+                "id": "fx_btn_continue",
+                "text": "Continue"
+              }
+            ],
+            "on_click": {
+              "fx_btn_continue": "done"
+            }
+          },
+          "done": {
+            "package": "com.example.app",
+            "nodes": [
+              {
+                "cls": "android.widget.TextView",
+                "id": "fx_done",
+                "text": "Done"
+              }
+            ]
+          }
+        },
+        "launch_map": {
+          "com.example.app": "home"
+        },
+        "fail_first": {
+          "device.audio.media_key": [
+            {
+              "code": "CAPABILITY_UNAVAILABLE",
+              "message": "this device did not accept the media button"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "kind": "parse_error",
+      "name": "parse_error_media_key_unknown_key",
+      "flow": {
+        "schema": 1,
+        "steps": [
+          {
+            "mediaKey": {
+              "key": "rewind"
+            }
+          }
+        ]
+      },
+      "expected": {
+        "error": "flow invalid: steps[0]: key must be one of ['next', 'pause', 'play', 'play_pause', 'previous', 'stop']"
+      }
+    },
+    {
+      "kind": "parse_error",
+      "name": "parse_error_media_key_needs_a_key",
+      "flow": {
+        "schema": 1,
+        "steps": [
+          {
+            "mediaKey": {}
+          }
+        ]
+      },
+      "expected": {
+        "error": "flow invalid: steps[0]: key must be a non-empty string, got nothing"
+      }
+    },
+    {
+      "kind": "run",
+      "name": "wait_pauses_between_two_presses",
+      "flow": {
+        "schema": 1,
+        "steps": [
+          {
+            "mediaKey": {
+              "key": "pause"
+            }
+          },
+          {
+            "wait": {
+              "duration": 1500
+            }
+          },
+          {
+            "mediaKey": {
+              "key": "play"
+            }
+          }
+        ]
+      },
+      "expected": {
+        "outcome": {
+          "status": "SUCCEEDED",
+          "result": {
+            "code": "OK",
+            "data": {}
+          }
+        },
+        "calls": [
+          [
+            "device.audio",
+            "media_key",
+            {
+              "key": "pause"
+            }
+          ],
+          [
+            "device.audio",
+            "media_key",
+            {
+              "key": "play"
+            }
+          ]
+        ],
+        "events": []
+      },
+      "device": {
+        "screens": {
+          "home": {
+            "package": "com.example.app",
+            "nodes": [
+              {
+                "cls": "android.widget.TextView",
+                "id": "fx_title",
+                "text": "Example app"
+              },
+              {
+                "cls": "android.widget.Button",
+                "clickable": true,
+                "id": "fx_btn_continue",
+                "text": "Continue"
+              }
+            ],
+            "on_click": {
+              "fx_btn_continue": "done"
+            }
+          },
+          "done": {
+            "package": "com.example.app",
+            "nodes": [
+              {
+                "cls": "android.widget.TextView",
+                "id": "fx_done",
+                "text": "Done"
+              }
+            ]
+          }
+        },
+        "launch_map": {
+          "com.example.app": "home"
+        }
+      }
+    },
+    {
+      "kind": "parse_error",
+      "name": "parse_error_wait_needs_a_duration",
+      "flow": {
+        "schema": 1,
+        "steps": [
+          {
+            "wait": {}
+          }
+        ]
+      },
+      "expected": {
+        "error": "flow invalid: steps[0]: duration must be a whole number of milliseconds from 0 to 3600000"
+      }
+    },
+    {
+      "kind": "parse_error",
+      "name": "parse_error_wait_longer_than_an_hour",
+      "flow": {
+        "schema": 1,
+        "steps": [
+          {
+            "wait": {
+              "duration": 3600001
+            }
+          }
+        ]
+      },
+      "expected": {
+        "error": "flow invalid: steps[0]: duration must be a whole number of milliseconds from 0 to 3600000"
       }
     }
   ]

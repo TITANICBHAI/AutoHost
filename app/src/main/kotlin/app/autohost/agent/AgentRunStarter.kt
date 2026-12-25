@@ -52,24 +52,36 @@ class AgentRunStarter(
     )
 
     /**
+     * INT-E1: a saved task the person ticked for a run: the id the broker checks and the name they know it by.
+     * INT-E4: [inputs] are the value names the task says it takes; the agent may hand it those and nothing else.
+     */
+    data class AllowedTask(val id: String, val name: String, val inputs: List<String> = emptyList())
+
+    /**
      * @param agentOverride host-written extra `config.agent` keys (budgets/tools/confirm) —
      *   they override the defaults field-by-field; never a key, token or secret (§4.2).
+     * @param tasks INT-E1: the saved tasks the agent may start in this run (empty = it may start none, the default).
+     *   They become the run's `tasks.run` grant (scope = exactly these ids) and the `run_task` tool's allowed list.
+     * @param systemKeys INT-AK1: the person allowed Home / Recents / Enter for this one request (default off). It adds the
+     *   spec's `allow_global` flag to the run's `device.ui.act` grant and shows the model the `ui_system_key` tool.
+     * @param screenshots INT-V3 (ADR-106): the person allowed pictures of the screen for this one request (default off), and
+     *   the chosen model's own switches agree ([PictureRules.modelAllows]). It adds the `device.screenshot` grant, scoped to the
+     *   run's apps, and shows the model the `ui_screenshot` tool. The caller decides; [AgentLoopFactory] asks again with the saved model.
      */
     fun start(
         goal: String,
         packages: List<String>,
         profileId: String?,
         agentOverride: JsonObject = JsonObject(emptyMap()),
+        tasks: List<AllowedTask> = emptyList(),
+        systemKeys: Boolean = false,
+        screenshots: Boolean = false,
     ): AhResult<RunRecord> {
-        val agentObject = buildJsonObject {
-            put("goal", goal)
-            put("packages", JsonArray(packages.map { JsonPrimitive(it) }))
-            profileId?.let { put("provider", it) }
-            agentOverride.forEach { (key, value) -> put(key, value) }
-        }
-        val config = buildJsonObject { put("agent", agentObject) }
+        val config = configFor(goal, packages, profileId, agentOverride, tasks, systemKeys, screenshots)
         val agentConfig = AgentConfig.from(config)
-        val manifest = AgentManifests.synthesize(packages, agentConfig.budgets.maxWallClockS)
+        val manifest = AgentManifests.synthesize(
+            packages, agentConfig.budgets.maxWallClockS, agentConfig.tasks, agentConfig.systemKeys, agentConfig.screenshots,
+        )
         val grants = grantsFor(manifest, config)
         val android = androidFacts()
         val facts = AgentPreflight.Facts(
@@ -104,5 +116,48 @@ class AgentRunStarter(
                 triggerType = "manual",
             ),
         )
+    }
+
+    companion object {
+        /**
+         * The run's `config` object, `{"agent": {...}}`. Pure, so a test can read back what [AgentConfig] makes of it:
+         * the goal, the target apps, the model, and (INT-E1/E4) the saved tasks the agent may start with their names and the
+         * value names each one takes. `task_inputs` is written only for a task that takes values. [agentOverride] keys win.
+         */
+        fun configFor(
+            goal: String,
+            packages: List<String>,
+            profileId: String?,
+            agentOverride: JsonObject,
+            tasks: List<AllowedTask>,
+            systemKeys: Boolean = false,
+            screenshots: Boolean = false,
+        ): JsonObject {
+            val agentObject = buildJsonObject {
+                put("goal", goal)
+                put("packages", JsonArray(packages.map { JsonPrimitive(it) }))
+                profileId?.let { put("provider", it) }
+                // INT-AK1: written only when the person allowed it; an absent key reads as off
+                if (systemKeys) put("system_keys", true)
+                // INT-V3: the same for pictures of the screen
+                if (screenshots) put("screenshots", true)
+                if (tasks.isNotEmpty()) {
+                    put("tasks", JsonArray(tasks.map { JsonPrimitive(it.id) }))
+                    put("task_names", buildJsonObject { tasks.forEach { put(it.id, it.name) } })
+                    if (tasks.any { it.inputs.isNotEmpty() }) {
+                        put(
+                            "task_inputs",
+                            buildJsonObject {
+                                tasks.filter { it.inputs.isNotEmpty() }.forEach { task ->
+                                    put(task.id, JsonArray(task.inputs.map { JsonPrimitive(it) }))
+                                }
+                            },
+                        )
+                    }
+                }
+                agentOverride.forEach { (key, value) -> put(key, value) }
+            }
+            return buildJsonObject { put("agent", agentObject) }
+        }
     }
 }

@@ -30,9 +30,50 @@ object AgentManifests {
     /** §4.1: must exceed the confirm window (120 s) plus a model-call timeout margin. */
     const val IDLE_TIMEOUT_SECONDS = 180
 
-    fun synthesize(packages: List<String>, maxWallClockS: Long = DEFAULT_BUDGETS.maxWallClockS): TaskManifest {
+    /**
+     * @param tasks INT-E1: ids of the saved tasks the person allowed this run to start. Empty (the default) adds no
+     *   `tasks.run` need at all, so an ordinary run holds no chaining grant; with ids, the grant's scope is exactly
+     *   `{"tasks": [ids]}` — the broker refuses every other task (`TasksRunProvider`).
+     * @param screenshots INT-V2 (ADR-106): the person allowed pictures of the screen for this request. False (the default) adds
+     *   no `device.screenshot` need at all, so an ordinary run holds no screenshot grant; true adds that grant, scoped to the
+     *   run's apps like every other one.
+     */
+    fun synthesize(
+        packages: List<String>,
+        maxWallClockS: Long = DEFAULT_BUDGETS.maxWallClockS,
+        tasks: List<String> = emptyList(),
+        systemKeys: Boolean = false,
+        screenshots: Boolean = false,
+    ): TaskManifest {
         val scope = buildJsonObject {
             put("packages", kotlinx.serialization.json.JsonArray(packages.map { JsonPrimitive(it) }))
+        }
+        // INT-AK1: Home / Recents / Enter need the spec's `allow_global` flag on the ACT grant (the phone refuses every key but
+        // Back without it). Only a request the person allowed system keys for carries it, and only on that one grant.
+        val actScope = if (systemKeys) {
+            buildJsonObject {
+                put("packages", kotlinx.serialization.json.JsonArray(packages.map { JsonPrimitive(it) }))
+                put("allow_global", true)
+            }
+        } else {
+            scope
+        }
+        val taskNeeds: List<CapabilityNeed> = if (tasks.isEmpty()) {
+            emptyList()
+        } else {
+            listOf(
+                CapabilityNeed(
+                    "tasks.run",
+                    buildJsonObject {
+                        put("tasks", kotlinx.serialization.json.JsonArray(tasks.map { JsonPrimitive(it) }))
+                    },
+                ),
+            )
+        }
+        val pictureNeeds: List<CapabilityNeed> = if (screenshots) {
+            listOf(CapabilityNeed("device.screenshot", scope))
+        } else {
+            emptyList()
         }
         return TaskManifest(
             schema = 1,
@@ -43,12 +84,12 @@ object AgentManifests {
             needs = Needs(
                 capabilities = listOf(
                     CapabilityNeed("device.ui.observe", scope),
-                    CapabilityNeed("device.ui.act", scope),
+                    CapabilityNeed("device.ui.act", actScope),
                     CapabilityNeed("device.app.query", scope),
                     CapabilityNeed("device.app.launch", scope),
                     // ui.prompt is NOT implicit — it must be listed (§4.1); `{}` per the spec table
                     CapabilityNeed("ui.prompt", buildJsonObject { }),
-                ),
+                ) + taskNeeds + pictureNeeds,
                 optional = emptyList(),
                 apps = packages.map { AppNeed(packageName = it) },
             ),
@@ -115,6 +156,16 @@ data class AgentConfig(
     val confirmTimeoutS: Int,
     /** The `tools` narrowing (§4.2: may only NARROW the catalog; empty = the whole catalog). */
     val tools: List<String> = emptyList(),
+    /** INT-E1: ids of the saved tasks the person allowed this run to start (empty = none; the default). */
+    val tasks: List<String> = emptyList(),
+    /** INT-E1: the name the person knows each allowed task by (id → name); only for the prompt and the approval. */
+    val taskNames: Map<String, String> = emptyMap(),
+    /** INT-E4: the value names each allowed task says it takes (id to names); the model may hand over only these. */
+    val taskInputs: Map<String, List<String>> = emptyMap(),
+    /** INT-AK1: the person allowed Home / Recents / Enter for this request (`agent.system_keys`; absent or anything but true = off). */
+    val systemKeys: Boolean = false,
+    /** INT-V2 (ADR-106): the person allowed pictures of the screen for this request (`agent.screenshots`; absent or anything but true = off). */
+    val screenshots: Boolean = false,
 ) {
     companion object {
         fun from(config: JsonObject): AgentConfig {
@@ -147,6 +198,23 @@ data class AgentConfig(
                 tools = (agent["tools"] as? kotlinx.serialization.json.JsonArray)
                     ?.mapNotNull { (it as? JsonPrimitive)?.content }
                     ?: emptyList(),
+                tasks = (agent["tasks"] as? kotlinx.serialization.json.JsonArray)
+                    ?.mapNotNull { (it as? JsonPrimitive)?.content }
+                    ?: emptyList(),
+                taskNames = (agent["task_names"] as? JsonObject)
+                    ?.mapNotNull { (id, name) -> (name as? JsonPrimitive)?.content?.let { id to it } }
+                    ?.toMap()
+                    ?: emptyMap(),
+                taskInputs = (agent["task_inputs"] as? JsonObject)
+                    ?.mapNotNull { (id, names) ->
+                        (names as? kotlinx.serialization.json.JsonArray)
+                            ?.mapNotNull { (it as? JsonPrimitive)?.content }
+                            ?.let { id to it }
+                    }
+                    ?.toMap()
+                    ?: emptyMap(),
+                systemKeys = str("system_keys")?.toBooleanStrictOrNull() ?: false,
+                screenshots = str("screenshots")?.toBooleanStrictOrNull() ?: false,
             )
         }
 

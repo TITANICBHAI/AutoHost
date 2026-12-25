@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="ime_label">AutoHost Keyboard</string>
+    <string name="ime_bar_text">AutoHost keyboard: types for your tasks, has no keys</string>
+    <string name="ime_bar_switch">Switch keyboard</string>
 </resources>

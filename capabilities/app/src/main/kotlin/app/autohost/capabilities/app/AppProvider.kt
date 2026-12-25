@@ -9,6 +9,7 @@ import app.autohost.core.model.Availability
 import app.autohost.core.model.Envelope
 import app.autohost.core.model.ErrorCode
 import kotlinx.coroutines.delay
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -149,6 +150,19 @@ class AppProvider(
     private suspend fun launch(args: kotlinx.serialization.json.JsonObject): Envelope {
         val pkg = args["package"]?.let { it as? JsonPrimitive }?.content
             ?: return Envelope.err(ErrorCode.INVALID_ARGS, "launch needs a 'package' argument")
+        // INT-N5a: the spec and the Python wrapper also offer activity, uri and user, but this method only ever opened the
+        // app's main screen and dropped them without a word (a script passing a link got the app's home screen).
+        // A link or a particular screen is the intents capability's job, which has its own permission and scope.
+        val unsupported = UNSUPPORTED_LAUNCH_ARGS.filter { name -> args[name].let { it != null && it !is JsonNull } }
+        if (unsupported.isNotEmpty()) {
+            return Envelope.err(
+                ErrorCode.INVALID_ARGS,
+                "launch only opens an app's main screen; " + unsupported.joinToString(", ") { "'$it'" } +
+                    " is not supported here. To open a link or a particular screen use the intents capability" +
+                    " (open_url or start_activity).",
+                reason = "LAUNCH_ARG_UNSUPPORTED",
+            )
+        }
         val activityLauncher = launcher ?: return Envelope.err(
             ErrorCode.NEEDS_SETUP,
             "Launching apps uses the accessibility service context; enable it first.",
@@ -230,5 +244,6 @@ class AppProvider(
     companion object {
         const val LAUNCH_VERIFY_TIMEOUT_MS = 5_000L
         const val STOP_SETTLE_MS = 400L
+        private val UNSUPPORTED_LAUNCH_ARGS = listOf("activity", "uri", "user")
     }
 }

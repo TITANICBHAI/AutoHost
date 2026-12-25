@@ -23,6 +23,9 @@ object ChatCodec {
 
     private val nameRegex = Regex(LLM_NAME_PATTERN)
 
+    /** INT-A10: the longest `extra_content` (as text) a tool call may bring back; a bigger one is dropped, the call still runs. */
+    private const val MAX_EXTRA_CONTENT_CHARS = 16_384
+
     fun encodeRequest(request: ChatRequest, maxTokensField: String): JsonObject {
         require(request.model.isNotBlank()) { "model id is required" }
         require(maxTokensField == "max_tokens" || maxTokensField == "max_completion_tokens") {
@@ -57,7 +60,21 @@ object ChatCodec {
 
     private fun encodeMessage(m: ChatMessage): JsonObject = when (m) {
         is ChatMessage.System -> buildJsonObject { put("role", "system"); put("content", m.text) }
-        is ChatMessage.User -> buildJsonObject { put("role", "user"); put("content", m.text) }
+        is ChatMessage.User -> buildJsonObject {
+            put("role", "user")
+            if (m.images.isEmpty()) {
+                put("content", m.text)
+            } else {
+                // INT-V1: the OpenAI-compatible form for a picture: a list of parts, the text first, then each picture as a data address
+                put("content", buildJsonArray {
+                    add(buildJsonObject { put("type", "text"); put("text", m.text) })
+                    for (image in m.images) add(buildJsonObject {
+                        put("type", "image_url")
+                        put("image_url", buildJsonObject { put("url", "data:${image.mimeType};base64,${image.base64}") })
+                    })
+                })
+            }
+        }
         is ChatMessage.Assistant -> buildJsonObject {
             put("role", "assistant")
             m.text?.let { put("content", it) }
@@ -70,6 +87,8 @@ object ChatCodec {
                             put("name", call.name)
                             put("arguments", call.argumentsJson)
                         })
+                        // INT-A10: the provider's own extras for this call go back as they came (Gemini 3's thought signature)
+                        call.extraContent?.let { put("extra_content", it) }
                     })
                 })
             }
@@ -87,7 +106,7 @@ object ChatCodec {
     }
 
     private fun validateName(name: String, what: String) {
-        check(nameRegex.matches(name)) { "$what must match $LLM_NAME_PATTERN: \"$name\"" }
+        require(nameRegex.matches(name)) { "$what must match $LLM_NAME_PATTERN: \"$name\"" }
     }
 
     /**
@@ -127,10 +146,14 @@ object ChatCodec {
             val callObj = element.jsonObject
             val fn = callObj["function"] as? JsonObject
                 ?: return@forEach
-            val id = (callObj["id"] as? JsonPrimitive)?.content ?: ""
+            // INT-A16: a blank, missing or null id is passed on as blank. Some servers answer `"id": ""` (reported for Gemini 2.5
+            // and 2.0 on the OpenAI-compatible endpoint) and the agent loop gives such a call its own id; only a call that
+            // names no tool is malformed.
+            val idElement = callObj["id"]
+            val id = if (idElement is JsonPrimitive && idElement !is JsonNull) idElement.content else ""
             val name = (fn["name"] as? JsonPrimitive)?.content
-            if (id.isEmpty() || name.isNullOrBlank()) {
-                return LlmResults.err(LlmError.MalformedResponse("tool call without id or name"))
+            if (name.isNullOrBlank()) {
+                return LlmResults.err(LlmError.MalformedResponse("tool call without a name"))
             }
             val argsJson = (fn["arguments"] as? JsonPrimitive)?.content ?: "{}"
             val args = try {
@@ -138,7 +161,9 @@ object ChatCodec {
             } catch (e: Exception) {
                 null // invalid argument JSON is carried through with arguments = null
             }
-            toolCalls.add(ToolCall(id, name, argsJson, args))
+            // INT-A10: kept only when it is an object of a sane size (a signature is a few hundred bytes); never read or edited
+            val extra = (callObj["extra_content"] as? JsonObject)?.takeIf { it.toString().length <= MAX_EXTRA_CONTENT_CHARS }
+            toolCalls.add(ToolCall(id, name, argsJson, args, extra))
         }
         if (finishReason == FinishReason.LENGTH && toolCalls.isNotEmpty()) {
             return LlmResults.err(LlmError.MalformedResponse("finish_reason=length with tool calls (truncated arguments)"))

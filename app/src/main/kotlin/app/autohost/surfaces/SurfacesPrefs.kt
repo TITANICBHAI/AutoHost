@@ -2,6 +2,7 @@ package app.autohost.surfaces
 
 import android.content.Context
 import android.content.SharedPreferences
+import app.autohost.core.engine.surfaces.BallPolicy
 import app.autohost.core.engine.surfaces.BubblePolicy
 import app.autohost.core.engine.surfaces.TileBindings
 
@@ -23,6 +24,38 @@ class SurfacesPrefs(context: Context) {
 
     fun setBubbleMode(mode: String) {
         prefs.edit().putString(KEY_BUBBLE_MODE, if (mode in BubblePolicy.MODES) mode else BubblePolicy.MODE_AUTO).apply()
+    }
+
+    // ---- floating ball (INT-B1, ADR-107) ----
+
+    /** Off by default: something that floats over other apps is something the person asks for. */
+    fun ballEnabled(): Boolean = prefs.getBoolean(KEY_BALL_ENABLED, false)
+
+    fun setBallEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_BALL_ENABLED, enabled).apply()
+    }
+
+    /** Ids of the tasks the open ball offers, in the person's order (at most [BallPolicy.MAX_QUICK_TASKS]). */
+    fun ballTaskIds(): List<String> = BallPolicy.parseIds(prefs.getString(KEY_BALL_TASKS, null))
+
+    fun setBallTaskIds(ids: List<String>) {
+        prefs.edit().putString(KEY_BALL_TASKS, BallPolicy.formatIds(ids)).apply()
+    }
+
+    /** Where the ball last rested, or null before the first drag (and after a reset). */
+    fun ballSpot(): BallPolicy.Spot? {
+        if (!prefs.contains(KEY_BALL_X) || !prefs.contains(KEY_BALL_Y)) return null
+        return BallPolicy.Spot(prefs.getInt(KEY_BALL_X, 0), prefs.getInt(KEY_BALL_Y, 0))
+    }
+
+    fun setBallSpot(spot: BallPolicy.Spot?) {
+        val editor = prefs.edit()
+        if (spot == null) {
+            editor.remove(KEY_BALL_X).remove(KEY_BALL_Y)
+        } else {
+            editor.putInt(KEY_BALL_X, spot.x).putInt(KEY_BALL_Y, spot.y)
+        }
+        editor.apply()
     }
 
     // ---- tiles (P7-07) ----
@@ -104,6 +137,10 @@ class SurfacesPrefs(context: Context) {
 
     companion object {
         private const val KEY_BUBBLE_MODE = "bubble.mode"
+        private const val KEY_BALL_ENABLED = "ball.enabled"
+        private const val KEY_BALL_TASKS = "ball.task_ids"
+        private const val KEY_BALL_X = "ball.x"
+        private const val KEY_BALL_Y = "ball.y"
         private const val KEY_EXTERNAL_TOKEN = "external.token"
         private const val KEY_KEYFILTER_ENABLED = "keyfilter.enabled"
         private const val KEY_KEYFILTER_CODE = "keyfilter.keycode"

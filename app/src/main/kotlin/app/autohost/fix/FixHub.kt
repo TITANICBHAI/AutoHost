@@ -1,11 +1,14 @@
 package app.autohost.fix
 
 import android.app.Activity
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import app.autohost.capabilities.ime.ImeSetup
+import app.autohost.capabilities.notifications.AutoHostNotificationListener
 
 /**
  * P8-14: the one place a fix-action string becomes an Intent (plan §6.2 — "the Fix button
@@ -24,7 +27,7 @@ object FixHub {
     /** Build the launch Intent for a fix action; null = unrouteable (caller shows the reason text). */
     fun intent(context: Context, action: String, taskId: String? = null): Intent? = when (action) {
         "OPEN_ACCESSIBILITY_SETTINGS" -> Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
-        "OPEN_NOTIFICATION_LISTENER_SETTINGS" -> Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+        "OPEN_NOTIFICATION_LISTENER_SETTINGS" -> notificationAccessIntent(context)
         "OPEN_WRITE_SETTINGS" -> Intent(
             Settings.ACTION_MANAGE_WRITE_SETTINGS,
             Uri.parse("package:${context.packageName}"),
@@ -69,16 +72,48 @@ object FixHub {
     fun launch(activity: Activity, action: String, taskId: String? = null, requestCode: Int = 4100): Boolean {
         if (action in IN_APP_ROUTES) return true // navigator handles it; nothing to launch here
         if (action == "SELECT_IME") {
+            // INT-K2: Android's switcher lists only keyboards that are switched on. A keyboard that never was cannot be
+            // chosen there, so the first press opens the keyboard list and the next one the switcher.
             val imm = activity.getSystemService(Context.INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager
-            imm?.showInputMethodPicker()
-            return true
+            val enabled = imm?.enabledInputMethodList.orEmpty().map { it.packageName }
+            val chosen = Settings.Secure.getString(activity.contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)
+            return when (ImeSetup.state(enabled, chosen, activity.packageName)) {
+                ImeSetup.State.NOT_ON -> start(activity, Intent(Settings.ACTION_INPUT_METHOD_SETTINGS), requestCode)
+                ImeSetup.State.ON -> {
+                    imm?.showInputMethodPicker()
+                    true
+                }
+                ImeSetup.State.CHOSEN -> true
+            }
         }
         val intent = intent(activity, action, taskId) ?: return false
-        return try {
-            activity.startActivityForResult(intent, requestCode)
-            true
-        } catch (e: Exception) {
-            false
+        if (start(activity, intent, requestCode)) return true
+        // INT-K1: the page for one listener only exists on Android 11 and newer, and some phones do not have it. The plain
+        // list of apps works there, so try it before giving up.
+        if (action == "OPEN_NOTIFICATION_LISTENER_SETTINGS") {
+            return start(activity, Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS), requestCode)
         }
+        return false
     }
+
+    private fun start(activity: Activity, intent: Intent, requestCode: Int): Boolean = try {
+        activity.startActivityForResult(intent, requestCode)
+        true
+    } catch (e: Exception) {
+        false
+    }
+
+    /**
+     * INT-K1: Android 11 and newer can open AutoHost's own notification-access page, so the person does not have to find
+     * the app in a long list. Older phones open the list.
+     */
+    internal fun notificationAccessIntent(context: Context): Intent =
+        if (Build.VERSION.SDK_INT >= 30) {
+            Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS).putExtra(
+                Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME,
+                ComponentName(context, AutoHostNotificationListener::class.java).flattenToString(),
+            )
+        } else {
+            Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+        }
 }

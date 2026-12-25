@@ -77,13 +77,22 @@
           "takeScreenshot",
           "notify",
           "runFlow",
+          "runTask",
           "repeat",
           "retry",
           "log",
           "setResult",
           "nextRun",
           "ask",
-          "defineVariables"
+          "defineVariables",
+          "waitForNotification",
+          "getClipboard",
+          "setVolume",
+          "setRinger",
+          "flashlight",
+          "clearNotifications",
+          "mediaKey",
+          "wait"
         ]
       },
       "description": "Exactly one command per step. Common modifiers inside the command object: optional, label, timeout, when, waitToSettle, retryTapIfNoChange.",
@@ -196,6 +205,34 @@
             "properties": {
               "setResult": {
                 "$ref": "#/$defs/setResultBody"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "runTask"
+            ]
+          },
+          "then": {
+            "properties": {
+              "runTask": {
+                "$ref": "#/$defs/runTaskBody"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "waitForNotification"
+            ]
+          },
+          "then": {
+            "properties": {
+              "waitForNotification": {
+                "$ref": "#/$defs/waitForNotificationBody"
               }
             }
           }
@@ -771,6 +808,79 @@
         },
         "data": {
           "type": "object"
+        }
+      }
+    },
+    "runTaskBody": {
+      "type": "object",
+      "description": "Run another task (a macro, a flow or a Python script) and wait for it. The task must be a fixed id (no variables) and is listed in this task's tasks.run permission. args reach a flow only through the names its own env block declares. With into, the variable holds {status, run_id, code, data, text}. timeout is the wait in seconds (default 60; the host never waits longer than 600).",
+      "additionalProperties": false,
+      "required": [
+        "task"
+      ],
+      "properties": {
+        "task": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^(?!.*\\$\\{)"
+        },
+        "args": {
+          "type": "object",
+          "additionalProperties": {
+            "type": [
+              "string",
+              "number",
+              "boolean"
+            ]
+          }
+        },
+        "into": {
+          "type": "string",
+          "minLength": 1
+        },
+        "optional": {
+          "type": "boolean"
+        },
+        "label": {
+          "type": "string"
+        },
+        "timeout": {
+          "type": "number",
+          "minimum": 0
+        },
+        "when": {
+          "$ref": "#/$defs/when"
+        }
+      }
+    },
+    "waitForNotificationBody": {
+      "type": "object",
+      "description": "Wait until the named app posts a notification that is newer than anything it already had in the shade when the step began, optionally one that mentions the given words (plain text, any case; not a pattern). Needs notification access and a device.notifications permission for that app. A signal only: nothing the notification says is kept. timeout is the total wait in seconds (default 10); the host waits in slices of at most 60 seconds.",
+      "additionalProperties": false,
+      "required": [
+        "package"
+      ],
+      "properties": {
+        "package": {
+          "type": "string",
+          "minLength": 1
+        },
+        "contains": {
+          "type": "string",
+          "minLength": 1
+        },
+        "optional": {
+          "type": "boolean"
+        },
+        "label": {
+          "type": "string"
+        },
+        "timeout": {
+          "type": "number",
+          "minimum": 0
+        },
+        "when": {
+          "$ref": "#/$defs/when"
         }
       }
     }

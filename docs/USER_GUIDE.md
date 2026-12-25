@@ -40,6 +40,14 @@ self-heal — see §7), the shell tier (§8), media/SAF scopes for files, and th
 Task sources: templates, the import flow (Open-with / share sheet for `.aatask` files), the
 dev folder (`/sdcard/Android/data/app.autohost/files/dev/<task>/`), and the **repo** (§6).
 
+**Quick macros** (Build, then Quick macro) are tasks you make by picking steps. For a picture or a game that names nothing,
+**Swipe** moves a finger across the screen (ready-made swipes, a speed, or drag on the small screen) and **Tap a spot**
+taps, holds or double taps one place. Both use shares of the screen, so they land in the same place when the phone is turned.
+Steps that tap, press and hold, type or clear wait for their button or field: 10 seconds, unless you change it on the step (0
+looks once). **Type text** fills the field you name; leave the name blank to fill the box you just tapped.
+A **Wait** step rests for the time you type (0.5 is half a second), and **Pause between steps** rests between all the others
+(1 second in a new macro; 0 for none). During a long wait the screen can switch off, and then screen steps fail.
+
 ## 4. Profiles, schedules and triggers
 
 - **Profiles** are named bundles of config + secrets for one task (e.g. "home account",
@@ -154,6 +162,20 @@ contents, your installed-app list, and **anything from a blocked app**.
 Logs and the AI audit trail carry sizes and counts, not content. A full step-by-step transcript
 is kept only if you turn `keep_transcript` on for a run, and then only inside that run's folder,
 redacted; exporting it in a `.aarun` bundle is always your explicit choice.
+
+The lists above are about the agent. A script that asks the model is different, below.
+
+### Scripts that ask the model
+
+A Python script can ask the model you choose one question at a time (`llm.chat`). This is off by default. To allow it:
+switch AI features on, open the model you want, turn on **Let scripts use this model** (only one model can have it on),
+and give the task the permission it asks for, **Ask your AI model**. A script cannot choose the model, see your key, attach a
+picture or keep a conversation going.
+
+**What leaves the phone** is whatever the script put into its question, and that can include anything the script itself is
+allowed to read (for example the text of notifications, if you gave it that permission). The answer goes back to the script.
+AutoHost does not store or log the question or the answer; a script can do that itself. Limits: 20 questions per run and
+60 per task in an hour.
 
 ### Action results: `effect` and `retry_if_no_change`
 

@@ -32,9 +32,32 @@ class ToolCatalog private constructor(private val tools: Map<String, Tool>) {
 
     fun find(name: String): Tool? = tools[name]
 
-    /** The typed tool list for `ChatRequest.tools` (P13-10's loop builds the request from this). */
+    /**
+     * A view of this catalog without the named tools (INT-E1: a run that was given no saved tasks never shows the
+     * model `run_task`; a call to it then fails as an unknown tool, like every tool outside the catalog).
+     */
+    fun without(names: Set<String>): ToolCatalog = ToolCatalog(tools.filterKeys { it !in names })
+
+    /**
+     * INT-AK1: the tools ONE run's model is shown: the catalog minus what that run was not given. No saved tasks means no
+     * `run_task` / `task_status` (INT-E1, INT-E3c); system keys not allowed means no `ui_system_key`; screenshots not allowed
+     * (INT-V2, and that is the default for anyone who does not say) means no `ui_screenshot`. A hidden tool does not exist
+     * for the model, so a call to it fails as an unknown tool.
+     */
+    fun forRun(savedTasks: Boolean, systemKeys: Boolean, screenshots: Boolean = false): ToolCatalog {
+        var hidden = emptySet<String>()
+        if (!savedTasks) hidden = hidden + ToolPolicy.TASK_TOOLS
+        if (!systemKeys) hidden = hidden + ToolPolicy.SYSTEM_KEY_TOOLS
+        if (!screenshots) hidden = hidden + ToolPolicy.SCREENSHOT_TOOLS
+        return without(hidden)
+    }
+
+    /**
+     * The typed tool list for `ChatRequest.tools` (P13-10's loop builds the request from this). INT-A1: each tool's
+     * `parameters` is a real object schema ([ToolSchema]); before, the catalog's own whitelist form was sent as it stood.
+     */
     fun specs(): List<ToolSpec> = tools.values.sortedBy { it.name }.map { tool ->
-        ToolSpec(name = tool.name, description = tool.description, parameters = tool.args)
+        ToolSpec(name = tool.name, description = tool.description, parameters = ToolSchema.parameters(tool.args))
     }
 
     /** The OpenAI `tools[]` array for the request (function specs with JSON-schema parameters). */
@@ -45,11 +68,7 @@ class ToolCatalog private constructor(private val tools: Map<String, Tool>) {
                 put("function", kotlinx.serialization.json.buildJsonObject {
                     put("name", kotlinx.serialization.json.JsonPrimitive(tool.name))
                     put("description", kotlinx.serialization.json.JsonPrimitive(tool.description))
-                    put("parameters", kotlinx.serialization.json.buildJsonObject {
-                        put("type", kotlinx.serialization.json.JsonPrimitive("object"))
-                        put("properties", tool.args)
-                        put("additionalProperties", kotlinx.serialization.json.JsonPrimitive(false))
-                    })
+                    put("parameters", ToolSchema.parameters(tool.args))
                 })
             }
         },
@@ -70,14 +89,21 @@ class ToolCatalog private constructor(private val tools: Map<String, Tool>) {
                 map[name] = Tool(
                     name = name,
                     description = obj["description"]!!.jsonPrimitive.content,
-                    capability = obj["capability"]?.jsonPrimitive?.content,
-                    method = obj["method"]?.jsonPrimitive?.content,
-                    permission = obj["permission"]?.jsonPrimitive?.content,
+                    capability = optionalString(obj["capability"]),
+                    method = optionalString(obj["method"]),
+                    permission = optionalString(obj["permission"]),
                     args = obj["args"]?.jsonObject ?: JsonObject(emptyMap()),
-                    specRisk = obj["spec_risk"]?.jsonPrimitive?.content,
+                    specRisk = optionalString(obj["spec_risk"]),
                 )
             }
             return ToolCatalog(map)
         }
+
+        /**
+         * A JSON `null` is a [JsonNull] primitive whose `.content` is the STRING "null"; reading it that way gave host
+         * tools (finish/todo_write/wait, `"capability": null`) the capability "null" instead of none.
+         */
+        private fun optionalString(element: kotlinx.serialization.json.JsonElement?): String? =
+            if (element == null || element is kotlinx.serialization.json.JsonNull) null else element.jsonPrimitive.content
     }
 }

@@ -36,7 +36,8 @@
         android:fullBackupContent="@xml/backup_rules"
         android:usesCleartextTraffic="false"
         android:networkSecurityConfig="@xml/network_security_config"
-        android:icon="@drawable/ic_autohost"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:supportsRtl="true"
         android:theme="@style/Theme.AutoHost"
@@ -68,7 +69,7 @@
         <service
             android:name=".surfaces.Tile1Service"
             android:exported="true"
-            android:icon="@drawable/ic_autohost"
+            android:icon="@drawable/ic_stat"
             android:label="AutoHost 1"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>
@@ -78,7 +79,7 @@
         <service
             android:name=".surfaces.Tile2Service"
             android:exported="true"
-            android:icon="@drawable/ic_autohost"
+            android:icon="@drawable/ic_stat"
             android:label="AutoHost 2"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>
@@ -88,7 +89,7 @@
         <service
             android:name=".surfaces.Tile3Service"
             android:exported="true"
-            android:icon="@drawable/ic_autohost"
+            android:icon="@drawable/ic_stat"
             android:label="AutoHost 3"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>
@@ -98,7 +99,7 @@
         <service
             android:name=".surfaces.Tile4Service"
             android:exported="true"
-            android:icon="@drawable/ic_autohost"
+            android:icon="@drawable/ic_stat"
             android:label="AutoHost 4"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>
@@ -108,7 +109,7 @@
         <service
             android:name=".surfaces.Tile5Service"
             android:exported="true"
-            android:icon="@drawable/ic_autohost"
+            android:icon="@drawable/ic_stat"
             android:label="AutoHost 5"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>
@@ -183,11 +184,16 @@
         </service>
 
         <!-- P8-01: notification listener (device.notifications, plan §6.1 W2). The system binds it
-             when the user grants notification access; posted/removed feed the EventHub. -->
+             when the user grants notification access; posted/removed feed the EventHub.
+             INT-K1: android:permission is what makes Android list the app on its Notification access screen; a
+             listener without it is skipped there, so the person could never switch it on. The permission can only be
+             held by the system, so exporting the service lets nobody else bind it. The label is the app name so the
+             entry is easy to find. -->
         <service
             android:name="app.autohost.capabilities.notifications.AutoHostNotificationListener"
-            android:exported="false"
-            android:label="AutoHost notification listener">
+            android:exported="true"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
             <intent-filter>
                 <action android:name="android.service.notification.NotificationListenerService" />
             </intent-filter>

@@ -72,12 +72,22 @@ Semantics the vectors pin down:
   Boolean keys fold into one state term; below/above/leftOf/rightOf/childOf/containsChild and
   containsDescendants become relation terms; `index` folds every other criterion into a single
   index-relation term (the n-th match of the rest, document order — mirrors SelectorEngine).
-- commands map onto wave-1 broker methods (device.app, device.ui, device.screenshot.capture,
-  device.ime.clipboard_set, notify.post.post, ui.prompt.ask). `scroll` synthesises a centre
+- commands map onto wave-1 broker methods (device.app, device.intent, device.ui, device.screenshot.capture,
+  device.clipboard.set, notify.post.post, ui.prompt.ask). `scroll` synthesises a centre
   swipe from Exec.viewport (default 1080x2400, 300 ms).
+- INT-M1: the x1, y1, x2, y2 of `swipe` are whole pixels or shares of the screen such as "50%" (0 to 100, up to two
+  decimals), resolved against Exec.viewport when the step runs; a share never points past the last pixel.
+- INT-G1, the phone controls: getClipboard {into} (device.ime.clipboard_get: Android lets only the keyboard read the
+  clipboard behind another app), setVolume {percent 0-100, stream?} and setRinger {mode} and flashlight {on}
+  (device.audio), clearNotifications {package} (device.notifications list then dismiss, at most MAX_CLEARED).
+- INT-G2: mediaKey {key: play_pause|play|pause|next|previous|stop} presses one media button (device.audio.media_key).
+  The phone says the key was sent; it cannot say whether a player reacted.
+- INT-M1: wait {duration: milliseconds, 0 to MAX_WAIT_MS} pauses the flow (Exec.sleep), so the next step does not race a
+  screen that is still loading. It makes no broker call; the run's own time and idle limits still apply.
 """
 from __future__ import annotations
 
+import json as _json
 import re as _re
 from typing import Any
 
@@ -85,9 +95,13 @@ COMMANDS = frozenset({
     "launchApp", "stopApp", "openLink", "tapOn", "longPressOn", "inputText", "eraseText",
     "pressKey", "scroll", "scrollUntilVisible", "swipe", "hideKeyboard", "waitFor", "waitUntil",
     "waitForAnimationToEnd", "assertVisible", "assertNotVisible", "copyTextFrom", "setClipboard",
-    "takeScreenshot", "notify", "runFlow", "repeat", "retry", "log", "setResult", "nextRun",
-    "ask", "defineVariables",
+    "takeScreenshot", "notify", "runFlow", "runTask", "repeat", "retry", "log", "setResult", "nextRun",
+    "ask", "defineVariables", "waitForNotification",
+    "getClipboard", "setVolume", "setRinger", "flashlight", "clearNotifications",
+    "mediaKey", "wait",
 })
+
+MAX_WAIT_MS = 3_600_000
 
 SELECTOR_KEYS = frozenset({
     "text", "id", "desc", "class", "package", "index", "enabled", "checked", "selected",
@@ -107,8 +121,14 @@ PRESS_KEYS = frozenset({"back", "home", "recents", "enter", "notifications", "qu
 DIRECTIONS = frozenset({"up", "down", "left", "right"})
 LOG_LEVELS = frozenset({"debug", "info", "warn", "error"})
 ASK_KINDS = frozenset({"confirm", "text", "choice"})
+VOLUME_STREAMS = frozenset({"music", "ring", "notification", "alarm"})
+RINGER_MODES = frozenset({"normal", "silent", "vibrate"})
+MEDIA_KEYS = frozenset({"play_pause", "play", "pause", "next", "previous", "stop"})
 
 DEFAULT_TIMEOUT_S = 10.0
+MAX_CLEARED = 100  # INT-G1: one clearNotifications step dismisses at most this many
+TASK_WAIT_S = 60.0  # INT-A: how long runTask waits for the other task when the step has no timeout
+NOTIFICATION_WAIT_SLICE_MS = 60_000  # INT-N6b: one broker wait for a notification, so pause/cancel are seen between slices
 MAX_WHILE_ITERATIONS = 10_000
 MAX_FLOW_DEPTH = 8
 RETRY_BACKOFF_MS_DEFAULT = 500
@@ -317,6 +337,14 @@ def _v_open_link(body: dict, step: dict, where: str) -> None:
     _reject(body, {"url", "package"} | MODIFIER_KEYS, where)
 
 
+def _v_wait_for_notification(body: dict, step: dict, where: str) -> None:
+    # INT-N6b: no `into` on purpose: the step is a signal, it does not copy what the notification says.
+    _require_str(body, "package", where)
+    if body.get("contains") is not None:
+        _require_str(body, "contains", where)
+    _reject(body, {"package", "contains"} | MODIFIER_KEYS, where)
+
+
 def _v_input_text(body: dict, step: dict, where: str) -> None:
     if "into" not in body:
         _die(f"{where}: inputText needs an `into` selector (the broker acts on explicit targets)")
@@ -347,9 +375,32 @@ def _v_scroll(body: dict, step: dict, where: str) -> None:
     _reject(body, {"direction"} | MODIFIER_KEYS, where)
 
 
+# INT-M1: a point of a swipe may also be a share of the screen ("50%"), so a flow does not depend on one phone's size.
+_SCREEN_SHARE_RE = _re.compile(r"([0-9]{1,3}(?:\.[0-9]{1,2})?)%")
+
+
+def _screen_share(value: Any) -> float | None:
+    """The share (0 to 100) that a string such as "50%" or "12.5%" stands for, else None."""
+    if not isinstance(value, str):
+        return None
+    match = _SCREEN_SHARE_RE.fullmatch(value)
+    if match is None:
+        return None
+    share = float(match.group(1))
+    return share if share <= 100 else None
+
+
+def _share_pixel(share: float, extent: int) -> int:
+    """The pixel that share of a side points at; never past the last one."""
+    return max(0, min(int(share * extent / 100), extent - 1))
+
+
 def _v_swipe(body: dict, step: dict, where: str) -> None:
     for key in ("x1", "y1", "x2", "y2"):
-        _require_int(body, key, where)
+        value = body.get(key)
+        pixels = isinstance(value, int) and not isinstance(value, bool) and value >= 0
+        if not pixels and _screen_share(value) is None:
+            _die(f'{where}: {key} must be an integer >= 0 or a share of the screen from "0%" to "100%"')
     if body.get("duration") is not None:
         _require_int(body, "duration", where, minimum=0)
     _reject(body, {"x1", "y1", "x2", "y2", "duration"} | MODIFIER_KEYS, where)
@@ -379,6 +430,55 @@ def _v_set_clipboard(body: dict, step: dict, where: str) -> None:
     if not isinstance(body.get("secret", False), bool):
         _die(f"{where}: secret must be a boolean")
     _reject(body, {"text", "secret"} | MODIFIER_KEYS, where)
+
+
+def _v_get_clipboard(body: dict, step: dict, where: str) -> None:
+    _require_str(body, "into", where)
+    _reject(body, {"into"} | MODIFIER_KEYS, where)
+
+
+def _v_set_volume(body: dict, step: dict, where: str) -> None:
+    percent = body.get("percent")
+    if isinstance(percent, bool) or not isinstance(percent, int) or not 0 <= percent <= 100:
+        _die(f"{where}: percent must be a whole number from 0 to 100")
+    if body.get("stream") is not None:
+        _require_str(body, "stream", where)
+        if body["stream"] not in VOLUME_STREAMS:
+            _die(f"{where}: stream must be one of {sorted(VOLUME_STREAMS)}")
+    _reject(body, {"percent", "stream"} | MODIFIER_KEYS, where)
+
+
+def _v_set_ringer(body: dict, step: dict, where: str) -> None:
+    _require_str(body, "mode", where)
+    if body["mode"] not in RINGER_MODES:
+        _die(f"{where}: mode must be one of {sorted(RINGER_MODES)}")
+    _reject(body, {"mode"} | MODIFIER_KEYS, where)
+
+
+def _v_flashlight(body: dict, step: dict, where: str) -> None:
+    if not isinstance(body.get("on"), bool):
+        _die(f"{where}: on must be true or false")
+    _reject(body, {"on"} | MODIFIER_KEYS, where)
+
+
+def _v_media_key(body: dict, step: dict, where: str) -> None:
+    _require_str(body, "key", where)
+    if body["key"] not in MEDIA_KEYS:
+        _die(f"{where}: key must be one of {sorted(MEDIA_KEYS)}")
+    _reject(body, {"key"} | MODIFIER_KEYS, where)
+
+
+def _v_wait(body: dict, step: dict, where: str) -> None:
+    value = body.get("duration")
+    whole = isinstance(value, int) and not isinstance(value, bool)
+    if not whole or not 0 <= value <= MAX_WAIT_MS:
+        _die(f"{where}: duration must be a whole number of milliseconds from 0 to {MAX_WAIT_MS}")
+    _reject(body, {"duration"} | MODIFIER_KEYS, where)
+
+
+def _v_clear_notifications(body: dict, step: dict, where: str) -> None:
+    _require_str(body, "package", where)
+    _reject(body, {"package"} | MODIFIER_KEYS, where)
 
 
 def _v_take_screenshot(body: dict, step: dict, where: str) -> None:
@@ -441,6 +541,21 @@ def _v_define_variables(body: dict, step: dict, where: str) -> None:
         _die(f"{where}: variable name(s) {reserved} are reserved modifiers")
 
 
+def _v_run_task(body: dict, step: dict, where: str) -> None:
+    _require_str(body, "task", where)
+    if "${" in body["task"]:
+        _die(f"{where}: task must be a fixed task id (no variables), so the permission review can list it")
+    if "args" in body:
+        if not isinstance(body["args"], dict):
+            _die(f"{where}: args must be an object")
+        for name, value in body["args"].items():
+            if not isinstance(value, (str, int, float)):  # bool is an int; None and containers are not plain values
+                _die(f"{where}: args.{name} must be text, a number or true/false")
+    if "into" in body:
+        _require_str(body, "into", where)
+    _reject(body, {"task", "args", "into"} | MODIFIER_KEYS, where)
+
+
 def _v_run_flow(body: dict, step: dict, where: str) -> None:
     _require_str(body, "file", where)
     if body.get("env") is not None:
@@ -498,6 +613,7 @@ _VALIDATORS = {
     "waitFor": _validate_selector_command(SELECTOR_KEYS | MODIFIER_KEYS),
     "waitUntil": _v_wait_until,
     "waitForAnimationToEnd": _v_wait_animation,
+    "waitForNotification": _v_wait_for_notification,
     "assertVisible": _validate_selector_command(SELECTOR_KEYS | MODIFIER_KEYS),
     "assertNotVisible": _validate_selector_command(SELECTOR_KEYS | MODIFIER_KEYS),
     "copyTextFrom": _v_copy_text,
@@ -505,6 +621,7 @@ _VALIDATORS = {
     "takeScreenshot": _v_take_screenshot,
     "notify": _v_notify,
     "runFlow": _v_run_flow,
+    "runTask": _v_run_task,
     "repeat": _v_repeat,
     "retry": _v_retry,
     "log": _v_log,
@@ -512,6 +629,13 @@ _VALIDATORS = {
     "nextRun": _v_next_run,
     "ask": _v_ask,
     "defineVariables": _v_define_variables,
+    "getClipboard": _v_get_clipboard,
+    "setVolume": _v_set_volume,
+    "setRinger": _v_set_ringer,
+    "flashlight": _v_flashlight,
+    "clearNotifications": _v_clear_notifications,
+    "mediaKey": _v_media_key,
+    "wait": _v_wait,
 }
 
 # Commands whose body IS a selector plus modifiers (the executor splits the two apart).
@@ -1142,11 +1266,17 @@ def _x_stop_app(step: dict, scope: Scope, ex: Exec, state: dict, label: str) -> 
 
 
 def _x_open_link(step: dict, scope: Scope, ex: Exec, state: dict, label: str) -> None:
+    # INT-N4a: a link goes through device.intent. It used to call device.app launch with a `uri`, but that method
+    # reads only `package`, so a link naming an app opened the app's home screen and a link without one failed with
+    # INVALID_ARGS. Without an app: open_url (http and https only). With an app: a VIEW start_activity aimed at that
+    # package, which the grant must list under `packages`. Neither waits for the page to appear.
     url = _arg_str(step, "url", scope, label)
-    args: dict[str, Any] = {"uri": url}
-    if "package" in step["body"]:
-        args["package"] = _arg_str(step, "package", scope, label)
-    _call(ex, "device.app", "launch", args, label)
+    if "package" not in step["body"]:
+        _call(ex, "device.intent", "open_url", {"url": url}, label)
+        return
+    package = _arg_str(step, "package", scope, label)
+    _call(ex, "device.intent", "start_activity",
+          {"action": "android.intent.action.VIEW", "component": package, "data": url}, label)
 
 
 def _x_tap_on(step: dict, scope: Scope, ex: Exec, state: dict, label: str) -> None:
@@ -1166,7 +1296,8 @@ def _x_long_press_on(step: dict, scope: Scope, ex: Exec, state: dict, label: str
     wire = _selector_wire(step, scope, label)
     if _arg_bool(step, "waitToSettle", label):
         _call(ex, "device.ui", "wait_for_settle", {}, label)
-    _call(ex, "device.ui", "long_click", {"target": {"selector": wire}}, label, selector=wire)
+    _call(ex, "device.ui", "long_click",
+          {"target": {"selector": wire}, "timeout_ms": _timeout_ms(step)}, label, selector=wire)
 
 
 def _x_input_text(step: dict, scope: Scope, ex: Exec, state: dict, label: str) -> None:
@@ -1175,13 +1306,15 @@ def _x_input_text(step: dict, scope: Scope, ex: Exec, state: dict, label: str) -
     wire = selector_from_flow(step["body"]["into"], f"{label}: into")
     wire = _resolve_selector_labels(wire, scope)
     _call(ex, "device.ui", "set_text",
-          {"target": {"selector": wire}, "text": text, "secret": secret}, label, selector=wire)
+          {"target": {"selector": wire}, "text": text, "secret": secret, "timeout_ms": _timeout_ms(step)},
+          label, selector=wire)
 
 
 def _x_erase_text(step: dict, scope: Scope, ex: Exec, state: dict, label: str) -> None:
     wire = selector_from_flow(step["body"]["into"], f"{label}: into")
     wire = _resolve_selector_labels(wire, scope)
-    _call(ex, "device.ui", "set_text", {"target": {"selector": wire}, "text": "", "secret": False},
+    _call(ex, "device.ui", "set_text",
+          {"target": {"selector": wire}, "text": "", "secret": False, "timeout_ms": _timeout_ms(step)},
           label, selector=wire)
 
 
@@ -1213,7 +1346,12 @@ def _x_scroll_until_visible(step: dict, scope: Scope, ex: Exec, state: dict, lab
 
 def _x_swipe(step: dict, scope: Scope, ex: Exec, state: dict, label: str) -> None:
     body = step["body"]
-    args: dict[str, Any] = {key: body[key] for key in ("x1", "y1", "x2", "y2")}
+    width, height = ex.viewport
+    args: dict[str, Any] = {}
+    for key in ("x1", "y1", "x2", "y2"):
+        share = _screen_share(body[key])
+        extent = width if key.startswith("x") else height
+        args[key] = body[key] if share is None else _share_pixel(share, extent)
     if body.get("duration") is not None:
         args["duration_ms"] = body["duration"]
     _call(ex, "device.ui", "swipe", args, label)
@@ -1252,6 +1390,43 @@ def _x_wait_animation(step: dict, scope: Scope, ex: Exec, state: dict, label: st
         raise StepFailure("TIMEOUT", "animation did not settle in time", retryable=True, label=label)
 
 
+def _x_wait_for_notification(step: dict, scope: Scope, ex: Exec, state: dict, label: str) -> None:
+    """INT-N6b: waits for a notification from one app (optionally mentioning some words) that is newer than anything
+    the app already had in the shade when the step began; without that, a "Your video is ready" left over from
+    yesterday would end the wait at once. The starting point comes from the device (the newest arrival time among the
+    app's current notifications), so the reference needs no clock. One broker wait lasts at most
+    NOTIFICATION_WAIT_SLICE_MS; the step's `timeout` (default 10 s) is the total. A signal only: nothing the
+    notification says is kept."""
+    package = _arg_str(step, "package", scope, label)
+    words = _arg_str(step, "contains", scope, label, required=False, allow_empty=True)
+    words = words.strip() or None if words is not None else None
+    existing = _call(ex, "device.notifications", "list", {"package": package}, label)
+    stamps = [n["posted_at_ms"] for n in (existing.get("notifications") or [])
+              if isinstance(n, dict) and isinstance(n.get("posted_at_ms"), int)
+              and not isinstance(n.get("posted_at_ms"), bool)]
+    newest = max(stamps) if stamps else None
+    remaining = _timeout_ms(step)
+    while True:
+        slice_ms = min(remaining, NOTIFICATION_WAIT_SLICE_MS)
+        args: dict[str, Any] = {"package": package}
+        if words is not None:
+            args["contains"] = words
+        if newest is not None:
+            args["since_ms"] = newest + 1
+        args["timeout_ms"] = slice_ms
+        try:
+            _call(ex, "device.notifications", "wait_for", args, label)
+            return
+        except StepFailure as exc:
+            if exc.code != "TIMEOUT":
+                raise
+        remaining -= slice_ms
+        if remaining <= 0:
+            break
+        ex.check()
+    raise StepFailure("TIMEOUT", "no matching notification arrived in time", retryable=True, label=label)
+
+
 def _x_assert_visible(step: dict, scope: Scope, ex: Exec, state: dict, label: str) -> None:
     wire = _selector_wire(step, scope, label)
     if not _find(ex, wire, 1, label):
@@ -1285,7 +1460,55 @@ def _x_copy_text_from(step: dict, scope: Scope, ex: Exec, state: dict, label: st
 def _x_set_clipboard(step: dict, scope: Scope, ex: Exec, state: dict, label: str) -> None:
     secret = _arg_bool(step, "secret", label)
     text = _secret_resolved(step["body"]["text"], scope, label, allow_secrets=secret)
-    _call(ex, "device.ime", "clipboard_set", {"text": text}, label)
+    # INT-G1: the system clipboard always accepts a write; the keyboard route needed the AutoHost keyboard switched on.
+    _call(ex, "device.clipboard", "set", {"text": text}, label)
+
+
+def _x_get_clipboard(step: dict, scope: Scope, ex: Exec, state: dict, label: str) -> None:
+    """INT-G1: keeps what is on the clipboard under `into`. Android lets only the keyboard read it while another app is
+    in front, so this goes through the AutoHost keyboard; an empty clipboard gives an empty text."""
+    out = _call(ex, "device.ime", "clipboard_get", {}, label)
+    text = out.get("text")
+    scope.env[step["body"]["into"]] = text if isinstance(text, str) else ""
+
+
+def _x_set_volume(step: dict, scope: Scope, ex: Exec, state: dict, label: str) -> None:
+    """INT-G1: one volume to a percentage of its range (the phone's audio capability reads `level` as 0 to 100)."""
+    body = step["body"]
+    _call(ex, "device.audio", "volume", {"stream": body.get("stream") or "music", "level": body["percent"]}, label)
+
+
+def _x_set_ringer(step: dict, scope: Scope, ex: Exec, state: dict, label: str) -> None:
+    _call(ex, "device.audio", "ringer", {"mode": step["body"]["mode"]}, label)
+
+
+def _x_flashlight(step: dict, scope: Scope, ex: Exec, state: dict, label: str) -> None:
+    _call(ex, "device.audio", "flashlight", {"on": step["body"]["on"]}, label)
+
+
+def _x_wait(step: dict, scope: Scope, ex: Exec, state: dict, label: str) -> None:
+    ex.sleep(step["body"]["duration"] / 1000.0)
+
+
+def _x_media_key(step: dict, scope: Scope, ex: Exec, state: dict, label: str) -> None:
+    """INT-G2: one media button. The phone answers that the key was sent, not that a player reacted."""
+    _call(ex, "device.audio", "media_key", {"key": step["body"]["key"]}, label)
+
+
+def _x_clear_notifications(step: dict, scope: Scope, ex: Exec, state: dict, label: str) -> None:
+    """INT-G1: dismisses what one app has in the notification list now (ongoing ones stay): the list, then each id the
+    phone gave. Nothing the notifications say is kept; the run's device.notifications grant decides which apps it may see."""
+    package = _arg_str(step, "package", scope, label)
+    shown = _call(ex, "device.notifications", "list", {"package": package, "include_ongoing": False}, label)
+    ids = [n["id"] for n in (shown.get("notifications") or []) if isinstance(n, dict) and isinstance(n.get("id"), str)]
+    for notification_id in ids[:MAX_CLEARED]:
+        try:
+            _call(ex, "device.notifications", "dismiss", {"id": notification_id}, label)
+        except StepFailure as exc:
+            # One that went away between the list and now (replaced, or swiped by the person) is what clearing wants.
+            # Any other refusal, such as the phone saying no, still ends the step with the phone's own code.
+            if exc.code != "NOT_FOUND":
+                raise
 
 
 def _x_take_screenshot(step: dict, scope: Scope, ex: Exec, state: dict, label: str) -> None:
@@ -1334,6 +1557,63 @@ def _x_set_result(step: dict, scope: Scope, ex: Exec, state: dict, label: str) -
     code = _arg_str(step, "code", scope, label)
     data = resolve_value(step["body"].get("data") or {}, scope)
     state["result"] = {"code": code, "data": data}
+
+
+def _x_run_task(step: dict, scope: Scope, ex: Exec, state: dict, label: str) -> None:
+    """INT-A: run another task (a macro, a flow or a Python script) and wait for it (the `tasks.run` broker call).
+
+    The target must be in this task's `tasks.run` grant. `args` reach a flow only through the names its own `env`
+    block declares (INT-B). With `into`, the variable holds what came back even when the step then fails.
+    """
+    task = _arg_str(step, "task", scope, label)
+    args = resolve_value(step["body"].get("args") or {}, scope)
+    for name, value in args.items():
+        if not isinstance(value, (str, int, float)):
+            raise StepFailure("INVALID_ARGS", f"{label}: args.{name} must be text, a number or true/false",
+                              label=label)
+    call_args: dict[str, Any] = {"task": task, "timeout_ms": _timeout_ms(step, TASK_WAIT_S)}
+    if args:
+        call_args["args"] = args
+    out = _call(ex, "tasks.run", "run", call_args, label)
+    status = out.get("status") if isinstance(out.get("status"), str) else ""
+    into = step["body"].get("into")
+    if into is not None:
+        scope.env[into] = _task_answer(out, status)
+    if status == "SUCCEEDED":
+        return
+    if status == "RUNNING":
+        raise StepFailure("TIMEOUT", f"{label}: task '{task}' was still running when the wait ended",
+                          retryable=True, label=label)
+    if status == "CANCELLED":
+        raise StepFailure("CANCELLED", f"{label}: task '{task}' was cancelled", label=label)
+    raise StepFailure("INTERNAL", f"{label}: task '{task}' ended {status or 'without a status'}", label=label)
+
+
+def _task_answer(out: dict, status: str) -> dict:
+    """What `into` holds after a runTask: {status, run_id, code, data, text}, every field always present.
+
+    `code` and `data` come from the child's setResult (the host hands them back as JSON text); a child that
+    answered with plain text, or with nothing, leaves them empty and the plain text in `text`.
+    """
+    text = out.get("result") if isinstance(out.get("result"), str) else None
+    decoded: Any = None
+    if text is not None:
+        try:
+            decoded = _json.loads(text)
+        except ValueError:
+            decoded = None
+    if not isinstance(decoded, dict):
+        decoded = {}
+    code = decoded.get("code")
+    data = decoded.get("data")
+    run_id = out.get("run_id")
+    return {
+        "status": status,
+        "run_id": run_id if isinstance(run_id, str) else "",
+        "code": code if isinstance(code, str) else "",
+        "data": data if isinstance(data, dict) else {},
+        "text": text or "",
+    }
 
 
 def _x_next_run(step: dict, scope: Scope, ex: Exec, state: dict, label: str) -> None:
@@ -1428,6 +1708,7 @@ _EXECUTORS = {
     "waitFor": _x_wait_for,
     "waitUntil": _x_wait_until,
     "waitForAnimationToEnd": _x_wait_animation,
+    "waitForNotification": _x_wait_for_notification,
     "assertVisible": _x_assert_visible,
     "assertNotVisible": _x_assert_not_visible,
     "copyTextFrom": _x_copy_text_from,
@@ -1435,6 +1716,7 @@ _EXECUTORS = {
     "takeScreenshot": _x_take_screenshot,
     "notify": _x_notify,
     "runFlow": _x_run_flow,
+    "runTask": _x_run_task,
     "repeat": _x_repeat,
     "retry": _x_retry,
     "log": _x_log,
@@ -1442,4 +1724,11 @@ _EXECUTORS = {
     "nextRun": _x_next_run,
     "ask": _x_ask,
     "defineVariables": _x_define_variables,
+    "getClipboard": _x_get_clipboard,
+    "setVolume": _x_set_volume,
+    "setRinger": _x_set_ringer,
+    "flashlight": _x_flashlight,
+    "clearNotifications": _x_clear_notifications,
+    "mediaKey": _x_media_key,
+    "wait": _x_wait,
 }

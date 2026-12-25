@@ -1,6 +1,7 @@
 package app.autohost.runtime.agent
 
 import app.autohost.core.common.AhResult
+import app.autohost.core.llm.ChatImage
 import app.autohost.core.llm.ChatMessage
 import app.autohost.core.llm.ChatRequest
 import app.autohost.core.llm.ChatResponse
@@ -30,7 +31,12 @@ class AgentLoopTest {
     // -- fakes -----------------------------------------------------------------------------------
 
     private sealed interface FakeTurn {
-        class Resp(val text: String? = null, val calls: List<ToolCall> = emptyList()) : FakeTurn
+        class Resp(
+            val text: String? = null,
+            val calls: List<ToolCall> = emptyList(),
+            /** null = the provider sent no usage, so the budget estimates from the prompt (INT-V2's picture cost test). */
+            val usage: Usage? = Usage(20, 10, 30, estimated = false),
+        ) : FakeTurn
         class Err(val error: LlmError) : FakeTurn
     }
 
@@ -49,7 +55,7 @@ class AgentLoopTest {
                         text = turn.text,
                         toolCalls = turn.calls,
                         finishReason = if (turn.calls.isEmpty()) FinishReason.STOP else FinishReason.TOOL_CALLS,
-                        usage = Usage(20, 10, 30, estimated = false),
+                        usage = turn.usage,
                         latencyMs = 5,
                         attempts = 1,
                     ),
@@ -68,9 +74,23 @@ class AgentLoopTest {
     private class FakePipeline : AgentLoop.ToolExecutor {
         val calls = mutableListOf<Pair<ToolCall, AgentLoop.TurnContext>>()
         var result: JsonObject = okResult()
+
+        /** INT-V2: the picture a call (by its id) makes; the loop takes it right after that call ran. */
+        val pictureFor = mutableMapOf<String, ChatImage>()
+        var takes = 0
+        private var pending: ChatImage? = null
+
         override suspend fun execute(call: ToolCall, ctx: AgentLoop.TurnContext): JsonObject {
             calls.add(call to ctx)
+            pending = pictureFor[call.id]
             return result
+        }
+
+        override fun takeImage(): ChatImage? {
+            takes++
+            val picture = pending
+            pending = null
+            return picture
         }
 
         companion object {
@@ -159,13 +179,93 @@ class AgentLoopTest {
         assertEquals("ui_click", pipeline.calls[0].first.name)
         // the second request's history holds BOTH tool results; the extra's says ONE_ACTION_PER_TURN
         val turn2Messages = llm.requests[1].messages
-        val toolContents = turn2Messages.filterIsInstance<ChatMessage.Tool>().map { it.content }
-        assertEquals(2, toolContents.size)
-        assertTrue(toolContents[1].contains("ONE_ACTION_PER_TURN"))
+        val toolMessages = turn2Messages.filterIsInstance<ChatMessage.Tool>()
+        assertEquals(2, toolMessages.size)
+        // matched by call id (the order of tool messages is not part of the contract)
+        val extraResult = toolMessages.single { it.toolCallId == "b" }
+        assertTrue(extraResult.content.contains("ONE_ACTION_PER_TURN"))
+        assertTrue(!toolMessages.single { it.toolCallId == "a" }.content.contains("ONE_ACTION_PER_TURN"))
     }
 
     @Test
-    fun `given a turn without tool calls when run then the nudge is injected; the second empty turn counts as a failure`() = runBlocking {
+    fun `given a tool call that carries the provider's extra content when the loop goes on then the next request sends it back unchanged`() = runBlocking {
+        val extra = buildJsonObject { put("google", buildJsonObject { put("thought_signature", "SIG-A") }) }
+        val llm = FakeLlm(
+            listOf(
+                FakeTurn.Resp(calls = listOf(call("ui_click", id = "a").copy(extraContent = extra))),
+                FakeTurn.Resp(calls = listOf(call("finish", """{"summary":"done"}"""))),
+            ),
+        )
+        val outcome = loop(llm).run("tap the button")
+        assertTrue(outcome is AgentLoop.Outcome.Succeeded)
+        // INT-A10: Gemini 3 and 4 answer HTTP 400 when the signature of the previous step's first call is not returned
+        val assistant = llm.requests[1].messages.filterIsInstance<ChatMessage.Assistant>().single()
+        assertEquals(extra, assistant.toolCalls.single().extraContent)
+    }
+
+    @Test
+    fun `given tool calls with a blank id when the loop goes on then each gets its own id on its call and on its result (INT-A16)`() = runBlocking {
+        val pipeline = FakePipeline()
+        val llm = FakeLlm(
+            listOf(
+                FakeTurn.Resp(calls = listOf(call("ui_click", id = ""), call("ui_set_text", """{"ref":"[1]","text":"x"}""", id = ""))),
+                FakeTurn.Resp(calls = listOf(call("finish", """{"summary":"done"}"""))),
+            ),
+        )
+        val outcome = loop(llm, pipeline = pipeline).run("tap the button")
+        assertTrue(outcome is AgentLoop.Outcome.Succeeded)
+        val sent = llm.requests[1].messages
+        val callIds = sent.filterIsInstance<ChatMessage.Assistant>().single().toolCalls.map { it.id }
+        assertEquals(2, callIds.size)
+        assertTrue(callIds.all { it.isNotBlank() })
+        assertEquals(2, callIds.toSet().size)
+        // every call has exactly one result, matched by the id the call went out with
+        val results = sent.filterIsInstance<ChatMessage.Tool>()
+        assertEquals(callIds.toSet(), results.map { it.toolCallId }.toSet())
+        assertEquals(2, results.size)
+        assertTrue(results.single { it.toolCallId == callIds[1] }.content.contains("ONE_ACTION_PER_TURN"))
+        assertTrue(!results.single { it.toolCallId == callIds[0] }.content.contains("ONE_ACTION_PER_TURN"))
+        // and the call that ran is the first one, under that same id
+        assertEquals(callIds[0], pipeline.calls.single().first.id)
+    }
+
+    @Test
+    fun `given two calls that share one id when the loop goes on then the repeat gets another id and the first is kept (INT-A16)`() = runBlocking {
+        val llm = FakeLlm(
+            listOf(
+                FakeTurn.Resp(calls = listOf(call("ui_click", id = "dup"), call("ui_set_text", """{"ref":"[1]","text":"x"}""", id = "dup"))),
+                FakeTurn.Resp(calls = listOf(call("finish", """{"summary":"done"}"""))),
+            ),
+        )
+        val outcome = loop(llm).run("tap the button")
+        assertTrue(outcome is AgentLoop.Outcome.Succeeded)
+        val sent = llm.requests[1].messages
+        val callIds = sent.filterIsInstance<ChatMessage.Assistant>().single().toolCalls.map { it.id }
+        assertEquals("dup", callIds[0])
+        assertTrue(callIds[1].isNotBlank() && callIds[1] != "dup")
+        assertEquals(callIds.toSet(), sent.filterIsInstance<ChatMessage.Tool>().map { it.toolCallId }.toSet())
+    }
+
+    @Test
+    fun `given a blank id on two different turns when the loop goes on then the two turns never share an id (INT-A16)`() = runBlocking {
+        val llm = FakeLlm(
+            listOf(
+                FakeTurn.Resp(calls = listOf(call("ui_click", id = ""))),
+                FakeTurn.Resp(calls = listOf(call("ui_click", id = ""))),
+                FakeTurn.Resp(calls = listOf(call("finish", """{"summary":"done"}"""))),
+            ),
+        )
+        val outcome = loop(llm).run("tap the button twice")
+        assertTrue(outcome is AgentLoop.Outcome.Succeeded)
+        val ids = llm.requests[2].messages.filterIsInstance<ChatMessage.Assistant>().flatMap { it.toolCalls }.map { it.id }
+        assertEquals(2, ids.size)
+        assertTrue(ids.all { it.isNotBlank() })
+        assertEquals(2, ids.toSet().size)
+        assertEquals(ids.toSet(), llm.requests[2].messages.filterIsInstance<ChatMessage.Tool>().map { it.toolCallId }.toSet())
+    }
+
+    @Test
+    fun `given a turn without tool calls when run then the nudge is injected and the second empty turn counts as a failure`() = runBlocking {
         val llm = FakeLlm(
             listOf(
                 FakeTurn.Resp(text = "let me think"),
@@ -267,9 +367,10 @@ class AgentLoopTest {
         val observer = FakeObserver(snapshot("v1"), snapshot("v2"), snapshot("v3"), snapshot("v4"))
         val llm = FakeLlm(
             listOf(
-                FakeTurn.Resp(calls = listOf(call("ui_click", id = "c1"))),
-                FakeTurn.Resp(calls = listOf(call("ui_click", id = "c2"))),
-                FakeTurn.Resp(calls = listOf(call("ui_click", id = "c3"))),
+                // distinct args per click: three IDENTICAL clicks would stop the run (AGENT_STUCK)
+                FakeTurn.Resp(calls = listOf(call("ui_click", """{"ref":"[1]","n":"1"}""", id = "c1"))),
+                FakeTurn.Resp(calls = listOf(call("ui_click", """{"ref":"[1]","n":"2"}""", id = "c2"))),
+                FakeTurn.Resp(calls = listOf(call("ui_click", """{"ref":"[1]","n":"3"}""", id = "c3"))),
                 FakeTurn.Resp(calls = listOf(call("finish", """{"summary":"done"}"""))),
             ),
         )
@@ -335,5 +436,98 @@ class AgentLoopTest {
         assertEquals(0, pipeline.calls.size)
         val toolMsg = llm.requests[1].messages.filterIsInstance<ChatMessage.Tool>().first()
         assertTrue(toolMsg.content.contains("unknown tool"))
+    }
+
+    // -- INT-V2 (ADR-106): a picture of the screen rides in a message of its own ---------------------------------------
+
+    private fun picturesIn(messages: List<ChatMessage>): List<ChatMessage.User> =
+        messages.filterIsInstance<ChatMessage.User>().filter { it.images.isNotEmpty() }
+
+    @Test
+    fun `given a call that made a picture when the loop goes on then the next request carries it right after the tool result, and the request after that does not`() = runBlocking {
+        val shot = ChatImage("image/jpeg", "QUJD")
+        val pipeline = FakePipeline()
+        pipeline.pictureFor["s1"] = shot
+        val llm = FakeLlm(
+            listOf(
+                FakeTurn.Resp(calls = listOf(call("ui_screenshot", "{}", id = "s1"))),
+                FakeTurn.Resp(calls = listOf(call("ui_click", id = "c2"))),
+                FakeTurn.Resp(calls = listOf(call("finish", """{"summary":"done"}"""))),
+            ),
+        )
+        val outcome = loop(llm, pipeline = pipeline).run("look at the video")
+        assertTrue(outcome is AgentLoop.Outcome.Succeeded)
+        // the call right after the picture sees it once, in a message of its own that comes after the tool result
+        val second = llm.requests[1].messages
+        val shown = picturesIn(second).single()
+        assertEquals(listOf(shot), shown.images)
+        assertTrue(shown.text.startsWith(AgentLoop.UNTRUSTED_PICTURE_OPEN))
+        assertTrue("right after the tool result", second[second.indexOf(shown) - 1] is ChatMessage.Tool)
+        // the picture never rode in the tool result's text
+        assertTrue(second.filterIsInstance<ChatMessage.Tool>().none { it.content.contains(shot.base64) })
+        // once the model has acted the picture is old: gone, with a one-line note in its place
+        val third = llm.requests[2].messages
+        assertTrue(picturesIn(third).isEmpty())
+        assertTrue(third.filterIsInstance<ChatMessage.User>().any { it.text.contains("earlier picture") })
+    }
+
+    @Test
+    fun `given two pictures in a row when the loop goes on then only the newest is sent`() = runBlocking {
+        val first = ChatImage("image/jpeg", "QUJD")
+        val newest = ChatImage("image/png", "REVG")
+        val pipeline = FakePipeline()
+        pipeline.pictureFor["s1"] = first
+        pipeline.pictureFor["s2"] = newest
+        val llm = FakeLlm(
+            listOf(
+                FakeTurn.Resp(calls = listOf(call("ui_screenshot", "{}", id = "s1"))),
+                FakeTurn.Resp(calls = listOf(call("ui_screenshot", "{}", id = "s2"))),
+                FakeTurn.Resp(calls = listOf(call("finish", """{"summary":"done"}"""))),
+            ),
+        )
+        val outcome = loop(llm, pipeline = pipeline).run("look twice")
+        assertTrue(outcome is AgentLoop.Outcome.Succeeded)
+        assertEquals(listOf(first), picturesIn(llm.requests[1].messages).single().images)
+        assertEquals(listOf(newest), picturesIn(llm.requests[2].messages).single().images)
+    }
+
+    @Test
+    fun `given a call to a tool that does not exist when the loop goes on then the executor is never asked for a picture`() = runBlocking {
+        val pipeline = FakePipeline()
+        pipeline.pictureFor["x1"] = ChatImage("image/jpeg", "QUJD")
+        val llm = FakeLlm(
+            listOf(
+                FakeTurn.Resp(calls = listOf(call("ui_teleport", "{}", id = "x1"))),
+                FakeTurn.Resp(calls = listOf(call("finish", """{"summary":"done"}"""))),
+            ),
+        )
+        loop(llm, pipeline = pipeline).run("go")
+        assertEquals(0, pipeline.takes)
+        assertTrue(picturesIn(llm.requests[1].messages).isEmpty())
+    }
+
+    /** The tokens a run is charged when the provider sends no usage (so the prompt estimate decides), with or without a picture. */
+    private fun estimatedTokens(withPicture: Boolean): Long = runBlocking {
+        val budget = RunBudget(RunBudget.Limits(20, 600_000, 40, 400_000, 50, maxOutputTokens = 256)) { 0 }
+        val pipeline = FakePipeline()
+        if (withPicture) pipeline.pictureFor["a1"] = ChatImage("image/jpeg", "QUJD")
+        val llm = FakeLlm(
+            listOf(
+                FakeTurn.Resp(calls = listOf(call("ui_click", id = "a1")), usage = null),
+                FakeTurn.Resp(calls = listOf(call("ui_click", id = "a2")), usage = null),
+                FakeTurn.Resp(calls = listOf(call("finish", """{"summary":"done"}""")), usage = null),
+            ),
+        )
+        loop(llm, pipeline = pipeline, budget = budget).run("go")
+        budget.tokensUsed
+    }
+
+    @Test
+    fun `given a picture when the budget estimates the prompt then the picture costs a flat amount while the model is shown it and nothing after`() {
+        val flat = AgentLoop.IMAGE_PROMPT_CHARS / 4
+        val extra = estimatedTokens(withPicture = true) - estimatedTokens(withPicture = false)
+        // at least one picture's worth, and nowhere near two (an old picture is no longer sent, so it adds only its few words)
+        assertTrue("extra=$extra", extra >= flat)
+        assertTrue("extra=$extra", extra < flat + 200)
     }
 }

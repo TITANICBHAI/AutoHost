@@ -1,12 +1,15 @@
 package app.autohost.core.llm
 
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -111,6 +114,79 @@ class ChatCodecTest {
         assertEquals("{not json", response.toolCalls[0].argumentsJson)
     }
 
+    // ---- INT-A10: a provider's per-call extras (Gemini 3's thought signature) go back unchanged --------------------
+
+    private val geminiBody = """{"choices":[{"message":{"role":"assistant","tool_calls":[
+        {"id":"function-call-1","type":"function","function":{"name":"ui_click","arguments":"{}"},
+         "extra_content":{"google":{"thought_signature":"SIG-A"}}},
+        {"id":"function-call-2","type":"function","function":{"name":"ui_scroll","arguments":"{}"}}]},"finish_reason":"tool_calls"}]}"""
+
+    @Test
+    fun `given a Gemini 3 style tool call with a thought signature when decoded then the extra content is kept on that call only`() {
+        val response = ChatCodec.decodeResponse(geminiBody, 1, 1).okOrNull()!!
+        val signature = response.toolCalls[0].extraContent!!["google"]!!.jsonObject["thought_signature"]!!.jsonPrimitive.content
+        assertEquals("SIG-A", signature)
+        assertNull(response.toolCalls[1].extraContent)
+    }
+
+    @Test
+    fun `given decoded tool calls when the next request is encoded then the extra content goes back unchanged on the same call`() {
+        val calls = ChatCodec.decodeResponse(geminiBody, 1, 1).okOrNull()!!.toolCalls
+        val request = ChatRequest(
+            model = "m",
+            messages = listOf(
+                ChatMessage.User("go"),
+                ChatMessage.Assistant(null, calls),
+                ChatMessage.Tool("function-call-1", "ok"),
+                ChatMessage.Tool("function-call-2", "skipped"),
+            ),
+            maxOutputTokens = 10,
+        )
+        val sent = ChatCodec.encodeRequest(request, "max_tokens")["messages"]!!.jsonArray[1].jsonObject["tool_calls"]!!.jsonArray
+        val signature = sent[0].jsonObject["extra_content"]!!.jsonObject["google"]!!.jsonObject["thought_signature"]!!.jsonPrimitive.content
+        assertEquals("SIG-A", signature)
+        assertEquals(setOf("id", "type", "function", "extra_content"), sent[0].jsonObject.keys)
+        // a call that came without extras goes back without any (what every other provider sees is unchanged)
+        assertEquals(setOf("id", "type", "function"), sent[1].jsonObject.keys)
+    }
+
+    @Test
+    fun `given an extra content that is not an object or is far too big when decoded then it is dropped and the call still works`() {
+        val big = "x".repeat(20_000)
+        val body = """{"choices":[{"message":{"tool_calls":[
+            {"id":"a","type":"function","function":{"name":"t1","arguments":"{}"},"extra_content":"just text"},
+            {"id":"b","type":"function","function":{"name":"t2","arguments":"{}"},"extra_content":{"google":{"thought_signature":"$big"}}}]},"finish_reason":"tool_calls"}]}"""
+        val response = ChatCodec.decodeResponse(body, 1, 1).okOrNull()!!
+        assertEquals(listOf("a", "b"), response.toolCalls.map { it.id })
+        assertNull(response.toolCalls[0].extraContent)
+        assertNull(response.toolCalls[1].extraContent)
+    }
+
+    @Test
+    fun `given tool calls with a blank, missing or null id when decoded then they are kept with a blank id (INT-A16)`() {
+        val body = """{"choices":[{"message":{"tool_calls":[
+            {"id":"","type":"function","function":{"name":"t1","arguments":"{}"}},
+            {"type":"function","function":{"name":"t2","arguments":"{}"}},
+            {"id":null,"type":"function","function":{"name":"t3","arguments":"{}"}},
+            {"id":"real","type":"function","function":{"name":"t4","arguments":"{}"}}]},"finish_reason":"tool_calls"}]}"""
+        val response = ChatCodec.decodeResponse(body, 1, 1).okOrNull()!!
+        assertEquals(listOf("t1", "t2", "t3", "t4"), response.toolCalls.map { it.name })
+        assertEquals(listOf("", "", "", "real"), response.toolCalls.map { it.id })
+    }
+
+    @Test
+    fun `given a tool call that names no tool when decoded then it is malformed`() {
+        for (call in listOf(
+            """{"id":"a","type":"function","function":{"arguments":"{}"}}""",
+            """{"id":"a","type":"function","function":{"name":"","arguments":"{}"}}""",
+            """{"id":"a","type":"function","function":{"name":"  ","arguments":"{}"}}""",
+        )) {
+            val body = """{"choices":[{"message":{"tool_calls":[$call]},"finish_reason":"tool_calls"}]}"""
+            val error = ChatCodec.decodeResponse(body, 1, 1).errorOrNull()
+            assertTrue("a call without a name must be malformed: $call", error is LlmError.MalformedResponse)
+        }
+    }
+
     @Test
     fun `given finish_reason length with tool calls when decoded then malformed (truncated arguments)`() {
         val body = """{"choices":[{"message":{"tool_calls":[{"id":"c","type":"function","function":{"name":"t","arguments":"{\"x\":"}}]},"finish_reason":"length"}]}"""
@@ -152,5 +228,66 @@ class ChatCodecTest {
     fun `given a Retry-After header when parsed then milliseconds capped by the policy seam later`() {
         assertEquals(20_000L, ChatCodec.parseRetryAfterMs(mapOf("Retry-After" to "20")))
         assertEquals(null, ChatCodec.parseRetryAfterMs(mapOf("Retry-After" to "later")))
+    }
+
+    // ---- INT-V1: pictures in a user message ------------------------------------------------------
+
+    private fun firstContent(message: ChatMessage): kotlinx.serialization.json.JsonElement {
+        val wire = ChatCodec.encodeRequest(ChatRequest("m", listOf(message), maxOutputTokens = 10), "max_tokens")
+        return wire["messages"]!!.jsonArray[0].jsonObject["content"]!!
+    }
+
+    @Test
+    fun `a user message without pictures keeps the plain string form`() {
+        // jsonPrimitive would throw if the content were a list of parts
+        assertEquals("hello", firstContent(ChatMessage.User("hello")).jsonPrimitive.content)
+    }
+
+    @Test
+    fun `a user message with a picture becomes a text part and an image part with a data address`() {
+        val parts = firstContent(ChatMessage.User("look", listOf(ChatImage("image/jpeg", "QUJD")))).jsonArray
+        assertEquals(2, parts.size)
+        assertEquals("text", parts[0].jsonObject["type"]!!.jsonPrimitive.content)
+        assertEquals("look", parts[0].jsonObject["text"]!!.jsonPrimitive.content)
+        assertEquals("image_url", parts[1].jsonObject["type"]!!.jsonPrimitive.content)
+        assertEquals(
+            "data:image/jpeg;base64,QUJD",
+            parts[1].jsonObject["image_url"]!!.jsonObject["url"]!!.jsonPrimitive.content,
+        )
+    }
+
+    @Test
+    fun `every picture of a message gets its own part and the order is kept`() {
+        val parts = firstContent(
+            ChatMessage.User("two", listOf(ChatImage("image/png", "QQ=="), ChatImage("image/webp", "Qg=="))),
+        ).jsonArray
+        assertEquals(3, parts.size)
+        val urls = parts.drop(1).map { it.jsonObject["image_url"]!!.jsonObject["url"]!!.jsonPrimitive.content }
+        assertEquals(listOf("data:image/png;base64,QQ==", "data:image/webp;base64,Qg=="), urls)
+    }
+
+    @Test
+    fun `a picture never shows its bytes when it is turned into text`() {
+        val image = ChatImage("image/png", "QUJD".repeat(1000))
+        assertFalse(image.toString().contains("QUJD"))
+        assertTrue(image.toString().contains("4000"))
+        assertFalse(ChatMessage.User("x", listOf(image)).toString().contains("QUJD"))
+    }
+
+    @Test
+    fun `a picture must be a known type, base64 text with no breaks, and not too big`() {
+        assertThrows(IllegalArgumentException::class.java) { ChatImage("text/html", "QUJD") }
+        assertThrows(IllegalArgumentException::class.java) { ChatImage("image/png", "") }
+        assertThrows(IllegalArgumentException::class.java) { ChatImage("image/png", "QUJD\nQUJD") }
+        assertThrows(IllegalArgumentException::class.java) { ChatImage("image/png", "QUJD QUJD") }
+        assertThrows(IllegalArgumentException::class.java) { ChatImage("image/png", "A".repeat(ChatImage.MAX_BASE64_CHARS + 1)) }
+        assertEquals(ChatImage.MAX_BASE64_CHARS, ChatImage("image/png", "A".repeat(ChatImage.MAX_BASE64_CHARS)).base64.length)
+    }
+
+    @Test
+    fun `a message holds at most four pictures`() {
+        val image = ChatImage("image/png", "QUJD")
+        assertEquals(4, ChatMessage.User("ok", List(4) { image }).images.size)
+        assertThrows(IllegalArgumentException::class.java) { ChatMessage.User("too many", List(5) { image }) }
     }
 }

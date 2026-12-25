@@ -44,6 +44,9 @@ interface ClipboardAccess {
     fun clear(): Boolean
 }
 
+/** The keys `press` accepts, as one line for its error texts (so the text can never drift from [GlobalActions.known]). */
+private val PRESS_KEYS_TEXT: String = GlobalActions.known().joinToString(", ")
+
 /**
  * The hardened `device.ui` provider (Phase 3, plan §5.7 + §7.6). Reads go through the [ReadGate] when wired;
  * actions are guarded by the [PopupGuard]; the click chain re-resolves stale handles; `set_text` runs the
@@ -609,19 +612,27 @@ class A11yUiProvider(
                 else -> listOf(cx - distance / 2, cy, cx + distance / 2, cy)
             }
             actions.swipe(x1, y1, x2, y2, SWIPE_DURATION_MS)
+            playOut(SWIPE_DURATION_MS)
             delay(SCROLL_SETTLE_MS)
         }
         return Envelope.err(ErrorCode.NOT_FOUND, "element never appeared within $maxSwipes swipes", reason = "NO_MATCH")
     }
 
-    private fun swipe(args: JsonObject, allowCoordinates: Boolean?): Envelope {
+    /**
+     * A new gesture cancels one that is still being drawn (AccessibilityService.dispatchGesture), and dispatching does not
+     * wait. So the call answers only once the gesture has had its time, or the next step could cut it short.
+     */
+    private suspend fun playOut(durationMs: Long) = delay(durationMs + GESTURE_MARGIN_MS)
+
+    private suspend fun swipe(args: JsonObject, allowCoordinates: Boolean?): Envelope {
         val x1 = floatArg(args, "x1") ?: return invalidSwipe(args)
         val y1 = floatArg(args, "y1") ?: return invalidSwipe(args)
         val x2 = floatArg(args, "x2") ?: return invalidSwipe(args)
         val y2 = floatArg(args, "y2") ?: return invalidSwipe(args)
         // the flag gate rides AFTER arg validation (validate → policy, the pipeline's order)
         coordinateGate(allowCoordinates)?.let { return it }
-        val durationMs = longArg(args, "duration_ms", 300)
+        // Android builds no gesture shorter than 1 ms or longer than its own limit; outside that it throws.
+        val durationMs = longArg(args, "duration_ms", 300).coerceIn(1L, MAX_GESTURE_MS)
         val dispatched = actions.swipe(x1, y1, x2, y2, durationMs)
         // P12-01: the frozen spec promises {method:'COORDINATE'} (refused gesture = typed error).
         if (!dispatched) {
@@ -631,13 +642,14 @@ class A11yUiProvider(
                 reason = "NOT_DISPATCHED",
             )
         }
+        playOut(durationMs)
         return Envelope.ok(buildJsonObject { put("method", "COORDINATE") })
     }
 
     private fun invalidSwipe(args: JsonObject): Envelope =
         Envelope.err(ErrorCode.INVALID_ARGS, "swipe needs x1, y1, x2, y2 (numbers)")
 
-    private fun tap(args: JsonObject, allowCoordinates: Boolean?): Envelope {
+    private suspend fun tap(args: JsonObject, allowCoordinates: Boolean?): Envelope {
         val x = floatArg(args, "x") ?: return Envelope.err(ErrorCode.INVALID_ARGS, "tap needs numeric 'x'")
         val y = floatArg(args, "y") ?: return Envelope.err(ErrorCode.INVALID_ARGS, "tap needs numeric 'y'")
         // the flag gate rides AFTER arg validation (validate → policy, the pipeline's order)
@@ -652,14 +664,15 @@ class A11yUiProvider(
                 reason = "NOT_DISPATCHED",
             )
         }
+        playOut(TAP_DURATION_MS)
         return Envelope.ok(buildJsonObject { put("method", "COORDINATE") })
     }
 
     private fun press(args: JsonObject, allowGlobal: Boolean?): Envelope {
         val key = args["key"]?.let { it as? JsonPrimitive }?.content
-            ?: return Envelope.err(ErrorCode.INVALID_ARGS, "press needs a 'key' (back, home, recents, notifications)")
+            ?: return Envelope.err(ErrorCode.INVALID_ARGS, "press needs a 'key' (${PRESS_KEYS_TEXT})")
         if (key !in GlobalActions.known()) {
-            return Envelope.err(ErrorCode.INVALID_ARGS, "unknown key '$key'; known: back, home, recents, notifications")
+            return Envelope.err(ErrorCode.INVALID_ARGS, "unknown key '$key'; known: ${PRESS_KEYS_TEXT}")
         }
         globalGate(key, allowGlobal)?.let { return it }
         val performed = actions.global(key)
@@ -691,13 +704,15 @@ class A11yUiProvider(
         runScope: String?,
     ): AhResult<android.view.accessibility.AccessibilityNodeInfo?> {
         args["ref"]?.let { it as? JsonPrimitive }?.content?.let { ref -> return resolveHandle(ref, actPackages, runScope) }
-        args["target"]?.let { target ->
-            (target as? JsonObject)?.get("ref")?.let { r ->
-                return resolveHandle((r as JsonPrimitive).content, actPackages, runScope)
-            }
-        }
-        args["selector"]?.let {
-            val found = find(buildJsonObject { put("selector", it) }, observePackages, timeoutMs = 0, runScope = runScope)
+        val target = args["target"] as? JsonObject
+        target?.get("ref")?.let { r -> return resolveHandle((r as JsonPrimitive).content, actPackages, runScope) }
+        // INT-M1f: flows, macros and the Python SDK nest a selector under `target`; a direct call puts it at the top.
+        (args["selector"] ?: target?.get("selector"))?.let {
+            // INT-M1g: a caller that gave a timeout waits that long for the element; without one this looks once.
+            val lookMs = longArg(args, "timeout_ms", 0)
+            val found = find(buildJsonObject { put("selector", it) }, observePackages, timeoutMs = lookMs, runScope = runScope)
+            // Nothing matched, or the screen could not be read: say that, not "no selector was given".
+            found.error?.let { error -> return AhResult.err(error) }
             val nodes = (found.result as? JsonObject)?.get("nodes") as? JsonArray
             val firstRef = nodes?.firstOrNull()?.jsonObject?.get("ref")?.let { r -> (r as JsonPrimitive).content }
             if (firstRef != null) return resolveHandle(firstRef, actPackages, runScope)
@@ -756,6 +771,9 @@ class A11yUiProvider(
         private const val WINDOW_UPDATING_WINDOW_MS = 1_000L
         private const val SCROLL_SETTLE_MS = 150L
         private const val SWIPE_DURATION_MS = 300L
+        private const val TAP_DURATION_MS = 60L // the length Gestures.tap draws
+        private const val GESTURE_MARGIN_MS = 50L
+        private const val MAX_GESTURE_MS = 60_000L // GestureDescription.getMaxGestureDuration()
         private const val MAX_BACKOFF_MS = 200L
     }
 }

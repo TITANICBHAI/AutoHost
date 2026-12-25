@@ -16,6 +16,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -27,7 +28,10 @@ import androidx.compose.ui.unit.dp
 import app.autohost.ai.AiSettingsState
 import app.autohost.ai.AppProfileStore
 import app.autohost.core.llm.ProviderProfile
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * The wiring host: builds the [AppProfileStore] over the app graph's settings + secrets, hydrates
@@ -46,42 +50,41 @@ fun AiSettingsHost(graph: app.autohost.AppGraph, onBack: () -> Unit) {
         }
     }
     val state = remember { AiSettingsState(keys = keys, tester = app.autohost.ai.TestConnection.seam(store, graph)) }
-    var model by remember { mutableStateOf(state.model) }
+    val model by state.changes.collectAsState()
 
-    // hydrate once; the graph carries the AI facts (fail-closed booleans until set here)
+    // Load once, then save each later change (the store is the single source of truth; the state is the mirror).
+    // One effect, in this order: saving while the load was still running wrote the blank starting values over the saved ones.
     androidx.compose.runtime.LaunchedEffect(Unit) {
-        val profiles = store.load()
-        state.hydrate(
-            enabled = graph.data.settings.bool(AppProfileStore.SETTING_ENABLED),
-            profiles = profiles,
-            keepTranscripts = graph.data.settings.bool(AppProfileStore.SETTING_KEEP_TRANSCRIPTS),
-            cleartextLoopback = graph.loopbackCleartextAllowed(), // X-14: the audited switch is the truth
-            screenshots = profiles.associate {
-                it.id to graph.data.settings.bool(AppProfileStore.settingScreenshots(it.id))
-            },
-            keyPresence = profiles.associate { it.id to store.hasApiKey(it.id) },
-        )
-        model = state.model
-    }
-
-    // persist on change (the store is the single source of truth; the state is the mirror)
-    androidx.compose.runtime.LaunchedEffect(model) {
-        graph.data.settings.setBool(AppProfileStore.SETTING_ENABLED, model.enabled)
-        graph.data.settings.setBool(AppProfileStore.SETTING_KEEP_TRANSCRIPTS, model.keepTranscripts)
-        // X-14: the loopback switch persists through the AUDITED InsecureFeatures machinery —
-        // the screen toggle drives it; the enable/disable is audited by the existing path
-        if (model.cleartextLoopback != graph.loopbackCleartextAllowed()) {
-            graph.insecureSwitches.setFeature("ai_cleartext_loopback", model.cleartextLoopback)
+        // INT-T6: the store waits for the database with runBlocking, so neither reading nor writing may run on the UI
+        // thread; and under the Compose test rule an effect carries on on the thread that finished its last suspend call,
+        // which is one of Room's four threads (CI runs 47-51 hung that way). Both run whole on the IO dispatcher.
+        withContext(graph.dispatchers.io) {
+            val profiles = store.load()
+            state.hydrate(
+                enabled = graph.data.settings.bool(AppProfileStore.SETTING_ENABLED),
+                profiles = profiles,
+                keepTranscripts = graph.data.settings.bool(AppProfileStore.SETTING_KEEP_TRANSCRIPTS),
+                cleartextLoopback = graph.loopbackCleartextAllowed(), // X-14: the audited switch is the truth
+                keyPresence = profiles.associate { it.id to store.hasApiKey(it.id) },
+                nowMs = graph.clock.nowMs(),
+            )
         }
-        store.save(model.profiles)
-        for ((profileId, on) in model.screenshots) {
-            graph.data.settings.setBool(AppProfileStore.settingScreenshots(profileId), on)
+        state.changes.drop(1).collect { changed -> // the first value is what was just loaded
+            withContext(graph.dispatchers.io + NonCancellable) { // leaving the screen must not cut a save in half
+                graph.data.settings.setBool(AppProfileStore.SETTING_ENABLED, changed.enabled)
+                graph.data.settings.setBool(AppProfileStore.SETTING_KEEP_TRANSCRIPTS, changed.keepTranscripts)
+                // X-14: the loopback switch persists through the AUDITED InsecureFeatures machinery —
+                // the screen toggle drives it; the enable/disable is audited by the existing path
+                if (changed.cleartextLoopback != graph.loopbackCleartextAllowed()) {
+                    graph.insecureSwitches.setFeature("ai_cleartext_loopback", changed.cleartextLoopback)
+                }
+                store.save(changed.profiles) // INT-V3: each profile carries its own pictures switch (sendScreenshots)
+                graph.refreshAiFacts(changed.enabled, changed.profiles, changed.cleartextLoopback)
+            }
         }
-        graph.refreshAiFacts(model.enabled, model.profiles, model.cleartextLoopback)
     }
 
     AiSettingsScreen(state = state, model = model, onBack = onBack)
-    androidx.compose.runtime.LaunchedEffect(state.model) { model = state.model }
 }
 
 /**
@@ -163,11 +166,37 @@ fun AiSettingsScreen(
                     }
                 }
                 if (selectedProfile == profile.id) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("screenshots to this provider", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                    // INT-V3 (ADR-106): off by default. The agent chat has its own switch per message and asks again for each app.
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Let this model see screenshots", style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                "Off unless you turn it on. When you allow it for a message, the agent can send a picture of the screen " +
+                                    "to this provider, and it asks you first for each app. Turn it on only for a model that can read pictures.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                         Switch(
-                            checked = model.screenshots[profile.id] == true,
+                            checked = profile.sendScreenshots,
                             onCheckedChange = { on -> state.setScreenshots(profile.id, on) },
+                        )
+                    }
+                    // INT-L1 (ADR-113): off by default. Only one model can have it on, so a script never chooses a model.
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Let scripts use this model", style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                "Off unless you turn it on. A Python script you gave the \"Ask your AI model\" permission can then send " +
+                                    "one question at a time, with whatever the script puts in it, to this provider and read the answer. " +
+                                    "Only one model can have this on. Scripts never see your key and never pick the model.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(
+                            checked = profile.allowScripts,
+                            onCheckedChange = { on -> state.setScripts(profile.id, on) },
                         )
                     }
                     OutlinedButton(onClick = { scope.launch { state.testConnection(profile.id) } }) {
@@ -259,9 +288,15 @@ private fun DisclosureCard(onAccept: () -> Unit, onDecline: () -> Unit) {
             style = MaterialTheme.typography.bodySmall,
         )
         Text(
-            "Never sent: screenshots (unless you enable them per provider), password text, API keys " +
+            "The agent never sends: screenshots (unless you enable them per provider), password text, API keys " +
                 "or secrets, run tokens, clipboard, notification contents, your installed-app list, " +
-                "and anything from a blocked app. Logs and audit carry sizes and counts, not content.",
+                "or anything from a blocked app. Logs and audit carry sizes and counts, not content.",
+            style = MaterialTheme.typography.bodySmall,
+        )
+        // INT-L1: a script's question is different: the script writes it, so the list above does not limit it.
+        Text(
+            "Scripts are separate: if you switch on \"Let scripts use this model\" for a model, a script you allowed sends " +
+                "whatever it puts in its question to that provider, and that can include anything the script itself may read.",
             style = MaterialTheme.typography.bodySmall,
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -23,6 +23,10 @@ Case model (data-only; the Kotlin test rebuilds the same harness from this file)
         "installed": ["<package>"],        # defaults to the launch_map keys
         "screenshot": true,
         "prompt_answers": {"<title>": "<answer>"},   # missing title = nobody answers
+        "system_notifications": [{"id": "n1", "package": "...", "title": "...", "text": "...",
+                                  "posted_at_ms": 1000}],      # already in the shade (INT-N6b)
+        "notification_arrivals": [{"after_ms": 30000, "id": "n2", "package": "...", "title": "...",
+                                   "posted_at_ms": 40000}],    # posted while a wait polls (virtual time)
         "fail_first": {"device.ui.click": [{"code": "TIMEOUT", "message": "busy",
                                             "retryable": true}]}
       },
@@ -87,6 +91,12 @@ def run_case(name: str, flow: dict, device: dict, *, config=None, profile=None, 
         screenshot=device.get("screenshot", True),
         installed=device.get("installed"),
     )
+    for seeded in device.get("system_notifications", []):
+        dev.inject_notification(seeded["id"], seeded["package"], seeded.get("title", ""), seeded.get("text", ""),
+                                posted_at_ms=seeded.get("posted_at_ms"))
+    for arrival in device.get("notification_arrivals", []):
+        dev.schedule_notification(arrival["after_ms"], arrival["id"], arrival["package"], arrival.get("title", ""),
+                                  arrival.get("text", ""), posted_at_ms=arrival.get("posted_at_ms"))
     broker = SimBroker(dev, device.get("fail_first"))
     events: list[dict] = []
     ex = Exec(broker, emit=events.append, check=lambda: None, sleep=broker_sleep(broker),
@@ -204,6 +214,16 @@ run_case("open_link_with_package", {
     "schema": 1, "steps": [{"openLink": {"url": "https://example.com/p", "package": "com.example.app"}}],
 }, PRESS_DEVICE)
 
+# INT-N4a: a link goes through device.intent (open_url, or start_activity when an app is named), not device.app launch.
+run_case("open_link_without_package", {
+    "schema": 1, "steps": [{"openLink": {"url": "https://example.com/p"}}],
+}, PRESS_DEVICE)
+
+# The phone only opens http and https addresses (IntentPolicy.checkUrl); anything else fails the step with its code.
+run_case("open_link_refuses_a_non_web_address", {
+    "schema": 1, "steps": [{"openLink": {"url": "file:///sdcard/x.html"}}],
+}, PRESS_DEVICE)
+
 run_case("press_key_back_pops_screen", {
     "schema": 1, "steps": [
         {"launchApp": {"package": "com.example.nav"}},
@@ -223,6 +243,11 @@ run_case("scroll_left_synthesises_swipe", {
 
 run_case("swipe_passthrough_explicit", {
     "schema": 1, "steps": [{"swipe": {"x1": 100, "y1": 200, "x2": 300, "y2": 400, "duration": 250}}],
+}, {"screens": SCROLLER["screens"], "start": "scroller"})
+
+# INT-M1: a point may be a share of the screen (1080x2400 here), mixed with pixels; 100% stays on the last pixel.
+run_case("swipe_shares_of_the_screen", {
+    "schema": 1, "steps": [{"swipe": {"x1": "50%", "y1": 200, "x2": "100%", "y2": "12.5%"}}],
 }, {"screens": SCROLLER["screens"], "start": "scroller"})
 
 run_case("hide_keyboard_and_wait_animation", {
@@ -437,8 +462,235 @@ parse_error_case("parse_error_two_commands", {
     "schema": 1, "steps": [{"log": {"message": "a"}, "setResult": {"code": "b"}}],
 })
 
+parse_error_case("parse_error_swipe_share_over_100", {
+    "schema": 1, "steps": [{"swipe": {"x1": "101%", "y1": 200, "x2": 300, "y2": 400}}],
+})
+
 parse_error_case("parse_error_unknown_selector_key", {
     "schema": 1, "steps": [{"tapOn": {"xpath": "//foo"}}],
+})
+
+# ---------------------------------------------------------------------------
+# H. runTask (INT-A): the parse rules both interpreters must state in the same words (5). Running one needs a
+#    `tasks.run` model the data-only device does not have, so execution is pinned by each side's own tests.
+# ---------------------------------------------------------------------------
+parse_error_case("parse_error_run_task_templated_id", {
+    "schema": 1, "steps": [{"runTask": {"task": "gemini-${which}"}}],
+})
+
+parse_error_case("parse_error_run_task_missing_id", {
+    "schema": 1, "steps": [{"runTask": {"into": "r"}}],
+})
+
+parse_error_case("parse_error_run_task_args_not_object", {
+    "schema": 1, "steps": [{"runTask": {"task": "t", "args": ["x"]}}],
+})
+
+parse_error_case("parse_error_run_task_nested_input", {
+    "schema": 1, "steps": [{"runTask": {"task": "t", "args": {"a": {"b": 1}}}}],
+})
+
+parse_error_case("parse_error_run_task_unknown_key", {
+    "schema": 1, "steps": [{"runTask": {"task": "t", "profile": "p"}}],
+})
+
+# ---------------------------------------------------------------------------
+# I. waitForNotification (INT-N6b): the step first lists the app's notifications to learn the newest arrival time,
+#    then waits in slices of at most 60 s for one newer than that (optionally mentioning some words).
+# ---------------------------------------------------------------------------
+GEM = "com.example.gem"
+
+# "Video ready" from yesterday is already there (posted at 1000); today's arrives 30 s into the wait (posted at 40000).
+run_case("wait_for_notification_ignores_an_old_one_and_catches_a_new_one", {
+    "schema": 1, "steps": [{"waitForNotification": {"package": GEM, "contains": "ready", "timeout": 120}}],
+}, {**PRESS_DEVICE,
+    "system_notifications": [{"id": "old", "package": GEM, "title": "Video ready", "posted_at_ms": 1000}],
+    "notification_arrivals": [{"after_ms": 30000, "id": "new", "package": GEM, "title": "Video ready",
+                               "posted_at_ms": 40000}]})
+
+# Nothing from the app is there at the start, so there is no cutoff to send and no words to match.
+run_case("wait_for_notification_with_nothing_there_sets_no_cutoff", {
+    "schema": 1, "steps": [{"waitForNotification": {"package": GEM, "timeout": 20}}],
+}, {**PRESS_DEVICE,
+    "notification_arrivals": [{"after_ms": 5000, "id": "n", "package": GEM, "title": "Hello", "posted_at_ms": 5000}]})
+
+# 150 s is three slices (60 + 60 + 30); each one that ends without a match is a TIMEOUT the step swallows until the last.
+run_case("wait_for_notification_times_out_in_slices", {
+    "schema": 1, "steps": [{"waitForNotification": {"package": GEM, "timeout": 150}}],
+}, PRESS_DEVICE)
+
+# Another app's notification never counts: the wait is scoped to the named app.
+run_case("wait_for_notification_ignores_another_apps_notification", {
+    "schema": 1, "steps": [{"waitForNotification": {"package": GEM, "timeout": 10}}],
+}, {**PRESS_DEVICE,
+    "notification_arrivals": [{"after_ms": 2000, "id": "x", "package": "com.example.other", "title": "Hi",
+                               "posted_at_ms": 2000}]})
+
+# Any other error than TIMEOUT ends the step at once (here: notification access is off, so even the first call fails).
+run_case("wait_for_notification_stops_when_notification_access_is_off", {
+    "schema": 1, "steps": [{"waitForNotification": {"package": GEM, "timeout": 30}}],
+}, {**PRESS_DEVICE,
+    "fail_first": {"device.notifications.list": [{"code": "NEEDS_SETUP", "message": "notification access is off"}]}})
+
+parse_error_case("parse_error_wait_for_notification_missing_app", {
+    "schema": 1, "steps": [{"waitForNotification": {"contains": "ready"}}],
+})
+
+# There is deliberately no `into`: the step is a signal, it does not copy what a notification says.
+parse_error_case("parse_error_wait_for_notification_keeps_nothing", {
+    "schema": 1, "steps": [{"waitForNotification": {"package": GEM, "into": "text"}}],
+})
+
+# ---------------------------------------------------------------------------
+# J. the phone controls (INT-G1): the clipboard (written through the system clipboard, read through the AutoHost
+#    keyboard), one volume, the ringer, the flashlight, and clearing one app's notifications.
+# ---------------------------------------------------------------------------
+
+# setClipboard writes through device.clipboard (it always works); getClipboard reads through device.ime (the keyboard).
+run_case("clipboard_round_trip", {
+    "schema": 1, "steps": [
+        {"setClipboard": {"text": "video idea: ${topic}"}},
+        {"getClipboard": {"into": "got"}},
+        {"log": {"message": "clipboard says ${got}"}},
+    ],
+}, PRESS_DEVICE, config={"topic": "cats"})
+
+# A clipboard nobody ever wrote to reads as an empty text, so a later ${got} never stays a literal placeholder.
+run_case("clipboard_read_of_an_empty_clipboard_is_empty_text", {
+    "schema": 1, "steps": [{"getClipboard": {"into": "got"}}, {"log": {"message": "[${got}]"}}],
+}, PRESS_DEVICE)
+
+# The volume is a percentage of the stream's range (the phone's audio capability reads `level` as 0 to 100); no stream
+# means the media volume.
+run_case("phone_volume_ringer_and_flashlight", {
+    "schema": 1, "steps": [
+        {"setVolume": {"percent": 30}},
+        {"setVolume": {"stream": "ring", "percent": 0}},
+        {"setRinger": {"mode": "vibrate"}},
+        {"flashlight": {"on": True}},
+        {"flashlight": {"on": False}},
+    ],
+}, PRESS_DEVICE)
+
+# A phone without a torch (or with the camera in use) refuses, and the step fails with the phone's own code.
+run_case("flashlight_refused_by_the_phone_fails_the_step", {
+    "schema": 1, "steps": [{"flashlight": {"on": True}}],
+}, {**PRESS_DEVICE,
+    "fail_first": {"device.audio.flashlight": [{"code": "CAPABILITY_UNAVAILABLE",
+                                                 "message": "the torch is unavailable (camera in use or no flash unit)"}]}})
+
+# Only the named app's notifications are asked for and dismissed, one by one by the id the phone gave; ongoing ones are not asked for.
+run_case("clear_notifications_dismisses_only_the_named_apps", {
+    "schema": 1, "steps": [{"clearNotifications": {"package": GEM}}],
+}, {**PRESS_DEVICE,
+    "system_notifications": [
+        {"id": "a", "package": GEM, "title": "One", "posted_at_ms": 1000},
+        {"id": "b", "package": "com.example.other", "title": "Two", "posted_at_ms": 1100},
+        {"id": "c", "package": GEM, "title": "Three", "posted_at_ms": 1200},
+    ]})
+
+# Nothing from the app is there: the step asks for the list and has nothing to dismiss.
+run_case("clear_notifications_with_nothing_there_only_asks_for_the_list", {
+    "schema": 1, "steps": [{"clearNotifications": {"package": GEM}}],
+}, PRESS_DEVICE)
+
+# Notification access is off: the very first call fails and the step ends with the phone's own code.
+run_case("clear_notifications_stops_when_notification_access_is_off", {
+    "schema": 1, "steps": [{"clearNotifications": {"package": GEM}}],
+}, {**PRESS_DEVICE,
+    "fail_first": {"device.notifications.list": [{"code": "NEEDS_SETUP", "message": "notification access is off"}]}})
+
+# One notification went away between the list and its dismissal (the phone answers NOT_FOUND): it is already gone, which
+# is what clearing wants, so the step carries on with the next one and succeeds.
+run_case("clear_notifications_skips_one_that_is_already_gone", {
+    "schema": 1, "steps": [{"clearNotifications": {"package": GEM}}],
+}, {**PRESS_DEVICE,
+    "system_notifications": [
+        {"id": "a", "package": GEM, "title": "One", "posted_at_ms": 1000},
+        {"id": "c", "package": GEM, "title": "Three", "posted_at_ms": 1200},
+    ],
+    "fail_first": {"device.notifications.dismiss": [{"code": "NOT_FOUND",
+                                                      "message": "no notification with that id in the visible scope"}]}})
+
+# Any other refusal of a dismissal (the system saying no) ends the step with the phone's own code.
+run_case("clear_notifications_stops_when_the_phone_refuses_a_dismissal", {
+    "schema": 1, "steps": [{"clearNotifications": {"package": GEM}}],
+}, {**PRESS_DEVICE,
+    "system_notifications": [
+        {"id": "a", "package": GEM, "title": "One", "posted_at_ms": 1000},
+        {"id": "c", "package": GEM, "title": "Three", "posted_at_ms": 1200},
+    ],
+    "fail_first": {"device.notifications.dismiss": [{"code": "CAPABILITY_UNAVAILABLE",
+                                                      "message": "the system refused the dismissal"}]}})
+
+parse_error_case("parse_error_set_volume_over_100", {
+    "schema": 1, "steps": [{"setVolume": {"percent": 101}}],
+})
+
+parse_error_case("parse_error_set_volume_unknown_stream", {
+    "schema": 1, "steps": [{"setVolume": {"percent": 5, "stream": "voice"}}],
+})
+
+parse_error_case("parse_error_set_ringer_unknown_mode", {
+    "schema": 1, "steps": [{"setRinger": {"mode": "loud"}}],
+})
+
+parse_error_case("parse_error_flashlight_needs_on_or_off", {
+    "schema": 1, "steps": [{"flashlight": {"on": "yes"}}],
+})
+
+parse_error_case("parse_error_get_clipboard_needs_a_name", {
+    "schema": 1, "steps": [{"getClipboard": {}}],
+})
+
+parse_error_case("parse_error_clear_notifications_needs_an_app", {
+    "schema": 1, "steps": [{"clearNotifications": {}}],
+})
+
+# ---------------------------------------------------------------------------
+# K. media keys (INT-G2): one media button per step. The phone says the key was sent, not that a player reacted.
+# ---------------------------------------------------------------------------
+run_case("media_keys_press_one_button_per_step", {
+    "schema": 1, "steps": [
+        {"mediaKey": {"key": "pause"}},
+        {"mediaKey": {"key": "next"}},
+        {"mediaKey": {"key": "previous"}},
+        {"mediaKey": {"key": "play_pause"}},
+    ],
+}, PRESS_DEVICE)
+
+# A phone that does not take the press answers CAPABILITY_UNAVAILABLE and the step fails with that code.
+run_case("media_key_refused_by_the_phone_fails_the_step", {
+    "schema": 1, "steps": [{"mediaKey": {"key": "stop"}}],
+}, {**PRESS_DEVICE,
+    "fail_first": {"device.audio.media_key": [{"code": "CAPABILITY_UNAVAILABLE",
+                                                "message": "this device did not accept the media button"}]}})
+
+parse_error_case("parse_error_media_key_unknown_key", {
+    "schema": 1, "steps": [{"mediaKey": {"key": "rewind"}}],
+})
+
+parse_error_case("parse_error_media_key_needs_a_key", {
+    "schema": 1, "steps": [{"mediaKey": {}}],
+})
+
+# ---------------------------------------------------------------------------
+# L. wait (INT-M1): a plain pause between steps. No broker call; only the clock moves.
+# ---------------------------------------------------------------------------
+run_case("wait_pauses_between_two_presses", {
+    "schema": 1, "steps": [
+        {"mediaKey": {"key": "pause"}},
+        {"wait": {"duration": 1500}},
+        {"mediaKey": {"key": "play"}},
+    ],
+}, PRESS_DEVICE)
+
+parse_error_case("parse_error_wait_needs_a_duration", {
+    "schema": 1, "steps": [{"wait": {}}],
+})
+
+parse_error_case("parse_error_wait_longer_than_an_hour", {
+    "schema": 1, "steps": [{"wait": {"duration": 3600001}}],
 })
 
 

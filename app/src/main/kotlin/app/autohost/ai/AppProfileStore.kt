@@ -20,11 +20,13 @@ class AppProfileStore(
     private val registry: SecretRegistry,
 ) : ProfileStore {
 
-    override fun load(): List<ProviderProfile> = runBlocking {
+    override fun load(): List<ProviderProfile> = runBlocking { loadProfiles() }
+
+    /** INT-L0: the same list as [load], for a caller already inside a coroutine (no thread is parked waiting for the database). */
+    suspend fun loadProfiles(): List<ProviderProfile> =
         settings.string(SETTING_PROVIDERS)?.let { raw ->
             runCatching { ProviderProfile.decodeAll(raw) }.getOrDefault(emptyList())
         } ?: emptyList()
-    }
 
     override fun save(profiles: List<ProviderProfile>) = runBlocking {
         settings.setString(SETTING_PROVIDERS, ProviderProfile.encodeAll(profiles))
@@ -58,6 +60,7 @@ class AppProfileStore(
         const val SETTING_ENABLED = "ai.enabled"
         const val SETTING_KEEP_TRANSCRIPTS = "ai.keep_transcripts"
         const val SETTING_CLEARTEXT_LOOPBACK = "ai.cleartext_loopback"
-        fun settingScreenshots(profileId: String) = "ai.screenshots.$profileId"
+        // INT-V3: the per-provider pictures switch is the profile's own `sendScreenshots` (saved in `ai.providers`); the older
+        // `ai.screenshots.<id>` setting was never read and is gone
     }
 }

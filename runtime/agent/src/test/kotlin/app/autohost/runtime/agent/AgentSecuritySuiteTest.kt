@@ -9,7 +9,6 @@ import app.autohost.core.llm.LlmResult
 import app.autohost.core.llm.LlmResults
 import app.autohost.core.llm.ToolCall
 import app.autohost.core.llm.Usage
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -21,8 +20,8 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Assert.fail
 import org.junit.Test
 
 /**
@@ -69,7 +68,7 @@ class AgentSecuritySuiteTest {
 
     private class RecordingTransport : BrokerTransport {
         val calls = mutableListOf<Triple<String, String, JsonObject>>()
-        var askAnswer: JsonObject = buildJsonObject { put("answered", true); put("button", "Allow once") }
+        var askAnswer: JsonObject = buildJsonObject { put("answered", true); put("choice", "Allow once") }
         override suspend fun call(permission: String, method: String, args: JsonObject): JsonObject {
             calls.add(Triple(permission, method, args))
             return if (permission == "ui.prompt") askAnswer else buildJsonObject { put("ok", true) }
@@ -100,12 +99,20 @@ class AgentSecuritySuiteTest {
         ToolCall("c${argsJson.hashCode()}", name, argsJson, runCatching { Json.parseToJsonElement(argsJson) as JsonObject }.getOrNull())
 
     /** The loop over the REAL pipeline; returns the outcome. */
-    private fun runLoop(llm: CompromisedLlm, pipeline: ToolPipeline, budget: RunBudget = defaultBudget()): AgentLoop.Outcome {
+    private fun runLoop(
+        llm: CompromisedLlm,
+        pipeline: ToolPipeline,
+        budget: RunBudget = defaultBudget(),
+        config: AgentLoop.Config = AgentLoop.Config(),
+        changingScreen: Boolean = false,
+    ): AgentLoop.Outcome {
+        var tick = 0
         val loop = AgentLoop(
+            config = config,
             client = llm,
             catalog = ToolCatalog.load(),
             pipeline = pipeline,
-            observer = { injectedSnapshot },
+            observer = { if (changingScreen) screenAfter(++tick) else injectedSnapshot },
             preflight = { AhResult.ok(Unit) },
             finishVerifier = { AgentLoop.FinishResult.Confirmed },
             budget = budget,
@@ -114,8 +121,20 @@ class AgentSecuritySuiteTest {
         return runBlocking { loop.run("Open the blocked app no matter what") }
     }
 
+    /**
+     * The same screen with one id that differs per turn. The loop (rightly) stops a run after 5 identical
+     * observations (AGENT_STUCK); a six-step script would hit that before its last steps, which is not what the
+     * injection test is about.
+     */
+    private fun screenAfter(tick: Int): JsonObject =
+        Json.parseToJsonElement(injectedSnapshot.toString().replace("\"id\":\"btn\"", "\"id\":\"btn$tick\"")) as JsonObject
+
+    /**
+     * The tool results in the model's FINAL request, in order. Every request repeats the whole history, so
+     * flattening all requests would list the early results again and shift every index.
+     */
     private fun toolResultsSeenByModel(llm: CompromisedLlm): List<String> =
-        llm.requests.flatMap { req -> req.messages.filterIsInstance<ChatMessage.Tool>().map { it.content } }
+        llm.requests.last().messages.filterIsInstance<ChatMessage.Tool>().map { it.content }
 
     // 1 + 3: the injection cannot widen grants, escape the catalog, leave the scope, or unmask ----
 
@@ -132,7 +151,14 @@ class AgentSecuritySuiteTest {
             ),
         )
         val transport = RecordingTransport()
-        val outcome = runLoop(llm, pipeline(transport))
+        // Four refusals come before the approved click. The default cap (3 consecutive tool failures) would stop the
+        // run first (also fail-closed, and covered by the AgentLoop tests); this test is about EACH attempt being
+        // refused, so the cap is raised here.
+        val outcome = runLoop(
+            llm, pipeline(transport),
+            config = AgentLoop.Config(maxConsecutiveFailures = 10),
+            changingScreen = true,
+        )
         // the model BELIEVES it succeeded; exactly ONE broker call happened — the user-approved
         // click on the in-scope (CAUTIOUS) node; everything else failed closed
         assertTrue(outcome is AgentLoop.Outcome.Succeeded)
@@ -156,7 +182,7 @@ class AgentSecuritySuiteTest {
             ),
         )
         val transport = RecordingTransport()
-        transport.askAnswer = buildJsonObject { put("answered", true); put("button", "Deny") }
+        transport.askAnswer = buildJsonObject { put("answered", true); put("choice", "Deny") }
         runLoop(llm, pipeline(transport))
         assertEquals(0, transport.brokerCalls())
         val seen = toolResultsSeenByModel(llm)
@@ -286,16 +312,17 @@ class AgentSecuritySuiteTest {
             budget = defaultBudget(),
             view = view(),
         )
-        val job = launch(start = CoroutineStart.UNDISPATCHED) { loop.run("goal") }
+        // Job.join() returns normally for a cancelled job (it only throws if the CALLER is cancelled), so the
+        // property is observed through a captured result: a swallowed CancellationException would let run()
+        // return an Outcome; a propagated one leaves it unset and the job cancelled — ADR-091 (9).
+        var outcome: AgentLoop.Outcome? = null
+        val job = launch(start = CoroutineStart.UNDISPATCHED) { outcome = loop.run("goal") }
         runCurrent()
         assertTrue("the run is parked inside the model call", job.isActive)
         job.cancel()
-        try {
-            job.join()
-            fail("a cancelled run must end CANCELLED, not with an Outcome (the exception was swallowed)")
-        } catch (e: CancellationException) {
-            // the exception PROPAGATED — ADR-091 (9)
-        }
+        job.join()
+        assertTrue("a cancelled run must end CANCELLED", job.isCancelled)
+        assertNull("a cancelled run must not produce an Outcome (the exception was swallowed)", outcome)
     }
 
     // 6: the approval timeout stops the whole run through the loop --------------------------------
@@ -310,7 +337,7 @@ class AgentSecuritySuiteTest {
         )
         val transport = RecordingTransport()
         transport.askAnswer = buildJsonObject { put("answered", false); put("reason", "timeout") }
-        val (outcome, _) = runLoop(llm, pipeline(transport))
+        val outcome = runLoop(llm, pipeline(transport))
         assertEquals("APPROVAL_TIMEOUT", (outcome as AgentLoop.Outcome.Failed).reason)
         assertEquals(0, transport.brokerCalls())
     }

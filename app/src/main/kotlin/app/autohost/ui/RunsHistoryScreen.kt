@@ -28,6 +28,9 @@ import app.autohost.AutoHostApp
 import app.autohost.MainActivity
 import app.autohost.Routes
 import app.autohost.core.designsystem.components.EmptyState
+import app.autohost.ui2.ReasonCopy
+import app.autohost.ui2.RunLabels
+import app.autohost.ui2.RunStatusChip
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -41,10 +44,18 @@ import java.util.Locale
 fun RunsHistoryScreen(activity: MainActivity, onOpenRun: (String) -> Unit, onBack: () -> Unit) {
     val graph = (activity.application as AutoHostApp).graph
     val runs by graph.data.runs.observeRecent(100).collectAsState(initial = emptyList())
+    // INT-S4: the card title is the task's name, not its id
+    val entries by remember(graph) {
+        TaskCatalog.observe(graph.data.tasks.observeActive(), graph.devTasks.tasks)
+    }.collectAsState(initial = emptyList())
+    val names = remember(entries) { entries.associate { it.taskId to it.name } }
     var filter by remember { mutableStateOf("ALL") }
-    val timeFormat = SimpleDateFormat("MM-dd HH:mm", Locale.getDefault())
+    val timeFormat = SimpleDateFormat("MMM d, HH:mm", Locale.getDefault())
 
-    val filters = listOf("ALL", "ACTIVE", "SUCCEEDED", "FAILED", "INTERRUPTED", "CANCELLED")
+    // the first of each pair is what the filter below compares with (a stored status name), the second is what a person reads
+    val filters = listOf(
+        "ALL" to "All", "ACTIVE" to "Active", "SUCCEEDED" to "Done", "FAILED" to "Failed", "INTERRUPTED" to "Interrupted", "CANCELLED" to "Stopped",
+    )
     val visible = runs.filter { run ->
         when (filter) {
             "ALL" -> true
@@ -66,11 +77,11 @@ fun RunsHistoryScreen(activity: MainActivity, onOpenRun: (String) -> Unit, onBac
             OutlinedButton(onClick = onBack) { Text("Back") }
         }
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            for (option in filters) {
+            for ((key, label) in filters) {
                 FilterChip(
-                    selected = filter == option,
-                    onClick = { filter = option },
-                    label = { Text(option) },
+                    selected = filter == key,
+                    onClick = { filter = key },
+                    label = { Text(label) },
                 )
             }
         }
@@ -83,25 +94,22 @@ fun RunsHistoryScreen(activity: MainActivity, onOpenRun: (String) -> Unit, onBac
                         onClick = { onOpenRun(run.runId) },
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Column(Modifier.padding(12.dp)) {
+                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Row(
                                 Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Text(run.taskId, style = MaterialTheme.typography.titleSmall)
                                 Text(
-                                    run.status,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = when (run.status) {
-                                        "SUCCEEDED" -> MaterialTheme.colorScheme.primary
-                                        "FAILED", "INTERRUPTED" -> MaterialTheme.colorScheme.error
-                                        else -> MaterialTheme.colorScheme.onSurfaceVariant
-                                    },
+                                    RunLabels.taskName(run.taskId, names[run.taskId]),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    modifier = Modifier.weight(1f),
                                 )
+                                RunLabels.statusOf(run.status)?.let { RunStatusChip(it) }
                             }
+                            // the catalog's plain text for why it stopped, never the raw code
                             Text(
-                                "attempt ${run.attempt} · ${timeFormat.format(Date(run.startedAt))}" +
-                                    (run.reasonCode?.let { " · $it" } ?: ""),
+                                listOfNotNull(timeFormat.format(Date(run.startedAt)), ReasonCopy.text(run.reasonCode)).joinToString(" · "),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
