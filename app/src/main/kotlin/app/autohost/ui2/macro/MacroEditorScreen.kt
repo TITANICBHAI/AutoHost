@@ -209,6 +209,14 @@ fun MacroEditorScreen(graph: AppGraph, devRoot: File?, onDone: (taskId: String?)
                                         )
                                     }
                                     graph.refreshDevTasks()
+                                    // Without these two the trigger is only stored: no grant drops the event, no reconcile
+                                    // leaves a time unarmed until the app is next started.
+                                    graph.data.grants.replaceAll(
+                                        c.taskId,
+                                        MacroTriggerGrants.records(c.rules.map { it.source }, graph.grantService::fingerprint),
+                                        granted = true,
+                                    )
+                                    graph.triggerController.reconcile("macro_saved")
                                 }.onSuccess { onDone(c.taskId) }
                                     .onFailure { problems = listOf("The macro could not be saved. Check that the phone has free space, then try again."); saving = false }
                             }
