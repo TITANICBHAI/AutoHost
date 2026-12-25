@@ -232,6 +232,7 @@ object GlobalActions {
      * (`ACTION_IME_ENTER`); on older systems it reports failure instead of guessing, see [ImeEnterPlan].
      */
     private fun imeEnter(service: AccessibilityService): Boolean {
+        if (android.os.Build.VERSION.SDK_INT < 30) return false // written out so Android's lint can see the guard
         if (ImeEnterPlan.plan(android.os.Build.VERSION.SDK_INT) != ImeEnterPlan.Plan.ImeEnter) return false
         return try {
             val root = service.rootInActiveWindow ?: return false

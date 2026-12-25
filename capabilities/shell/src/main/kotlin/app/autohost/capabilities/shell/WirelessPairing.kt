@@ -69,7 +69,7 @@ object Spake2P256 {
         if (p1.x == p2.x && p1.y.add(p2.y).mod(P) == BigInteger.ZERO) return null
         val lambda = if (p1 == p2) {
             p1.x.multiply(p1.x).multiply(BigInteger.valueOf(3)).add(A_FIELD)
-                .multiply(p1.y.multiply(BigInteger.TWO).modInverse(P)).mod(P)
+                .multiply(p1.y.multiply(BigInteger.valueOf(2)).modInverse(P)).mod(P) // BigInteger.TWO needs Android 13
         } else {
             p2.y.subtract(p1.y).multiply(p2.x.subtract(p1.x).modInverse(P)).mod(P)
         }

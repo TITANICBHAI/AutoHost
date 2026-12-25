@@ -11,7 +11,6 @@ import android.os.IBinder
 import app.autohost.AutoHostApp
 import app.autohost.MainActivity
 import app.autohost.R
-import app.autohost.core.common.ApiGate
 import app.autohost.receiver.NotificationActionReceiver
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -31,7 +30,7 @@ class RunForegroundService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val notification = buildNotification()
-        if (ApiGate.atLeast(34)) {
+        if (Build.VERSION.SDK_INT >= 34) { // written out so Android's lint can see the guard
             StartForegroundApi34.startForeground(this, NOTIFICATION_ID, notification)
         } else {
             startForeground(NOTIFICATION_ID, notification)

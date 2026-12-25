@@ -6,7 +6,9 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -69,7 +71,7 @@ class HttpUrlConnectionEngine(
                         }
                         val stream = if (status in 200..299) connection.inputStream else connection.errorStream
                         val text = stream?.use { input ->
-                            val buffer = input.readNBytes(maxResponseBytes)
+                            val buffer = input.readUpTo(maxResponseBytes)
                             if (input.read() != -1) {
                                 throw IOException("response body exceeds the $maxResponseBytes byte cap")
                             }
@@ -84,4 +86,16 @@ class HttpUrlConnectionEngine(
                 watcher.cancel()
             }
         }
+
+    /** Up to [max] bytes. `InputStream.readNBytes` does the same but needs Android 13, so phones below it failed here. */
+    private fun InputStream.readUpTo(max: Int): ByteArray {
+        val out = ByteArrayOutputStream()
+        val chunk = ByteArray(8 * 1024)
+        while (out.size() < max) {
+            val n = read(chunk, 0, minOf(chunk.size, max - out.size()))
+            if (n < 0) break
+            out.write(chunk, 0, n)
+        }
+        return out.toByteArray()
+    }
 }

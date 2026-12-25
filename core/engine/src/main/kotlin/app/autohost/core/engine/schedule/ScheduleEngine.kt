@@ -171,7 +171,7 @@ class ScheduleEngine(private val clock: Clock) {
         var cursor = afterMs
         var blockedToday = dayFull
         repeat(370) { // at most one year of day iterations
-            val day = LocalDate.ofInstant(Instant.ofEpochMilli(cursor), zone)
+            val day = Instant.ofEpochMilli(cursor).atZone(zone).toLocalDate() // LocalDate.ofInstant needs Android 14
             for (candidate in dayCandidates(rule, day, zone)) {
                 if (candidate <= afterMs) continue
                 if (blockedToday && counterDay != null && localDayKey(candidate, zone) == counterDay) continue
