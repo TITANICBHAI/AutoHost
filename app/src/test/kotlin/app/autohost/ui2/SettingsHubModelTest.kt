@@ -26,6 +26,20 @@ class SettingsHubModelTest {
         assertTrue("the welcome can be replayed", sections.flatMap { it.rows }.any { it.target == HubTarget.Welcome })
     }
 
+    @Test fun `setup is the first row, named as setup`() {
+        val first = sections.first().rows.first()
+        assertEquals("Setup and permissions", first.title)
+        assertEquals(HubTarget.Go(Routes.SETUP), first.target)
+    }
+
+    @Test fun `the setup checklist keeps finished steps, after the open ones`() {
+        val steps = GetStarted.steps(LiveAccess(accessibilityOn = true), SetupFacts(hasTasks = true))
+        val shown = GetStarted.openFirst(steps)
+        assertEquals(steps.size, shown.size)
+        assertEquals(shown.map { it.done }.sorted(), shown.map { it.done })
+        assertTrue(shown.any { it.id == StepId.ACCESSIBILITY && it.done })
+    }
+
     @Test fun `python row tells the truth about the build`() {
         val withPy = SettingsHubModel.sections(true, null).flatMap { it.rows }.first { it.title == "Python scripts" }.line
         val without = SettingsHubModel.sections(false, null).flatMap { it.rows }.first { it.title == "Python scripts" }.line

@@ -97,8 +97,8 @@ class UiJourneyTest {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             waitForTabBar()
             clickText("Settings"); waitForText("AI AND AGENT")
-            scrollUntilShown("What this phone allows")
-            clickText("What this phone allows")
+            scrollUntilShown("Setup and permissions")
+            clickText("Setup and permissions")
             waitForText("abilities work now", substring = true)
             repeat(12) {
                 compose.onAllNodes(hasScrollAction()).onFirst().performTouchInput { swipeUp() }

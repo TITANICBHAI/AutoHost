@@ -47,6 +47,12 @@ object SettingsHubModel {
 
     fun sections(pythonInBuild: Boolean, devFolder: String?): List<HubSection> = listOf(
         HubSection(
+            "Setup",
+            listOf(
+                HubRow("Setup and permissions", "The setup steps and what is done, what this phone allows, and any optional advanced access.", HubTarget.Go(Routes.SETUP)),
+            ),
+        ),
+        HubSection(
             "AI and agent",
             listOf(
                 HubRow("AI model (your own key)", "Add a provider, model and API key. Nothing is sent until you turn it on.", HubTarget.Go(Routes.AI_SETTINGS)),
@@ -83,7 +89,6 @@ object SettingsHubModel {
         HubSection(
             "Safety and system",
             listOf(
-                HubRow("What this phone allows", "Which abilities work, what each one needs, and any optional advanced access.", HubTarget.Go(Routes.SETUP)),
                 HubRow("Health check", "What is working, what is not, and how to fix it.", HubTarget.Go(Routes.HEALTH)),
                 HubRow("Security, backup and developer", "Risky-feature switches, backup and restore, packs, webhooks, shell access, developer tools.", HubTarget.Go(Routes.SETTINGS)),
                 HubRow("Replay the welcome steps", "Walk through the first-run steps again.", HubTarget.Welcome),

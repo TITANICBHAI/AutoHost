@@ -25,7 +25,7 @@ import org.robolectric.annotation.Config
  * (and with the screen's own back button where it has one). Two guards in one walk:
  *  - a crash guard: a screen that throws while it draws (like the earlier `Key "NOTIFICATIONS" was already used`) fails
  *    here, naming the screen, instead of on a phone;
- *  - a Back guard: on "What this phone allows" and "Schedules and triggers" the phone's Back button used to close the whole
+ *  - a Back guard: on "Setup and permissions" and "Schedules and triggers" the phone's Back button used to close the whole
  *    app, and "back" on the AI model and Tiles screens went to the developer screen instead of the Settings list.
  * It checks that each screen draws and that Back lands on the Settings list; what the screens do is tested elsewhere.
  * The control test proves the Back check can fail: on the first screen Back does leave the app. Same window and
@@ -104,7 +104,7 @@ class SettingsWalkJourneyTest {
         Row("Quick macro", opens = "VALUES IT CAN BE GIVEN"),
         Row("Schedules and triggers", opens = "Schedules", ownBack = "← Tasks"),
         Row("Floating ball, tiles and shortcuts", opens = "Surfaces", ownBack = "‹ Back"),
-        Row("What this phone allows", opens = "What this phone allows", ownBack = "← Back"),
+        Row("Setup and permissions", opens = "Setup and permissions", ownBack = "← Back"),
         Row("Health check", opens = "Setup & Health"),
         Row("Security, backup and developer", opens = "SCHEDULER"),
     )
