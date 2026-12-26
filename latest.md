@@ -1,4 +1,4 @@
-# CI digest - run 163 - branch work/s03-phone-fixes - commit 5007407
+# CI digest - run 164 - branch work/s03-phone-fixes - commit edcf46e
 tests step outcome: success
 
 ## Verdict: GREEN - 2648 tests ran, 0 failed, 0 Kotlin compile errors, 0 failed Gradle tasks, 4 modules with no results
@@ -51,7 +51,7 @@ tests step outcome: success
 - slowest: 13.7 s AddTaskDialogJourneyTest.Add a task opens a pop-up with three ways to add one and Close shuts it [app]
 - slowest: 10.2 s CdpBrowserProviderTest.navigate forwards through the shell then evaluates the page [capabilities/browser]
 - slowest: 10.0 s CdpBrowserProviderTest.close removes the forward [capabilities/browser]
-- slowest: 8.1 s ScreenSizeTest.turned on its side the two swap [app]
+- slowest: 8.2 s ScreenSizeTest.turned on its side the two swap [app]
 - slowest: 3.1 s ScreenshotsTest.the main screens in dark mode are photographed [app]
 
 ## Calls an older phone's Android does not have (lint NewApi)
