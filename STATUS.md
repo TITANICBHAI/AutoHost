@@ -1,6 +1,6 @@
 # STATUS — rewrite this file at the end of every session (do not append). Keep it under 150 lines.
 
-Updated: 2026-12-26 · by: Session 3 (the owner's phone complaints, S03-01 to S03-14) · branch: `work/s03-phone-fixes` (from `main` 2ee132f, whose tree equals `work/s02-green` c3840db) · newest code commit with full CI evidence: 4847000 (CI run 161: GREEN, 2623 tests, 0 failed, 0 Kotlin compile errors; APK run 311 BUILT, `app-core-py-debug.apk`, 103M, sha256 63fdd712…, read from `apk.md` on `ci-results`). **Nothing from Session 3 has run on a phone.** The owner tested an earlier build on 2026-12-16 (ADR-112). Work between CI run 119 and `main` (INT-B4 to INT-AI1) is in the commit messages and ADRs up to ADR-113, not summarised here.
+Updated: 2026-12-26 · by: Session 3 (the owner's phone complaints, S03-01 to S03-14) · branch: `work/s03-phone-fixes` (from `main` 2ee132f, whose tree equals `work/s02-green` c3840db) · newest code commit with full CI evidence: 5007407 (CI run 163: GREEN, 2648 tests, 0 failed, 0 Kotlin compile errors; APK run 313 BUILT, `app-core-py-debug.apk`, 103M, sha256 392a4b1b…, read from `apk.md` on `ci-results`). **Nothing from Session 3 has run on a phone.** The owner tested an earlier build on 2026-12-16 (ADR-112). Work between CI run 119 and `main` (INT-B4 to INT-AI1) is in the commit messages and ADRs up to ADR-113, not summarised here.
 
 ## Done this session (each pushed and CI-green; evidence is JVM tests only)
 - **S03-01** triggers, schedules, tiles, widget and ball can start dev-folder tasks, so quick macros too (`RunnableTasks`). Before, only installed tasks could start.
@@ -13,6 +13,7 @@ Updated: 2026-12-26 · by: Session 3 (the owner's phone complaints, S03-01 to S0
 - **S03-11** *Pick it from the screen* captures after 5, 8 or 12 s (or no timer), announces the capture, says how many items it found and tries to bring AutoHost back.
 - **S03-13** a macro that starts by tapping or typing opens its app first (switch, on by default).
 - **S03-14** the health check folds computer-only extras under *Advanced (no task needs these)* and shows Needed or Optional, not reason codes.
+- **S03-15** *Pick it from the screen* shows a full-page map: every visible element as an outline with its words at its real place (no picture of the screen), tap to select, *Use this one*; *List* is the second tab; an element with no steady handle offers the nearest one that has (`ScreenMap`, `ScreenMapPicker`).
 
 ## Answers found by reading (nothing changed)
 - **Keyboard:** typing uses the accessibility `set_text` first. AutoHost's keyboard is a fallback when the person has chosen it, and is needed to read the clipboard. Gboard staying is expected.
@@ -21,7 +22,7 @@ Updated: 2026-12-26 · by: Session 3 (the owner's phone complaints, S03-01 to S0
 - **Tap or type "not working":** `main` already had a fix for this from before the session (INT-M1f to M1h: a selector nested under `target` was ignored). Which APK the owner's phone ran is unknown.
 
 ## Broken or unverified
-- **All of Session 3 on a phone:** the markers overlay, the timed capture and the return to AutoHost (Android 10+ may block a background start), the clock picker, the Settings and health changes, *open the app first* (the 2 s wait may be too short on a slow phone).
+- **All of Session 3 on a phone:** the markers overlay, the timed capture and the return to AutoHost (Android 10+ may block a background start), the clock picker, the Settings and health changes, *open the app first* (the 2 s wait may be too short on a slow phone), the screen map (label size and tap accuracy on small elements; apps that draw their own pixels give few or no outlines).
 - The UI as a whole was **not** overhauled; the owner calls it very bad. Session 3 fixed specific screens only.
 - A macro name in a non-Latin script gets the folder slug `macro`.
 - `resumeAfterInterrupt` reads the bundle path of installed tasks only, so a dev-folder task may not resume. `taskCatalog.describe` ignores dev-folder tasks (`tasks.run` `list` and `read` omit them).
@@ -32,14 +33,14 @@ Updated: 2026-12-26 · by: Session 3 (the owner's phone complaints, S03-01 to S0
 - CI can fail for outside reasons: Maven Central 429 gives `0 failing tests` with a module without results (`details.md` says so).
 
 ## Needs you
-1. Install the APK built from 4847000 and try: save a *Tap a button* macro and run it; *Pick it from the screen* with the 8 s timer; a time two minutes ahead; the three *Where* choices; *Setup and permissions* in Settings. Report what happens, with screenshots.
+1. Install the APK built from 5007407 and try: save a *Tap a button* macro and run it; *Pick it from the screen* with the 8 s timer, then tap on the map; a time two minutes ahead; the three *Where* choices; *Setup and permissions* in Settings. Report what happens, with screenshots.
 2. **Write Python inside the app?** Proposal: *Add a task → Write a Python script*: a text box, a list of apps and abilities the script may use (nothing pre-ticked), the normal Permission Review, then usable from macros through *Run another task*. It overlaps the frozen Task Studio, so it needs your yes.
 3. Open the pull request `work/s03-phone-fixes` → `main` when you are happy.
 
 ## Next (ranked; each step ends CI-green and pushed)
 1. Fix what the phone test shows.
 2. UI pass on the screens in the complaint, against `docs/UI_SPEC.md` (start with Tasks, the macro editor, Schedules).
-3. ADR-112 items not built: INT-M2 held keys, INT-M3 visual picker (boxes at real positions, search, how sure the pick is), INT-M4 more steps, INT-M5 AI help for a failed step, INT-K3 notification allow-list (needs the owner's yes).
+3. ADR-112 items not built: INT-M2 held keys, the rest of INT-M3 (the map is built; search, how sure the pick is and choosing the action after picking are not), INT-M4 more steps, INT-M5 AI help for a failed step, INT-K3 notification allow-list (needs the owner's yes).
 4. The script editor, if item 2 under *Needs you* is a yes.
 
 ## Lessons
