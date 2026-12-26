@@ -430,11 +430,7 @@ class TriggerController(
         val schedule = when (entity.source) {
             "time.delay" -> {
                 val seconds = (rule.params["seconds"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toLongOrNull() ?: return null
-                ScheduleRule(
-                    id = "trig-${entity.ruleId}", task = entity.taskId, type = "once",
-                    at = java.time.Instant.ofEpochMilli(clock.nowMs() + seconds * 1000).toString(),
-                    timezone = "UTC",
-                )
+                TimedTriggers.delayOf("trig-${entity.ruleId}", entity.taskId, seconds, startedAtMs = entity.createdAt)
             }
             else -> TimedTriggers.scheduleOf(rule) ?: return null
         }

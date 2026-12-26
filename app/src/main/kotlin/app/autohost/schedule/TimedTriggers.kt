@@ -1,7 +1,9 @@
 package app.autohost.schedule
 
+import app.autohost.core.data.db.TriggerRuleEntity
 import app.autohost.core.model.ScheduleRule
 import app.autohost.core.model.TriggerRule
+import java.time.Instant
 import java.time.ZoneId
 
 /**
@@ -11,4 +13,22 @@ import java.time.ZoneId
 object TimedTriggers {
 
     fun scheduleOf(rule: TriggerRule, zone: String = ZoneId.systemDefault().id): ScheduleRule? = rule.toScheduleRule(zone)
+
+    /**
+     * "After a delay" runs once, [seconds] after the rule was saved or last switched on ([startedAtMs]). Arming it again
+     * (app start, another rule changing) must give the same moment, never a later one.
+     */
+    fun delayOf(scheduleId: String, task: String, seconds: Long, startedAtMs: Long): ScheduleRule = ScheduleRule(
+        id = scheduleId, task = task, type = "once",
+        at = Instant.ofEpochMilli(startedAtMs + seconds * 1000).toString(),
+        timezone = "UTC",
+    )
+
+    /** The rule as an on/off switch stores it. Switching a delay back on starts its countdown again. */
+    fun switched(rule: TriggerRuleEntity, on: Boolean, nowMs: Long): TriggerRuleEntity = rule.copy(
+        enabled = on,
+        armed = false,
+        updatedAt = nowMs,
+        createdAt = if (on && rule.source == "time.delay") nowMs else rule.createdAt,
+    )
 }
