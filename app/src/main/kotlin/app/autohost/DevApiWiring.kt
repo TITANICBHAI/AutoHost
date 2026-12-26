@@ -372,7 +372,7 @@ class AppDevApiBackend(
                 put("source", parsed.source)
             },
         )
-        val scheduleRule = parsed.toScheduleRule()
+        val scheduleRule = app.autohost.schedule.TimedTriggers.scheduleOf(parsed)
         if (scheduleRule != null && problems.isEmpty()) {
             val engine = graph.scheduleEngine
             val next = engine.nextFires(scheduleRule, graph.clock.nowMs(), n = count.coerceIn(1, 20))

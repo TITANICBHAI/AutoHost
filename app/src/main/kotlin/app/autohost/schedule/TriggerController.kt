@@ -436,7 +436,7 @@ class TriggerController(
                     timezone = "UTC",
                 )
             }
-            else -> rule.toScheduleRule() ?: return null
+            else -> TimedTriggers.scheduleOf(rule) ?: return null
         }
         return TimedRule(rule, schedule)
     }
