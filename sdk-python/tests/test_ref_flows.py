@@ -533,6 +533,34 @@ def _run_task_flow(**body):
     return {"schema": 1, "steps": [{"runTask": dict({"task": "gemini-copy-idea"}, **body)}]}
 
 
+class SettleBeforeTapTests(unittest.TestCase):
+    """A screen with video or animation never settles; a tap that asked to wait for it must still happen."""
+
+    def run_with(self, code: str, command: str) -> tuple:
+        broker = StubBroker(
+            handlers={("device.ui", "click"): lambda a: {"verified": True}},
+            fail_first={("device.ui", "wait_for_settle"): [BrokerError(code, "never still", retryable=True)]},
+        )
+        flow = {"schema": 1, "steps": [{command: {"text": ["Skip"], "waitToSettle": True}}]}
+        outcome = Runner(broker).run(flow)
+        return outcome, [method for _, method, _ in broker.calls]
+
+    def test_tap_still_happens(self):
+        outcome, methods = self.run_with("TIMEOUT", "tapOn")
+        self.assertEqual("SUCCEEDED", outcome["status"])
+        self.assertEqual(["wait_for_settle", "click"], methods)
+
+    def test_press_and_hold_still_happens(self):
+        outcome, methods = self.run_with("TIMEOUT", "longPressOn")
+        self.assertEqual("SUCCEEDED", outcome["status"])
+        self.assertEqual(["wait_for_settle", "long_click"], methods)
+
+    def test_another_failure_still_fails_the_step(self):
+        outcome, methods = self.run_with("PERMISSION_DENIED", "tapOn")
+        self.assertEqual("FAILED", outcome["status"])
+        self.assertEqual(["wait_for_settle"], methods)
+
+
 class RunTaskParseTests(unittest.TestCase):
     def test_a_minimal_step_parses(self):
         self.assertEqual(parse_flow(_run_task_flow())["steps"][0]["command"], "runTask")
