@@ -32,7 +32,7 @@ object GetStarted {
         ),
         GetStartedStep(
             StepId.KEEP_ALIVE, "Let AutoHost run in the background",
-            "Stops Android from putting scheduled and triggered tasks to sleep. Some phone brands need extra steps; Settings, then What this phone allows, lists them.",
+            "Stops Android from putting scheduled and triggered tasks to sleep. Some phone brands need extra steps; Settings, then Setup and permissions, lists them.",
             Level.RECOMMENDED, live.batteryExempt, "BATTERY_EXEMPTION", "Allow",
         ),
         GetStartedStep(
@@ -79,4 +79,7 @@ object GetStarted {
         requiredLeft(steps) > 0 || !facts.onboarded
 
     fun counts(steps: List<GetStartedStep>): Pair<Int, Int> = steps.count { it.done } to steps.size
+
+    /** The whole checklist for the setup screen: open steps first, finished ones after, each group in its own order. */
+    fun openFirst(steps: List<GetStartedStep>): List<GetStartedStep> = steps.sortedBy { it.done }
 }

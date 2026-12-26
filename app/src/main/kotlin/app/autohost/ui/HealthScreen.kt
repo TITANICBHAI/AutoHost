@@ -12,6 +12,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -42,7 +43,11 @@ fun HealthScreen(graph: AppGraph, onOpenFix: (String) -> Unit) {
     }
     LaunchedEffect(Unit) { recheck() }
 
-    val result = grouped ?: return
+    var showAdvanced by remember { mutableStateOf(false) }
+
+    val all = grouped ?: return
+    val result = HealthView.main(all)
+    val advanced = HealthView.advanced(all)
     LazyColumn(
         modifier = Modifier.fillMaxWidth().padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -74,6 +79,14 @@ fun HealthScreen(graph: AppGraph, onOpenFix: (String) -> Unit) {
                 }
             }
         }
+        if (advanced.isNotEmpty()) {
+            item {
+                TextButton(onClick = { showAdvanced = !showAdvanced }) {
+                    Text(if (showAdvanced) "Hide advanced" else "Advanced (no task needs these)")
+                }
+            }
+            if (showAdvanced) items(advanced, key = { it.check.id }) { CheckRow(it, onOpenFix) }
+        }
     }
 }
 
@@ -84,7 +97,7 @@ private fun CheckRow(outcome: HealthCheck.Outcome, onOpenFix: (String) -> Unit) 
         Column(modifier = Modifier.padding(12.dp)) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(outcome.check.title, style = MaterialTheme.typography.titleSmall)
-                StatusChip(issue.reasonCode, warning = true)
+                StatusChip(if (outcome.check.required) "Needed" else "Optional", warning = outcome.check.required, neutral = !outcome.check.required)
             }
             Text(
                 issue.message + if (outcome.check.description.isNotEmpty()) "\n" + outcome.check.description else "",

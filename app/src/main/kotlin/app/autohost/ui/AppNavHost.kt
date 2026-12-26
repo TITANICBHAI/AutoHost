@@ -87,13 +87,23 @@ fun AppNavHost(
         }
         Routes.MACRO -> {
             val graph = (activity.application as app.autohost.AutoHostApp).graph
+            // with a task id the editor opens that macro to change it; without one it starts a new macro
+            val editing = remember(runId) {
+                runId?.let { id ->
+                    graph.refreshDevTasks()
+                    graph.devTasks.tasks.value.firstOrNull { it.taskId == id }
+                        ?.let { app.autohost.ui2.macro.SavedMacro.open(id, it.dir) }
+                }
+            }
             androidx.compose.material3.Surface {
                 app.autohost.ui2.macro.MacroEditorScreen(
                     graph = graph,
                     devRoot = activity.getExternalFilesDir("dev"),
                     onDone = { taskId ->
-                        if (taskId != null) onNavigate(Routes.TASK_DETAIL, taskId) else onNavigate(Routes.LIBRARY, null)
+                        val target = taskId ?: runId
+                        if (target != null) onNavigate(Routes.TASK_DETAIL, target) else onNavigate(Routes.LIBRARY, null)
                     },
+                    editing = editing,
                 )
             }
         }
@@ -117,7 +127,13 @@ fun AppNavHost(
             val graph = (activity.application as app.autohost.AutoHostApp).graph
             val taskId = runId ?: return
             androidx.compose.material3.Surface {
-                TaskDetailScreen(graph, taskId = taskId, onBack = { onNavigate(Routes.LIBRARY, null) })
+                TaskDetailScreen(
+                    graph,
+                    taskId = taskId,
+                    onBack = { onNavigate(Routes.LIBRARY, null) },
+                    onOpenRun = { openedRun -> onNavigate(Routes.RUN, openedRun) },
+                    onEdit = { edited -> onNavigate(Routes.MACRO, edited) },
+                )
             }
         }
         Routes.HEALTH -> {
@@ -537,18 +553,26 @@ private fun TaskCard(
                 }
             }
             if (devTask != null) {
-                Button(
-                    onClick = {
-                        // X-19: dev-folder starts go through the facade — the inline StartRequest bypassed the packs
-                        // injection (ADR-089 prediction, fixed by the DevTaskStarter extraction)
-                        val record = graph.devTaskStarter.start(
-                            devTask.taskId, devTask.name, devTask.manifest, devTask.config, devTask.dir.absolutePath,
-                        ).getOrNull()
-                        if (record != null) onNavigate(Routes.RUN, record.runId)
-                    },
-                    modifier = Modifier.padding(top = 8.dp),
-                ) {
-                    Text(stringResource(R.string.action_run))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Button(
+                        onClick = {
+                            // X-19: dev-folder starts go through the facade — the inline StartRequest bypassed the packs
+                            // injection (ADR-089 prediction, fixed by the DevTaskStarter extraction)
+                            val record = graph.devTaskStarter.start(
+                                devTask.taskId, devTask.name, devTask.manifest, devTask.config, devTask.dir.absolutePath,
+                            ).getOrNull()
+                            if (record != null) onNavigate(Routes.RUN, record.runId)
+                        },
+                        modifier = Modifier.padding(top = 8.dp),
+                    ) {
+                        Text(stringResource(R.string.action_run))
+                    }
+                    TextButton(
+                        onClick = { onNavigate(Routes.TASK_DETAIL, entry.taskId) },
+                        modifier = Modifier.padding(start = 8.dp, top = 8.dp),
+                    ) {
+                        Text(stringResource(R.string.action_open))
+                    }
                 }
             } else {
                 // Installed tasks run from their detail page (permissions, setup, schedule live there).

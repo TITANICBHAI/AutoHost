@@ -345,7 +345,7 @@ class AppDevApiBackend(
             )
             graph.data.triggers.upsert(entity)
             // P8-03: the runtime reloads its cache and re-arms (time sources) / fixes the FGS need.
-            graph.triggerController.refresh()
+            graph.triggerController.reconcile("rule_upserted")
             buildJsonObject { put("id", entity.ruleId); put("armed", entity.armed) }
         }
     }
@@ -372,7 +372,7 @@ class AppDevApiBackend(
                 put("source", parsed.source)
             },
         )
-        val scheduleRule = parsed.toScheduleRule()
+        val scheduleRule = app.autohost.schedule.TimedTriggers.scheduleOf(parsed)
         if (scheduleRule != null && problems.isEmpty()) {
             val engine = graph.scheduleEngine
             val next = engine.nextFires(scheduleRule, graph.clock.nowMs(), n = count.coerceIn(1, 20))

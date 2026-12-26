@@ -62,6 +62,16 @@ object MacroCompiler {
     /** The task manifest allows 1 to 1440 minutes (schemas/task.schema.json). */
     private const val MAX_TIMEOUT_MINUTES = 1440
 
+    /** How long an app that was just opened gets before a step that cannot look for anything first. */
+    private const val OPEN_SETTLE_MS = 2_000L
+
+    private fun openedFirst(macro: Macro): String? = if (macro.openFirst) MacroSteps.appToOpenFirst(macro.steps) else null
+
+    /** True when the app opened first needs [OPEN_SETTLE_MS] because the first screen step acts blind. */
+    private fun needsSettle(macro: Macro): Boolean =
+        openedFirst(macro) != null &&
+            macro.steps.firstOrNull { MacroSteps.packageOf(it) != null }?.let(MacroSteps::actsBlind) == true
+
     /** An element's name in the app: either the full resource id (com.example:id/send) or just its last part (send). */
     private val RESOURCE_ID = Regex("^([A-Za-z][A-Za-z0-9_.]*:id/)?[A-Za-z0-9_]+$")
 
@@ -74,7 +84,7 @@ object MacroCompiler {
     const val MAX_GESTURE_MS = 10_000
     private const val TAP_MS = 60
 
-    private fun onScreen(spot: Spot): Boolean = spot.x in 0..100 && spot.y in 0..100
+    private fun onScreen(spot: Spot): Boolean = spot.onScreen
 
     /** A web address: http or https, then something without spaces. The phone opens no other kind (IntentPolicy.checkUrl). */
     private val WEB_ADDRESS = Regex("^https?://\\S+$", RegexOption.IGNORE_CASE)
@@ -355,12 +365,15 @@ object MacroCompiler {
         return out
     }
 
-    /** [nowMs] only makes the task id unique; the same macro compiled twice at different times gets two ids. */
-    fun compile(macro: Macro, nowMs: Long): MacroResult {
+    /**
+     * [nowMs] only makes the task id unique; the same new macro compiled twice at different times gets two ids. A macro
+     * being changed passes [keepTaskId], so that it stays the same task instead of becoming a second one.
+     */
+    fun compile(macro: Macro, nowMs: Long, keepTaskId: String? = null): MacroResult {
         val problems = validate(macro)
         if (problems.isNotEmpty()) return MacroResult.Invalid(problems)
         val kind = WhenKinds.byId(macro.whenId)!!
-        val folder = slug(macro.name) + "-" + nowMs.toString(36).takeLast(4)
+        val folder = keepTaskId?.removePrefix(ID_PREFIX) ?: (slug(macro.name) + "-" + nowMs.toString(36).takeLast(4))
         val taskId = ID_PREFIX + folder
         val rules = rulesFor(kind, macro.whenValues)
         return MacroResult.Ok(
@@ -420,6 +433,10 @@ object MacroCompiler {
         macro.inputs.forEach { known += it.name.trim() }
         putJsonArray("steps") {
             val between = pauseMs(macro)
+            openedFirst(macro)?.let { pkg ->
+                add(step(MacroStep.OpenApp(pkg), known))
+                if (needsSettle(macro)) add(waitStep(OPEN_SETTLE_MS))
+            }
             macro.steps.forEachIndexed { i, s ->
                 if (between > 0 && pauseBefore(macro.steps, i)) add(waitStep(between))
                 add(step(s, known))
@@ -473,10 +490,10 @@ object MacroCompiler {
 
     private fun swipe(from: Spot, to: Spot, millis: Int): JsonObject = buildJsonObject {
         putJsonObject("swipe") {
-            put("x1", "${from.x}%")
-            put("y1", "${from.y}%")
-            put("x2", "${to.x}%")
-            put("y2", "${to.y}%")
+            put("x1", from.xShare)
+            put("y1", from.yShare)
+            put("x2", to.xShare)
+            put("y2", to.yShare)
             put("duration", millis)
         }
     }
@@ -715,6 +732,8 @@ object MacroCompiler {
                 is MacroStep.Finish -> Unit
             }
         }
+        openedFirst(macro)?.let { launch += it.trim() }
+        if (needsSettle(macro)) restMs += OPEN_SETTLE_MS
         restMs += pauseMs(macro) * macro.steps.indices.count { pauseBefore(macro.steps, it) }
         waitTotal += ((restMs + 999) / 1000).toInt()
         fun packages(set: Set<String>): JsonObject = buildJsonObject { putJsonArray("packages") { set.forEach { add(JsonPrimitive(it)) } } }

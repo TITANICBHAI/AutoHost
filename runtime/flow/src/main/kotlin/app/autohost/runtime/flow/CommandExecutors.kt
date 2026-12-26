@@ -24,6 +24,7 @@ internal typealias CommandExecutor =
 internal object CommandExecutors {
     /** INT-A: how long a runTask step waits for the other task when the step has no `timeout`. */
     private const val TASK_WAIT_MS = 60_000L
+    private const val SETTLE_BEFORE_TAP_MS = 2_000L
 
     /** INT-N6b: one broker wait for a notification is at most this long, so a pause or a cancel is noticed between slices. */
     private const val NOTIFICATION_WAIT_SLICE_MS = 60_000L
@@ -165,11 +166,22 @@ internal object CommandExecutors {
 
     // --- ui act -----------------------------------------------------------------------------
 
+    /**
+     * `waitToSettle` is a short courtesy pause, never a condition: a screen with video or animation is never still, and the
+     * tap looks for its element for its own timeout anyway. Any other failure of the wait still fails the step.
+     */
+    private suspend fun settleIfAsked(step: app.autohost.core.model.FlowStep, ex: FlowExec, label: String) {
+        if (!argBool(step, "waitToSettle", label)) return
+        try {
+            FlowInterpreter.call(ex, "device.ui", "wait_for_settle", buildJsonObject { put("timeout_ms", SETTLE_BEFORE_TAP_MS) }, label)
+        } catch (e: FlowFailure) {
+            if (e.code != "TIMEOUT") throw e
+        }
+    }
+
     private suspend fun tapOn(step: app.autohost.core.model.FlowStep, scope: FlowScope, ex: FlowExec, state: RunState, label: String) {
         val wire = selectorWire(step, scope, label)
-        if (argBool(step, "waitToSettle", label)) {
-            FlowInterpreter.call(ex, "device.ui", "wait_for_settle", buildJsonObject { }, label)
-        }
+        settleIfAsked(step, ex, label)
         val args = buildJsonObject {
             put("target", buildJsonObject { put("selector", wire) })
             put("timeout_ms", FlowInterpreter.timeoutMs(step))
@@ -183,9 +195,7 @@ internal object CommandExecutors {
 
     private suspend fun longPressOn(step: app.autohost.core.model.FlowStep, scope: FlowScope, ex: FlowExec, state: RunState, label: String) {
         val wire = selectorWire(step, scope, label)
-        if (argBool(step, "waitToSettle", label)) {
-            FlowInterpreter.call(ex, "device.ui", "wait_for_settle", buildJsonObject { }, label)
-        }
+        settleIfAsked(step, ex, label)
         // INT-M1g: the phone keeps looking for the element this long, the same as for a tap.
         FlowInterpreter.call(ex, "device.ui", "long_click", buildJsonObject {
             put("target", buildJsonObject { put("selector", wire) })

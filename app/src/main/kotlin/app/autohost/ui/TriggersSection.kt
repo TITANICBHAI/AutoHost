@@ -89,8 +89,8 @@ fun TriggersSection(graph: AppGraph, taskId: String) {
                             checked = rule.enabled,
                             onCheckedChange = { on ->
                                 scope.launch {
-                                    graph.data.triggers.upsert(rule.copy(enabled = on, updatedAt = System.currentTimeMillis()))
-                                    graph.triggerController.refresh()
+                                    graph.data.triggers.upsert(app.autohost.schedule.TimedTriggers.switched(rule, on, graph.clock.nowMs()))
+                                    graph.triggerController.reconcile("rule_switched")
                                     reload()
                                 }
                             },
@@ -341,7 +341,7 @@ private fun TriggerEditorDialog(
                             updatedAt = now,
                         ),
                     )
-                    graph.triggerController.refresh()
+                    graph.triggerController.reconcile("rule_added")
                     onSaved()
                 }
             }) { Text("Save") }

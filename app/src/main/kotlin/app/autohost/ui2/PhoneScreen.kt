@@ -89,18 +89,18 @@ fun PhoneScreen(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         item {
-            Text("What this phone allows", style = MaterialTheme.typography.headlineSmall)
+            Text("Setup and permissions", style = MaterialTheme.typography.headlineSmall)
             Text(
                 "${plan.readyCount} of ${plan.totalCount} abilities work now. No computer needed for any of these.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        if (started.any { !it.done }) item {
+        item {
             val (done, total) = GetStarted.counts(started)
-            SectionHeader("Still to do ($done of $total done)")
+            SectionHeader("Setup steps ($done of $total done)")
         }
-        items(started.filter { !it.done }, key = { ListKeys.step(it.id) }) { step ->
+        items(GetStarted.openFirst(started), key = { ListKeys.step(it.id) }) { step ->
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -116,8 +116,8 @@ fun PhoneScreen(
                             neutral = !step.done && step.level != Level.REQUIRED,
                         )
                     }
-                    Text(step.why, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (!step.done) {
+                        Text(step.why, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         if (step.level == Level.REQUIRED || step.level == Level.RECOMMENDED) {
                             Button(onClick = { press(step.action) }) { Text(step.button) }
                         } else {

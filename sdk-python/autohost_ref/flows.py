@@ -126,6 +126,7 @@ RINGER_MODES = frozenset({"normal", "silent", "vibrate"})
 MEDIA_KEYS = frozenset({"play_pause", "play", "pause", "next", "previous", "stop"})
 
 DEFAULT_TIMEOUT_S = 10.0
+SETTLE_BEFORE_TAP_MS = 2000
 MAX_CLEARED = 100  # INT-G1: one clearNotifications step dismisses at most this many
 TASK_WAIT_S = 60.0  # INT-A: how long runTask waits for the other task when the step has no timeout
 NOTIFICATION_WAIT_SLICE_MS = 60_000  # INT-N6b: one broker wait for a notification, so pause/cancel are seen between slices
@@ -1279,10 +1280,21 @@ def _x_open_link(step: dict, scope: Scope, ex: Exec, state: dict, label: str) ->
           {"action": "android.intent.action.VIEW", "component": package, "data": url}, label)
 
 
+def _settle_if_asked(step: dict, ex: Exec, label: str) -> None:
+    """``waitToSettle`` is a short courtesy pause, never a condition: a screen with video or animation is never still, and
+    the tap looks for its element for its own timeout anyway. Any other failure of the wait still fails the step."""
+    if not _arg_bool(step, "waitToSettle", label):
+        return
+    try:
+        _call(ex, "device.ui", "wait_for_settle", {"timeout_ms": SETTLE_BEFORE_TAP_MS}, label)
+    except StepFailure as failure:
+        if failure.code != "TIMEOUT":
+            raise
+
+
 def _x_tap_on(step: dict, scope: Scope, ex: Exec, state: dict, label: str) -> None:
     wire = _selector_wire(step, scope, label)
-    if _arg_bool(step, "waitToSettle", label):
-        _call(ex, "device.ui", "wait_for_settle", {}, label)
+    _settle_if_asked(step, ex, label)
     args: dict[str, Any] = {"target": {"selector": wire}, "timeout_ms": _timeout_ms(step)}
     if _arg_bool(step, "retryTapIfNoChange", label):
         args["retry_if_no_change"] = True
@@ -1294,8 +1306,7 @@ def _x_tap_on(step: dict, scope: Scope, ex: Exec, state: dict, label: str) -> No
 
 def _x_long_press_on(step: dict, scope: Scope, ex: Exec, state: dict, label: str) -> None:
     wire = _selector_wire(step, scope, label)
-    if _arg_bool(step, "waitToSettle", label):
-        _call(ex, "device.ui", "wait_for_settle", {}, label)
+    _settle_if_asked(step, ex, label)
     _call(ex, "device.ui", "long_click",
           {"target": {"selector": wire}, "timeout_ms": _timeout_ms(step)}, label, selector=wire)
 

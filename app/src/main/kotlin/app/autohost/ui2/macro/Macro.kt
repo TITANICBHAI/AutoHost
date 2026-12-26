@@ -149,8 +149,53 @@ object FindLabels {
     }
 }
 
-/** A spot on the screen as shares of its width and height (0 to 100), so it is the same place on any phone. INT-M1. */
-data class Spot(val x: Int, val y: Int)
+/**
+ * A spot on the screen as shares of its width and height (0 to 100), so it is the same place on any phone. INT-M1.
+ * [xFine] and [yFine] add hundredths of a percent, so a spot that was placed or typed in pixels stays on that very pixel.
+ */
+data class Spot(val x: Int, val y: Int, val xFine: Int = 0, val yFine: Int = 0) {
+
+    /** The way across as a flow writes it, "50%" or "49.72%". */
+    val xShare: String get() = share(x, xFine)
+
+    /** The way down as a flow writes it. */
+    val yShare: String get() = share(y, yFine)
+
+    val xPercent: Float get() = x + xFine / 100f
+    val yPercent: Float get() = y + yFine / 100f
+
+    /** The pixel this is on a screen [width] wide. */
+    fun pixelX(width: Int): Int = pixel(x, xFine, width)
+
+    /** The pixel this is on a screen [height] high. */
+    fun pixelY(height: Int): Int = pixel(y, yFine, height)
+
+    /** Both parts are in range and the spot is not past the far edge. */
+    val onScreen: Boolean
+        get() = x in 0..100 && y in 0..100 && xFine in 0..99 && yFine in 0..99 &&
+            (x < 100 || xFine == 0) && (y < 100 || yFine == 0)
+
+    companion object {
+        private const val WHOLE = 10_000L
+
+        /** The spot at pixel [px], [py] of a [width] by [height] screen; a pixel past an edge counts as that edge. */
+        fun ofPixels(px: Int, py: Int, width: Int, height: Int): Spot {
+            val across = hundredths(px, width)
+            val down = hundredths(py, height)
+            return Spot(across / 100, down / 100, across % 100, down % 100)
+        }
+
+        // The runtime truncates share * side, so the share is the first hundredth strictly past the pixel's start.
+        private fun hundredths(px: Int, extent: Int): Int =
+            if (extent <= 0) 0 else (px.coerceIn(0, extent - 1) * WHOLE / extent + 1).toInt()
+
+        private fun pixel(whole: Int, fine: Int, extent: Int): Int =
+            ((whole * 100L + fine) * extent / WHOLE).toInt().coerceIn(0, (extent - 1).coerceAtLeast(0))
+
+        private fun share(whole: Int, fine: Int): String =
+            if (fine == 0) "$whole%" else "$whole.${fine.toString().padStart(2, '0')}%"
+    }
+}
 
 /** The steps a macro can run. Each maps to one AutoHost flow command (docs/UI_V2.md §6). */
 sealed interface MacroStep {
@@ -534,11 +579,35 @@ object MacroSteps {
     /** The app named by the latest step that names one, so the next step can start with it filled in. */
     fun lastPackage(steps: List<MacroStep>): String =
         steps.asReversed().firstNotNullOfOrNull { s -> packageOf(s)?.takeIf { it.isNotBlank() } }.orEmpty()
+
+    /**
+     * The app to open before the steps begin: the one the first screen step acts on, unless something before it already
+     * brings an app up (Open app, a web link, another task). Null when there is nothing to open.
+     */
+    fun appToOpenFirst(steps: List<MacroStep>): String? {
+        for (step in steps) {
+            when (step) {
+                is MacroStep.OpenApp, is MacroStep.OpenLink, is MacroStep.RunTask -> return null
+                is MacroStep.Tap, is MacroStep.LongPress, is MacroStep.TapSpot, is MacroStep.TypeText,
+                is MacroStep.ClearField, is MacroStep.Scroll, is MacroStep.ScrollTo, is MacroStep.Swipe,
+                is MacroStep.WaitFor, is MacroStep.Check, is MacroStep.ReadText,
+                -> return packageOf(step)?.takeIf { it.isNotBlank() }
+                else -> Unit
+            }
+        }
+        return null
+    }
+
+    /** True for a step that touches the screen without first looking for something, so it cannot wait for the app itself. */
+    fun actsBlind(step: MacroStep): Boolean =
+        step is MacroStep.TapSpot || step is MacroStep.Swipe || step is MacroStep.Scroll
 }
 
 /**
  * [inputs] are values something else can pass when it starts the macro (each with a default); steps use them as {name}.
  * [pauseSeconds] is how long to rest between two steps (blank or 0 for no rest; a Wait step sets its own time). INT-M1i.
+ * With [openFirst] the app the first screen step acts on is opened before the steps (see [MacroSteps.appToOpenFirst]); the
+ * editor has it on unless the person turns it off.
  */
 data class Macro(
     val name: String,
@@ -547,4 +616,5 @@ data class Macro(
     val steps: List<MacroStep>,
     val inputs: List<NamedValue> = emptyList(),
     val pauseSeconds: String = "",
+    val openFirst: Boolean = false,
 )

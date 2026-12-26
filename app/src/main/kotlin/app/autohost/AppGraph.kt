@@ -661,11 +661,11 @@ class AppGraph(val application: Application) {
         triggerType: String,
         triggerPayload: JsonObject = JsonObject(emptyMap()),
     ): String? {
-        val version = data.tasks.latestVersion(taskId) ?: return null
-        val manifest = AhJson.json.decodeFromString(TaskManifest.serializer(), version.manifestJson)
+        val task = runnableTasks.find(taskId) ?: return null
+        val manifest = task.manifest
         // P11-04 (ADR-080): app packs referenced by the task ride the run config (`config.packs`)
         // — one mechanism for all three runtimes, version-pinned per run.
-        val config = packController.injectPacks(manifest, data.tasks.configOf(taskId))
+        val config = packController.injectPacks(manifest, task.config)
         val profileRow = profileId?.let { data.profiles.byId(it) }
         val profileValues = profileRow?.valuesJson?.let {
             AhJson.json.decodeFromString(JsonObject.serializer(), it)
@@ -750,7 +750,7 @@ class AppGraph(val application: Application) {
                 config = config,
                 profile = profileValues,
                 profileId = profileId,
-                taskPath = version.bundlePath,
+                taskPath = task.bundlePath,
                 runDir = runDir,
                 triggerType = triggerType,
                 triggerPayload = triggerPayload,
@@ -1454,19 +1454,52 @@ class AppGraph(val application: Application) {
             ready = { A11yBridge.connected },
             foreground = { app.autohost.core.common.ForegroundTracker.state.value?.pkg.orEmpty() },
             read = { pkg -> runCatching { reader.read(setOf(pkg)).nodes }.getOrDefault(emptyList()) },
-            openApp = { pkg ->
-                runCatching {
-                    val intent = application.packageManager.getLaunchIntentForPackage(pkg)
-                    if (intent == null) {
-                        false
-                    } else {
-                        application.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                        true
-                    }
-                }.getOrDefault(false)
-            },
+            openApp = ::openPickedApp,
+            onCaptured = ::announceCapture,
+            screenSize = { ScreenSize.of(application) },
         )
     }
+
+    /** Says that a timed capture happened, over whatever app is in front, and brings AutoHost back with the list. */
+    private fun announceCapture(found: Int) {
+        android.os.Handler(android.os.Looper.getMainLooper()).post {
+            android.widget.Toast.makeText(
+                application, "AutoHost captured the screen: $found things to pick from.", android.widget.Toast.LENGTH_LONG,
+            ).show()
+            comeBackToAutoHost()
+        }
+    }
+
+    private fun comeBackToAutoHost() {
+        val intent = Intent(application, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        val service = A11yBridge.service.value
+        if (service == null || runCatching { service.startActivity(intent) }.isFailure) {
+            runCatching { application.startActivity(intent) }
+        }
+    }
+
+    /** "Place markers on the screen" in the quick macro editor: the markers float over the chosen app until Done or Cancel. */
+    val spotMarkers by lazy {
+        app.autohost.ui2.macro.SpotMarkers(
+            ready = { A11yBridge.connected },
+            openApp = ::openPickedApp,
+            screen = { ScreenSize.of(application) },
+            surface = app.autohost.surfaces.SpotMarkerOverlay(),
+            comeBack = ::comeBackToAutoHost,
+        )
+    }
+
+    /** Opens [pkg] for a person who is about to show AutoHost something in it; false when it cannot be opened from here. */
+    private fun openPickedApp(pkg: String): Boolean = runCatching {
+        val intent = application.packageManager.getLaunchIntentForPackage(pkg)
+        if (intent == null) {
+            false
+        } else {
+            application.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            true
+        }
+    }.getOrDefault(false)
 
     /**
      * INT-B5: the one request from the floating ball's "Ask about this screen" to the agent chat. In memory, taken once, fresh
@@ -1491,6 +1524,23 @@ class AppGraph(val application: Application) {
 
     // dev-folder tasks
     val devTasks = DevFolderTaskSource(application, clock)
+
+    /** Where `startRun` finds a task: installed first, then the dev folder (quick macros). */
+    private val runnableTasks by lazy {
+        RunnableTasks(
+            installed = { taskId ->
+                data.tasks.latestVersion(taskId)?.let { version ->
+                    RunnableTask(
+                        manifest = AhJson.json.decodeFromString(TaskManifest.serializer(), version.manifestJson),
+                        config = data.tasks.configOf(taskId),
+                        bundlePath = version.bundlePath,
+                    )
+                }
+            },
+            refreshDev = { devTasks.refresh() },
+            devTasks = { devTasks.tasks.value },
+        )
+    }
 
     /** X-19: the dev-folder start facade — packs injection included (see [DevTaskStarter]). */
     val devTaskStarter = DevTaskStarter(

@@ -22,6 +22,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -34,6 +36,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import app.autohost.AppGraph
+import app.autohost.ScreenSize
 import app.autohost.core.data.db.TriggerRuleEntity
 import app.autohost.core.designsystem.components.SectionHeader
 import app.autohost.ui2.pickers.AppChoice
@@ -47,17 +50,21 @@ import kotlinx.coroutines.launch
 
 /**
  * Quick macro editor (docs/UI_V2.md §6): name, one "when", a short list of steps, Save. Saving writes a dev-folder task
- * (task.json + flow.json) and one trigger rule; the rules and the file format live in [MacroCompiler] (unit-tested).
+ * (task.json + flow.json, and the editor's own copy in [MacroFile]) and its trigger rules; the rules and the file format
+ * live in [MacroCompiler] (unit-tested). With [editing] the same macro is opened and saved over itself.
  * Concept credit: OpenTasker (MIT, SysAdminDoc) — no code taken.
  */
 @Composable
-fun MacroEditorScreen(graph: AppGraph, devRoot: File?, onDone: (taskId: String?) -> Unit) {
-    var name by remember { mutableStateOf("") }
-    var whenId by remember { mutableStateOf(WhenKinds.all.first().id) }
-    val whenValues = remember { mutableStateMapOf<String, String>() }
-    val steps = remember { mutableStateListOf<MacroStep>() }
-    val inputs = remember { mutableStateListOf<NamedValue>() }
-    var pause by remember { mutableStateOf("1") } // INT-M1i: steps run back to back get ahead of the app, so rest a second
+fun MacroEditorScreen(graph: AppGraph, devRoot: File?, onDone: (taskId: String?) -> Unit, editing: SavedMacro? = null) {
+    val start = editing?.macro
+    var name by remember { mutableStateOf(start?.name.orEmpty()) }
+    var whenId by remember { mutableStateOf(start?.whenId ?: WhenKinds.all.first().id) }
+    val whenValues = remember { mutableStateMapOf<String, String>().apply { start?.let { putAll(it.whenValues) } } }
+    val steps = remember { mutableStateListOf<MacroStep>().apply { start?.let { addAll(it.steps) } } }
+    val inputs = remember { mutableStateListOf<NamedValue>().apply { start?.let { addAll(it.inputs) } } }
+    // INT-M1i: steps run back to back get ahead of the app, so rest a second
+    var pause by remember { mutableStateOf(start?.pauseSeconds ?: "1") }
+    var openFirst by remember { mutableStateOf(start?.openFirst ?: true) }
     var problems by remember { mutableStateOf(emptyList<String>()) }
     var saving by remember { mutableStateOf(false) }
     var whenMenu by remember { mutableStateOf(false) }
@@ -72,12 +79,52 @@ fun MacroEditorScreen(graph: AppGraph, devRoot: File?, onDone: (taskId: String?)
     val peek = graph.screenPeek
     var pick by remember { mutableStateOf(PickState()) }
     DisposableEffect(Unit) { onDispose { peek.stop() } }
+    // A timed capture brings the list up by itself.
+    val captureCount by peek.captureCount.collectAsState()
+    LaunchedEffect(captureCount) { if (captureCount > 0) pick = PickFlow.show(peek, pick) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    // "Place markers on the screen" also works on one step at a time; the spots come back when the person taps Done.
+    val markers = graph.spotMarkers
+    var placingFor by remember { mutableStateOf(-1) }
+    var placingNote by remember { mutableStateOf("") }
+    val placed by markers.placed.collectAsState()
+    val screen = remember { ScreenSize.of(graph.application) }
+    DisposableEffect(Unit) { onDispose { markers.cancel() } }
+    LaunchedEffect(placed) {
+        val spots = placed ?: return@LaunchedEffect
+        val updated = TapMethods.placed(steps.toList(), placingFor, spots)
+        steps.clear()
+        steps.addAll(updated)
+        placingFor = -1
+        markers.consume()
+    }
+    fun stopPlacing() {
+        placingFor = -1
+        markers.cancel()
+    }
+
+    // held here so the editor is where the person left it after the screen map below took its place
+    val scroll = rememberScrollState()
+    // The captured screen needs the whole page to be tapped accurately, so it stands in for the editor until a pick or Cancel.
+    if (pick.phase == PickPhase.LISTING) {
+        ScreenMapPicker(
+            state = pick,
+            onChoose = { element ->
+                val step = pick.step
+                val chosen = PickFlow.choose(peek, pick, element)
+                pick = chosen.state
+                chosen.picked?.let { steps[step] = MacroSteps.withTarget(steps[step], it.value, it.find) }
+            },
+            onCancel = { pick = PickFlow.cancel(peek) },
+        )
+        return
+    }
 
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        Modifier.fillMaxSize().verticalScroll(scroll).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text("Quick macro", style = MaterialTheme.typography.headlineSmall)
+        Text(if (editing == null) "Quick macro" else "Change macro", style = MaterialTheme.typography.headlineSmall)
         OutlinedTextField(
             value = name, onValueChange = { name = it }, label = { Text("Name") },
             singleLine = true, modifier = Modifier.fillMaxWidth(),
@@ -104,6 +151,12 @@ fun MacroEditorScreen(graph: AppGraph, devRoot: File?, onDone: (taskId: String?)
                     label = { Text(p.label) }, placeholder = { if (p.hint.isNotEmpty()) Text(p.hint) },
                     singleLine = true, modifier = Modifier.fillMaxWidth(),
                 )
+                val written = whenValues[p.key].orEmpty()
+                if (p.kind == ParamKind.TIME) {
+                    ClockButton("Pick the time on a clock", written) { whenValues[p.key] = it }
+                } else if (p.kind == ParamKind.TIMES) {
+                    ClockButton("Add a time from a clock", written) { whenValues[p.key] = TimeEntry.added(written, it) }
+                }
             }
         }
 
@@ -115,6 +168,10 @@ fun MacroEditorScreen(graph: AppGraph, devRoot: File?, onDone: (taskId: String?)
         PairsEditor(inputs, "+ Add a value", valueLabel = "Default value") { inputs.clear(); inputs.addAll(it) }
 
         SectionHeader("Then")
+        MacroSteps.appToOpenFirst(steps)?.let { pkg ->
+            Toggle("Open ${apps.firstOrNull { it.pkg == pkg }?.label ?: "the app"} first", openFirst) { openFirst = it }
+            Text("Turn this off if the macro should act on whatever is already on the screen.", style = MaterialTheme.typography.bodySmall)
+        }
         steps.forEachIndexed { i, step ->
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -125,15 +182,39 @@ fun MacroEditorScreen(graph: AppGraph, devRoot: File?, onDone: (taskId: String?)
                             PickFromScreen(
                                 state = pick,
                                 index = i,
-                                onStart = { pick = PickFlow.start(peek, i, MacroSteps.packageOf(steps[i]).orEmpty()) },
-                                onShow = { pick = PickFlow.show(peek, pick) },
-                                onChoose = { row ->
-                                    val chosen = PickFlow.choose(peek, pick, row)
-                                    pick = chosen.state
-                                    chosen.picked?.let { steps[i] = MacroSteps.withTarget(steps[i], it.value, it.find) }
+                                onStart = { seconds ->
+                                    pick = PickFlow.start(peek, i, MacroSteps.packageOf(steps[i]).orEmpty(), seconds)
+                                    if (pick.phase == PickPhase.WAITING && seconds > 0) {
+                                        // shows over the other app, where the note in the editor cannot be seen
+                                        android.widget.Toast.makeText(
+                                            context, "AutoHost captures the screen in $seconds seconds.",
+                                            android.widget.Toast.LENGTH_LONG,
+                                        ).show()
+                                    }
                                 },
+                                onShow = { pick = PickFlow.show(peek, pick) },
                                 onCancel = { pick = PickFlow.cancel(peek) },
                             )
+                        },
+                        screen = screen,
+                        place = {
+                            OutlinedButton(
+                                onClick = {
+                                    val max = if (steps[i] is MacroStep.Swipe) 2 else TapMethods.MAX_MARKERS
+                                    val started = markers.start(MacroSteps.packageOf(steps[i]).orEmpty(), max)
+                                    placingFor = i
+                                    placingNote = when (started) {
+                                        PeekStart.NO_APP -> PickFlow.CHOOSE_THE_APP
+                                        PeekStart.NEEDS_ACCESSIBILITY -> PickFlow.TURN_ON_ACCESSIBILITY
+                                        PeekStart.OPENED -> ""
+                                        PeekStart.OPEN_IT_YOURSELF -> "Open the app yourself; the markers bar stays on top."
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                            ) { Text("Place markers on the screen") }
+                            if (placingFor == i && placingNote.isNotEmpty()) {
+                                Text(placingNote, style = MaterialTheme.typography.bodySmall)
+                            }
                         },
                     ) { changed ->
                         pick = PickFlow.edited(peek, pick, i, MacroSteps.packageOf(changed) != MacroSteps.packageOf(step))
@@ -141,9 +222,9 @@ fun MacroEditorScreen(graph: AppGraph, devRoot: File?, onDone: (taskId: String?)
                     }
                     Row {
                         if (i > 0) {
-                            TextButton(onClick = { pick = PickFlow.cancel(peek); val s = steps.removeAt(i); steps.add(i - 1, s) }) { Text("Up") }
+                            TextButton(onClick = { pick = PickFlow.cancel(peek); stopPlacing(); val s = steps.removeAt(i); steps.add(i - 1, s) }) { Text("Up") }
                         }
-                        TextButton(onClick = { pick = PickFlow.cancel(peek); steps.removeAt(i) }) { Text("Remove") }
+                        TextButton(onClick = { pick = PickFlow.cancel(peek); stopPlacing(); steps.removeAt(i) }) { Text("Remove") }
                     }
                 }
             }
@@ -174,9 +255,9 @@ fun MacroEditorScreen(graph: AppGraph, devRoot: File?, onDone: (taskId: String?)
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(enabled = !saving, onClick = {
-                val macro = Macro(name, whenId, whenValues.toMap(), steps.toList(), inputs.toList(), pause)
+                val macro = Macro(name, whenId, whenValues.toMap(), steps.toList(), inputs.toList(), pause, openFirst)
                 val now = System.currentTimeMillis()
-                when (val result = MacroCompiler.compile(macro, now)) {
+                when (val result = MacroCompiler.compile(macro, now, editing?.taskId)) {
                     is MacroResult.Invalid -> problems = result.problems
                     is MacroResult.Ok -> {
                         val c = result.compiled
@@ -186,9 +267,12 @@ fun MacroEditorScreen(graph: AppGraph, devRoot: File?, onDone: (taskId: String?)
                             saving = true
                             scope.launch {
                                 runCatching {
-                                    val dir = File(devRoot, c.folderName).apply { mkdirs() }
+                                    val dir = (editing?.dir ?: File(devRoot, c.folderName)).apply { mkdirs() }
                                     File(dir, "task.json").writeText(c.taskJson)
                                     File(dir, "flow.json").writeText(c.flowJson)
+                                    File(dir, MacroFile.NAME).writeText(MacroFile.write(macro))
+                                    // a macro saved again must not keep the times it had before as well
+                                    graph.data.triggers.ofTask(c.taskId).forEach { graph.data.triggers.delete(it.ruleId) }
                                     // INT-M1: "Several times a day" is one rule per time; every other start is a single rule
                                     c.rules.forEach { rule ->
                                         graph.data.triggers.upsert(
@@ -209,6 +293,14 @@ fun MacroEditorScreen(graph: AppGraph, devRoot: File?, onDone: (taskId: String?)
                                         )
                                     }
                                     graph.refreshDevTasks()
+                                    // Without these two the trigger is only stored: no grant drops the event, no reconcile
+                                    // leaves a time unarmed until the app is next started.
+                                    graph.data.grants.replaceAll(
+                                        c.taskId,
+                                        MacroTriggerGrants.records(c.rules.map { it.source }, graph.grantService::fingerprint),
+                                        granted = true,
+                                    )
+                                    graph.triggerController.reconcile("macro_saved")
                                 }.onSuccess { onDone(c.taskId) }
                                     .onFailure { problems = listOf("The macro could not be saved. Check that the phone has free space, then try again."); saving = false }
                             }
@@ -228,8 +320,21 @@ private fun StepFields(
     tasks: List<TaskChoice>,
     ownPackage: String,
     pick: @Composable () -> Unit,
+    screen: Pair<Int, Int>,
+    place: @Composable () -> Unit,
     onChange: (MacroStep) -> Unit,
 ) {
+    // Markers and numbers make the same step; which of the two is shown is only a matter of this screen.
+    var typing by remember { mutableStateOf(false) }
+    @Composable
+    fun method() {
+        val current = if (step !is MacroStep.TapSpot) TapMethods.BUTTON else if (typing) TapMethods.NUMBERS else TapMethods.MARKERS
+        Choice("Where", current, TapMethods.CHOICES) { chosen ->
+            typing = chosen == TapMethods.NUMBERS
+            val next = TapMethods.switched(step, chosen)
+            if (next != step) onChange(next)
+        }
+    }
     @Composable
     fun field(label: String, value: String, set: (String) -> Unit) = OutlinedTextField(
         value = value, onValueChange = set, label = { Text(label) }, singleLine = true, modifier = Modifier.fillMaxWidth(),
@@ -258,6 +363,7 @@ private fun StepFields(
         }
         is MacroStep.Tap -> {
             app(step.pkg) { onChange(step.copy(pkg = it)) }
+            method()
             field(FindLabels.target(step, step.find.by), step.text) { onChange(step.copy(text = it)) }
             pick()
             lookFor(step.findSeconds) { onChange(step.copy(findSeconds = it)) }
@@ -322,6 +428,7 @@ private fun StepFields(
         }
         is MacroStep.LongPress -> {
             app(step.pkg) { onChange(step.copy(pkg = it)) }
+            method()
             field(FindLabels.target(step, step.find.by), step.text) { onChange(step.copy(text = it)) }
             pick()
             lookFor(step.findSeconds) { onChange(step.copy(findSeconds = it)) }
@@ -430,6 +537,7 @@ private fun StepFields(
                 style = MaterialTheme.typography.bodySmall,
             )
             SpotPad(step.from, step.to) { from, to -> onChange(step.copy(from = from, to = to)) }
+            place()
             SpotFields("From", step.from) { onChange(step.copy(from = it)) }
             SpotFields("To", step.to) { onChange(step.copy(to = it)) }
             Choice("Speed", SwipeSetup.speedOf(step.millis), SwipeSetup.speedOptions(step.millis)) {
@@ -439,12 +547,23 @@ private fun StepFields(
         }
         is MacroStep.TapSpot -> {
             app(step.pkg) { onChange(step.copy(pkg = it)) }
+            method()
             Choice("What to do", step.how, MacroSteps.TAP_KINDS.map { it to MacroSteps.tapKindLabel(it) }) {
                 onChange(step.copy(how = it))
             }
-            Text("Touch the little screen below where it should happen.", style = MaterialTheme.typography.bodySmall)
-            SpotPad(step.at, null) { _, spot -> onChange(step.copy(at = spot)) }
-            SpotFields("Spot", step.at) { onChange(step.copy(at = it)) }
+            if (typing) {
+                PixelFields(step.at, screen) { onChange(step.copy(at = it)) }
+                Text("Or in percent, or by touching the little screen below.", style = MaterialTheme.typography.bodySmall)
+                SpotFields("Spot", step.at) { onChange(step.copy(at = it)) }
+                SpotPad(step.at, null) { _, spot -> onChange(step.copy(at = spot)) }
+            } else {
+                place()
+                Text(
+                    "At X ${step.at.pixelX(screen.first)}, Y ${step.at.pixelY(screen.second)}. " +
+                        "Several markers make one tap step each.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
             if (step.how == "hold") {
                 field("Hold for (milliseconds)", step.holdMillis.toString()) { onChange(step.copy(holdMillis = it.toIntOrNull() ?: 0)) }
             }

@@ -36,6 +36,7 @@ class ScreenPeekTest {
     private val phone = Phone()
     private val clock = FakeClock()
     private val scopes = mutableListOf<CoroutineScope>()
+    private val announced = mutableListOf<Int>()
 
     @After fun stopLooking() {
         scopes.forEach { it.cancel() }
@@ -62,6 +63,7 @@ class ScreenPeekTest {
                 phone.canOpen
             },
             pollMs = pollMs,
+            onCaptured = { announced += it },
         )
     }
 
@@ -194,6 +196,65 @@ class ScreenPeekTest {
         assertFalse("ten minutes are up", peek.sample())
         assertEquals("", peek.watching)
         assertTrue(peek.latest().isEmpty())
+    }
+
+    @Test fun `given a timer when it runs out then that screen is kept and announced once`() {
+        val peek = watcher()
+        peek.start(chosen, 8_000)
+        phone.front = chosen
+        phone.screen = screenOf("too early")
+        peek.sample()
+        clock.advance(7_999)
+        peek.sample()
+        assertEquals(0, peek.captureCount.value)
+        phone.screen = screenOf("the screen I mean", "a second thing")
+        clock.advance(1)
+        assertTrue(peek.sample())
+        assertEquals(1, peek.captureCount.value)
+        assertEquals(listOf(2), announced)
+        phone.screen = screenOf("later")
+        val reads = phone.reads.get()
+        assertTrue(peek.sample())
+        assertEquals("a kept screen is not read over", reads, phone.reads.get())
+        assertEquals(listOf("the screen I mean", "a second thing"), peek.latest().map { it.text })
+        assertEquals(listOf(2), announced)
+    }
+
+    @Test fun `given nothing seen at the deadline when the app shows later then that first screen is kept`() {
+        val peek = watcher()
+        peek.start(chosen, 5_000)
+        clock.advance(6_000)
+        peek.sample()
+        assertEquals(0, peek.captureCount.value)
+        phone.front = chosen
+        phone.screen = screenOf("late")
+        peek.sample()
+        assertEquals(1, peek.captureCount.value)
+        assertEquals(listOf(1), announced)
+    }
+
+    @Test fun `given the list was already asked for when the timer runs out then nothing is announced`() {
+        val peek = watcher()
+        peek.start(chosen, 5_000)
+        phone.front = chosen
+        phone.screen = screenOf("seen")
+        peek.sample()
+        peek.returned()
+        clock.advance(6_000)
+        peek.sample()
+        assertEquals(0, peek.captureCount.value)
+        assertTrue(announced.isEmpty())
+    }
+
+    @Test fun `given no timer when time passes then nothing is captured`() {
+        val peek = watcher()
+        peek.start(chosen)
+        phone.front = chosen
+        phone.screen = screenOf("seen")
+        clock.advance(60_000)
+        peek.sample()
+        assertEquals(0, peek.captureCount.value)
+        assertTrue(announced.isEmpty())
     }
 
     @Test fun `the polling loop keeps looking until it is stopped`() {

@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -25,6 +26,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 
 /**
@@ -58,7 +60,7 @@ internal fun SpotPad(from: Spot, to: Spot?, onChange: (Spot, Spot) -> Unit) {
                     }
                 },
         ) {
-            fun at(spot: Spot) = Offset(spot.x / 100f * size.width, spot.y / 100f * size.height)
+            fun at(spot: Spot) = Offset(spot.xPercent / 100f * size.width, spot.yPercent / 100f * size.height)
             if (to == null) {
                 drawCircle(ink, radius = 9.dp.toPx(), center = at(from))
             } else {
@@ -76,15 +78,41 @@ internal fun SpotFields(name: String, spot: Spot, onChange: (Spot) -> Unit) {
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedTextField(
             value = spot.x.toString(),
-            onValueChange = { onChange(spot.copy(x = it.toIntOrNull() ?: 0)) },
+            onValueChange = { onChange(spot.copy(x = it.toIntOrNull() ?: 0, xFine = 0)) },
             label = { Text("$name: across %") },
             singleLine = true,
             modifier = Modifier.weight(1f),
         )
         OutlinedTextField(
             value = spot.y.toString(),
-            onValueChange = { onChange(spot.copy(y = it.toIntOrNull() ?: 0)) },
+            onValueChange = { onChange(spot.copy(y = it.toIntOrNull() ?: 0, yFine = 0)) },
             label = { Text("$name: down %") },
+            singleLine = true,
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+/** The same spot as X and Y in this phone's pixels, counted from the top left corner. */
+@Composable
+internal fun PixelFields(spot: Spot, screen: Pair<Int, Int>, onChange: (Spot) -> Unit) {
+    val (width, height) = screen
+    val px = spot.pixelX(width)
+    val py = spot.pixelY(height)
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedTextField(
+            value = px.toString(),
+            onValueChange = { onChange(Spot.ofPixels(it.toIntOrNull() ?: 0, py, width, height)) },
+            label = { Text("X (0-${width - 1})") },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            singleLine = true,
+            modifier = Modifier.weight(1f),
+        )
+        OutlinedTextField(
+            value = py.toString(),
+            onValueChange = { onChange(Spot.ofPixels(px, it.toIntOrNull() ?: 0, width, height)) },
+            label = { Text("Y (0-${height - 1})") },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             singleLine = true,
             modifier = Modifier.weight(1f),
         )

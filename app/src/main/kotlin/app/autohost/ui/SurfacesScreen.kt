@@ -350,7 +350,7 @@ private fun BallCard(graph: AppGraph, quick: List<BallPolicy.QuickTask>, onOpenS
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.primary,
                     )
-                    TextButton(onClick = onOpenSetup) { Text("What this phone allows") }
+                    TextButton(onClick = onOpenSetup) { Text("Setup and permissions") }
                 }
                 BallPolicy.Status.SHOWING -> Text(
                     "The ball is on your screen. Drag it to move it; it rests against the nearer edge.",

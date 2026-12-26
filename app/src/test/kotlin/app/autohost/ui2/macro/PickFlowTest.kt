@@ -71,6 +71,12 @@ class PickFlowTest {
         return waiting
     }
 
+    @Test fun `given a timer when looking starts then the note says how long there is`() {
+        val state = PickFlow.start(watcher(), 0, video, 8)
+        assertEquals(PickPhase.WAITING, state.phase)
+        assertEquals(PickFlow.timedNote("The app is open.", 8), state.note)
+    }
+
     @Test fun `no app chosen says to choose one first`() {
         val peek = watcher()
         assertEquals(PickState(step = 3, note = PickFlow.CHOOSE_THE_APP), PickFlow.start(peek, 3, ""))
@@ -115,6 +121,22 @@ class PickFlowTest {
         assertEquals("", listing.note)
         assertEquals(listOf(1, 2), listing.rows.map { it.node.index })
         assertEquals(screen, listing.nodes)
+    }
+
+    @Test fun `given a screen size when showing then the map is told how big the screen was`() {
+        val peek = ScreenPeek(
+            clock = clock,
+            scope = scope,
+            ready = { true },
+            foreground = { phone.front },
+            read = { _ -> phone.screen },
+            openApp = { _ -> true },
+            pollMs = 3_600_000L,
+            screenSize = { 1080 to 2400 },
+        )
+        val listing = PickFlow.show(peek, waitingWithScreen(peek))
+        assertEquals(1080, listing.screenWidth)
+        assertEquals(2400, listing.screenHeight)
     }
 
     @Test fun `showing before anything was seen keeps waiting and says what to do`() {

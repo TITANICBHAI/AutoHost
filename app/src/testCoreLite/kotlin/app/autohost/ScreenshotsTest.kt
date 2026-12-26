@@ -240,8 +240,8 @@ class ScreenshotsTest {
                 clickText("Build"); waitForText("Quick macro"); shot(prefix, "tab-build")
                 clickText("Activity"); waitForText("Nothing has run yet"); shot(prefix, "tab-activity")
                 clickText("Settings"); waitForText("AI AND AGENT"); shot(prefix, "tab-settings")
-                scrollUntilShown("What this phone allows")
-                clickText("What this phone allows")
+                scrollUntilShown("Setup and permissions")
+                clickText("Setup and permissions")
                 waitForText("abilities work now", substring = true)
                 shot(prefix, "phone-allows")
             }
