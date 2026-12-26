@@ -33,6 +33,11 @@ class OverlayWindowFlagsTest {
         assertEquals(NOT_FOCUSABLE or NOT_TOUCH_MODAL or layoutInScreen, OverlayWindowFlags.BALL)
         assertTrue("BALL must pass touches through outside its bounds", OverlayWindowFlags.BALL and NOT_TOUCH_MODAL != 0)
         assertEquals("BALL must receive touches", 0, OverlayWindowFlags.BALL and NOT_TOUCHABLE)
+        assertEquals(
+            "a marker passes touches through outside itself, like the ball",
+            OverlayWindowFlags.BALL,
+            OverlayWindowFlags.MARKER and OverlayWindowFlags.BALL,
+        )
     }
 
     @Test

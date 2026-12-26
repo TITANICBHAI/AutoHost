@@ -74,7 +74,7 @@ object MacroCompiler {
     const val MAX_GESTURE_MS = 10_000
     private const val TAP_MS = 60
 
-    private fun onScreen(spot: Spot): Boolean = spot.x in 0..100 && spot.y in 0..100
+    private fun onScreen(spot: Spot): Boolean = spot.onScreen
 
     /** A web address: http or https, then something without spaces. The phone opens no other kind (IntentPolicy.checkUrl). */
     private val WEB_ADDRESS = Regex("^https?://\\S+$", RegexOption.IGNORE_CASE)
@@ -473,10 +473,10 @@ object MacroCompiler {
 
     private fun swipe(from: Spot, to: Spot, millis: Int): JsonObject = buildJsonObject {
         putJsonObject("swipe") {
-            put("x1", "${from.x}%")
-            put("y1", "${from.y}%")
-            put("x2", "${to.x}%")
-            put("y2", "${to.y}%")
+            put("x1", from.xShare)
+            put("y1", from.yShare)
+            put("x2", to.xShare)
+            put("y2", to.yShare)
             put("duration", millis)
         }
     }

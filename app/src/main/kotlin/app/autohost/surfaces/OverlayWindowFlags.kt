@@ -16,6 +16,7 @@ import android.view.WindowManager
  * | InspectorOverlay (inspector)   | NOT_FOCUSABLE + LAYOUT_IN_SCREEN        | full-screen BY DESIGN (it has its own exit control); shown only while the user inspects |
  * | UiTextOverlay (prompt text)    | NOT_FOCUSABLE + NOT_TOUCH_MODAL         | touchable inside, pass-through outside |
  * | RecorderOverlay (recorder)     | NOT_FOCUSABLE + NOT_TOUCH_MODAL         | touchable inside, pass-through outside |
+ * | SpotMarkerOverlay (markers)    | BALL; markers add LAYOUT_NO_LIMITS      | small windows: touchable inside their own bounds only |
  * | TaskOverlaySink (highlight/panel) | NOT_TOUCHABLE + NOT_FOCUSABLE        | fully pass-through (visual-only) |
  *
  * The run capsule and the action visualizer (`ui/capsule/`) are in-app Compose views — no
@@ -43,6 +44,9 @@ object OverlayWindowFlags {
         WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
             WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
             WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+
+    /** A tap marker: like the ball, and free to hang over an edge so its centre can reach every pixel. */
+    const val MARKER: Int = BALL or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
 
     /** The full-screen inspector: interactive by design (it owns the screen while shown). */
     const val INSPECTOR: Int =

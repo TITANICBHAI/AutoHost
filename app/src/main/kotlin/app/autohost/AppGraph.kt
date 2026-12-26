@@ -1454,19 +1454,38 @@ class AppGraph(val application: Application) {
             ready = { A11yBridge.connected },
             foreground = { app.autohost.core.common.ForegroundTracker.state.value?.pkg.orEmpty() },
             read = { pkg -> runCatching { reader.read(setOf(pkg)).nodes }.getOrDefault(emptyList()) },
-            openApp = { pkg ->
-                runCatching {
-                    val intent = application.packageManager.getLaunchIntentForPackage(pkg)
-                    if (intent == null) {
-                        false
-                    } else {
-                        application.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                        true
-                    }
-                }.getOrDefault(false)
+            openApp = ::openPickedApp,
+        )
+    }
+
+    /** "Place markers on the screen" in the quick macro editor: the markers float over the chosen app until Done or Cancel. */
+    val spotMarkers by lazy {
+        app.autohost.ui2.macro.SpotMarkers(
+            ready = { A11yBridge.connected },
+            openApp = ::openPickedApp,
+            screen = { ScreenSize.of(application) },
+            surface = app.autohost.surfaces.SpotMarkerOverlay(),
+            comeBack = {
+                val intent = Intent(application, MainActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                val service = A11yBridge.service.value
+                if (service == null || runCatching { service.startActivity(intent) }.isFailure) {
+                    runCatching { application.startActivity(intent) }
+                }
             },
         )
     }
+
+    /** Opens [pkg] for a person who is about to show AutoHost something in it; false when it cannot be opened from here. */
+    private fun openPickedApp(pkg: String): Boolean = runCatching {
+        val intent = application.packageManager.getLaunchIntentForPackage(pkg)
+        if (intent == null) {
+            false
+        } else {
+            application.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            true
+        }
+    }.getOrDefault(false)
 
     /**
      * INT-B5: the one request from the floating ball's "Ask about this screen" to the agent chat. In memory, taken once, fresh

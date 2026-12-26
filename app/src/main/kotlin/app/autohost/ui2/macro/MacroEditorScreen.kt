@@ -22,6 +22,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -34,6 +36,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import app.autohost.AppGraph
+import app.autohost.ScreenSize
 import app.autohost.core.data.db.TriggerRuleEntity
 import app.autohost.core.designsystem.components.SectionHeader
 import app.autohost.ui2.pickers.AppChoice
@@ -72,6 +75,25 @@ fun MacroEditorScreen(graph: AppGraph, devRoot: File?, onDone: (taskId: String?)
     val peek = graph.screenPeek
     var pick by remember { mutableStateOf(PickState()) }
     DisposableEffect(Unit) { onDispose { peek.stop() } }
+    // "Place markers on the screen" also works on one step at a time; the spots come back when the person taps Done.
+    val markers = graph.spotMarkers
+    var placingFor by remember { mutableStateOf(-1) }
+    var placingNote by remember { mutableStateOf("") }
+    val placed by markers.placed.collectAsState()
+    val screen = remember { ScreenSize.of(graph.application) }
+    DisposableEffect(Unit) { onDispose { markers.cancel() } }
+    LaunchedEffect(placed) {
+        val spots = placed ?: return@LaunchedEffect
+        val updated = TapMethods.placed(steps.toList(), placingFor, spots)
+        steps.clear()
+        steps.addAll(updated)
+        placingFor = -1
+        markers.consume()
+    }
+    fun stopPlacing() {
+        placingFor = -1
+        markers.cancel()
+    }
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
@@ -135,15 +157,35 @@ fun MacroEditorScreen(graph: AppGraph, devRoot: File?, onDone: (taskId: String?)
                                 onCancel = { pick = PickFlow.cancel(peek) },
                             )
                         },
+                        screen = screen,
+                        place = {
+                            OutlinedButton(
+                                onClick = {
+                                    val max = if (steps[i] is MacroStep.Swipe) 2 else TapMethods.MAX_MARKERS
+                                    val started = markers.start(MacroSteps.packageOf(steps[i]).orEmpty(), max)
+                                    placingFor = i
+                                    placingNote = when (started) {
+                                        PeekStart.NO_APP -> PickFlow.CHOOSE_THE_APP
+                                        PeekStart.NEEDS_ACCESSIBILITY -> PickFlow.TURN_ON_ACCESSIBILITY
+                                        PeekStart.OPENED -> ""
+                                        PeekStart.OPEN_IT_YOURSELF -> "Open the app yourself; the markers bar stays on top."
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                            ) { Text("Place markers on the screen") }
+                            if (placingFor == i && placingNote.isNotEmpty()) {
+                                Text(placingNote, style = MaterialTheme.typography.bodySmall)
+                            }
+                        },
                     ) { changed ->
                         pick = PickFlow.edited(peek, pick, i, MacroSteps.packageOf(changed) != MacroSteps.packageOf(step))
                         steps[i] = changed
                     }
                     Row {
                         if (i > 0) {
-                            TextButton(onClick = { pick = PickFlow.cancel(peek); val s = steps.removeAt(i); steps.add(i - 1, s) }) { Text("Up") }
+                            TextButton(onClick = { pick = PickFlow.cancel(peek); stopPlacing(); val s = steps.removeAt(i); steps.add(i - 1, s) }) { Text("Up") }
                         }
-                        TextButton(onClick = { pick = PickFlow.cancel(peek); steps.removeAt(i) }) { Text("Remove") }
+                        TextButton(onClick = { pick = PickFlow.cancel(peek); stopPlacing(); steps.removeAt(i) }) { Text("Remove") }
                     }
                 }
             }
@@ -236,8 +278,21 @@ private fun StepFields(
     tasks: List<TaskChoice>,
     ownPackage: String,
     pick: @Composable () -> Unit,
+    screen: Pair<Int, Int>,
+    place: @Composable () -> Unit,
     onChange: (MacroStep) -> Unit,
 ) {
+    // Markers and numbers make the same step; which of the two is shown is only a matter of this screen.
+    var typing by remember { mutableStateOf(false) }
+    @Composable
+    fun method() {
+        val current = if (step !is MacroStep.TapSpot) TapMethods.BUTTON else if (typing) TapMethods.NUMBERS else TapMethods.MARKERS
+        Choice("Where", current, TapMethods.CHOICES) { chosen ->
+            typing = chosen == TapMethods.NUMBERS
+            val next = TapMethods.switched(step, chosen)
+            if (next != step) onChange(next)
+        }
+    }
     @Composable
     fun field(label: String, value: String, set: (String) -> Unit) = OutlinedTextField(
         value = value, onValueChange = set, label = { Text(label) }, singleLine = true, modifier = Modifier.fillMaxWidth(),
@@ -266,6 +321,7 @@ private fun StepFields(
         }
         is MacroStep.Tap -> {
             app(step.pkg) { onChange(step.copy(pkg = it)) }
+            method()
             field(FindLabels.target(step, step.find.by), step.text) { onChange(step.copy(text = it)) }
             pick()
             lookFor(step.findSeconds) { onChange(step.copy(findSeconds = it)) }
@@ -330,6 +386,7 @@ private fun StepFields(
         }
         is MacroStep.LongPress -> {
             app(step.pkg) { onChange(step.copy(pkg = it)) }
+            method()
             field(FindLabels.target(step, step.find.by), step.text) { onChange(step.copy(text = it)) }
             pick()
             lookFor(step.findSeconds) { onChange(step.copy(findSeconds = it)) }
@@ -438,6 +495,7 @@ private fun StepFields(
                 style = MaterialTheme.typography.bodySmall,
             )
             SpotPad(step.from, step.to) { from, to -> onChange(step.copy(from = from, to = to)) }
+            place()
             SpotFields("From", step.from) { onChange(step.copy(from = it)) }
             SpotFields("To", step.to) { onChange(step.copy(to = it)) }
             Choice("Speed", SwipeSetup.speedOf(step.millis), SwipeSetup.speedOptions(step.millis)) {
@@ -447,12 +505,23 @@ private fun StepFields(
         }
         is MacroStep.TapSpot -> {
             app(step.pkg) { onChange(step.copy(pkg = it)) }
+            method()
             Choice("What to do", step.how, MacroSteps.TAP_KINDS.map { it to MacroSteps.tapKindLabel(it) }) {
                 onChange(step.copy(how = it))
             }
-            Text("Touch the little screen below where it should happen.", style = MaterialTheme.typography.bodySmall)
-            SpotPad(step.at, null) { _, spot -> onChange(step.copy(at = spot)) }
-            SpotFields("Spot", step.at) { onChange(step.copy(at = it)) }
+            if (typing) {
+                PixelFields(step.at, screen) { onChange(step.copy(at = it)) }
+                Text("Or in percent, or by touching the little screen below.", style = MaterialTheme.typography.bodySmall)
+                SpotFields("Spot", step.at) { onChange(step.copy(at = it)) }
+                SpotPad(step.at, null) { _, spot -> onChange(step.copy(at = spot)) }
+            } else {
+                place()
+                Text(
+                    "At X ${step.at.pixelX(screen.first)}, Y ${step.at.pixelY(screen.second)}. " +
+                        "Several markers make one tap step each.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
             if (step.how == "hold") {
                 field("Hold for (milliseconds)", step.holdMillis.toString()) { onChange(step.copy(holdMillis = it.toIntOrNull() ?: 0)) }
             }
