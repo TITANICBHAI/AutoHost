@@ -38,6 +38,29 @@ class MacroCompilerTest {
         assertEquals(listOf("launchApp", "waitUntil", "tapOn", "notify", "ask", "log"), doc.steps.map { it.command })
     }
 
+    private fun commands(steps: List<MacroStep>, openFirst: Boolean = true): List<String> = FlowParser.parse(
+        ok(Macro("Open first", "daily", mapOf("time" to "07:30"), steps, openFirst = openFirst)).flowJson,
+    ).steps.map { it.command }
+
+    @Test fun `given a macro that starts with a tap when compiled then it opens that app first`() {
+        val tap = listOf(MacroStep.Tap("com.android.chrome", "OK"))
+        assertEquals(listOf("launchApp", "tapOn"), commands(tap))
+        assertEquals(listOf("tapOn"), commands(tap, openFirst = false))
+        val c = ok(Macro("Open first", "daily", mapOf("time" to "07:30"), tap, openFirst = true))
+        val manifest = AhJson.json.decodeFromString(TaskManifest.serializer(), c.taskJson)
+        assertTrue("opening needs the launch grant", manifest.needs.capabilities.any { it.id == "device.app.launch" })
+    }
+
+    @Test fun `given a macro that starts blind when compiled then the opened app gets a moment`() {
+        assertEquals(listOf("launchApp", "wait", "swipe"), commands(listOf(MacroStep.TapSpot("com.android.chrome"))))
+    }
+
+    @Test fun `given something already opens an app when compiled then nothing is added`() {
+        val steps = listOf(MacroStep.OpenApp("com.android.chrome"), MacroStep.Tap("com.android.chrome", "OK"))
+        assertEquals(listOf("launchApp", "tapOn"), commands(steps))
+        assertEquals(listOf("notify"), commands(listOf(MacroStep.Notify("t", "x"))))
+    }
+
     @Test fun `the compiled task decodes as a real manifest with scoped capabilities and a valid id`() {
         val c = ok(macro)
         val manifest = AhJson.json.decodeFromString(TaskManifest.serializer(), c.taskJson)

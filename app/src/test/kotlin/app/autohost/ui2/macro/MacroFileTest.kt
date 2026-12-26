@@ -64,6 +64,13 @@ class MacroFileTest {
     }
 
     @Test
+    fun `given a file saved before the open first choice then the app is opened first`() {
+        val old = MacroFile.write(macro).replace(",\"open_first\":false", "")
+        assertTrue("the key was removed", !old.contains("open_first"))
+        assertTrue(MacroFile.read(old)!!.openFirst)
+    }
+
+    @Test
     fun `given a file that is not a whole macro then nothing is opened`() {
         assertNull(MacroFile.read("not json"))
         assertNull(MacroFile.read("{}"))

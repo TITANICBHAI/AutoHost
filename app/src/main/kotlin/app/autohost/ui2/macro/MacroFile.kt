@@ -30,6 +30,7 @@ object MacroFile {
         put("steps", buildJsonArray { macro.steps.forEach { add(step(it)) } })
         put("inputs", named(macro.inputs))
         put("pause", macro.pauseSeconds)
+        put("open_first", macro.openFirst)
     }.toString()
 
     /** The macro in [text], or null when it is not one this version can open whole. */
@@ -45,6 +46,8 @@ object MacroFile {
             steps = root.getValue("steps").jsonArray.map { readStep(it.jsonObject) },
             inputs = readNamed(root.getValue("inputs").jsonArray),
             pauseSeconds = root.text("pause"),
+            // a macro saved before this choice existed opens its app first, like a new one
+            openFirst = root["open_first"]?.jsonPrimitive?.content != "false",
         )
     }.getOrNull()
 

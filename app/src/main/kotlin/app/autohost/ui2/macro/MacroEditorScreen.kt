@@ -64,6 +64,7 @@ fun MacroEditorScreen(graph: AppGraph, devRoot: File?, onDone: (taskId: String?)
     val inputs = remember { mutableStateListOf<NamedValue>().apply { start?.let { addAll(it.inputs) } } }
     // INT-M1i: steps run back to back get ahead of the app, so rest a second
     var pause by remember { mutableStateOf(start?.pauseSeconds ?: "1") }
+    var openFirst by remember { mutableStateOf(start?.openFirst ?: true) }
     var problems by remember { mutableStateOf(emptyList<String>()) }
     var saving by remember { mutableStateOf(false) }
     var whenMenu by remember { mutableStateOf(false) }
@@ -150,6 +151,10 @@ fun MacroEditorScreen(graph: AppGraph, devRoot: File?, onDone: (taskId: String?)
         PairsEditor(inputs, "+ Add a value", valueLabel = "Default value") { inputs.clear(); inputs.addAll(it) }
 
         SectionHeader("Then")
+        MacroSteps.appToOpenFirst(steps)?.let { pkg ->
+            Toggle("Open ${apps.firstOrNull { it.pkg == pkg }?.label ?: "the app"} first", openFirst) { openFirst = it }
+            Text("Turn this off if the macro should act on whatever is already on the screen.", style = MaterialTheme.typography.bodySmall)
+        }
         steps.forEachIndexed { i, step ->
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -238,7 +243,7 @@ fun MacroEditorScreen(graph: AppGraph, devRoot: File?, onDone: (taskId: String?)
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(enabled = !saving, onClick = {
-                val macro = Macro(name, whenId, whenValues.toMap(), steps.toList(), inputs.toList(), pause)
+                val macro = Macro(name, whenId, whenValues.toMap(), steps.toList(), inputs.toList(), pause, openFirst)
                 val now = System.currentTimeMillis()
                 when (val result = MacroCompiler.compile(macro, now, editing?.taskId)) {
                     is MacroResult.Invalid -> problems = result.problems

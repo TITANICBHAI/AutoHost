@@ -579,11 +579,35 @@ object MacroSteps {
     /** The app named by the latest step that names one, so the next step can start with it filled in. */
     fun lastPackage(steps: List<MacroStep>): String =
         steps.asReversed().firstNotNullOfOrNull { s -> packageOf(s)?.takeIf { it.isNotBlank() } }.orEmpty()
+
+    /**
+     * The app to open before the steps begin: the one the first screen step acts on, unless something before it already
+     * brings an app up (Open app, a web link, another task). Null when there is nothing to open.
+     */
+    fun appToOpenFirst(steps: List<MacroStep>): String? {
+        for (step in steps) {
+            when (step) {
+                is MacroStep.OpenApp, is MacroStep.OpenLink, is MacroStep.RunTask -> return null
+                is MacroStep.Tap, is MacroStep.LongPress, is MacroStep.TapSpot, is MacroStep.TypeText,
+                is MacroStep.ClearField, is MacroStep.Scroll, is MacroStep.ScrollTo, is MacroStep.Swipe,
+                is MacroStep.WaitFor, is MacroStep.Check, is MacroStep.ReadText,
+                -> return packageOf(step)?.takeIf { it.isNotBlank() }
+                else -> Unit
+            }
+        }
+        return null
+    }
+
+    /** True for a step that touches the screen without first looking for something, so it cannot wait for the app itself. */
+    fun actsBlind(step: MacroStep): Boolean =
+        step is MacroStep.TapSpot || step is MacroStep.Swipe || step is MacroStep.Scroll
 }
 
 /**
  * [inputs] are values something else can pass when it starts the macro (each with a default); steps use them as {name}.
  * [pauseSeconds] is how long to rest between two steps (blank or 0 for no rest; a Wait step sets its own time). INT-M1i.
+ * With [openFirst] the app the first screen step acts on is opened before the steps (see [MacroSteps.appToOpenFirst]); the
+ * editor has it on unless the person turns it off.
  */
 data class Macro(
     val name: String,
@@ -592,4 +616,5 @@ data class Macro(
     val steps: List<MacroStep>,
     val inputs: List<NamedValue> = emptyList(),
     val pauseSeconds: String = "",
+    val openFirst: Boolean = false,
 )

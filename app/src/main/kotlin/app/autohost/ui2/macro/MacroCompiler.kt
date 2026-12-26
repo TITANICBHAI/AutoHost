@@ -62,6 +62,16 @@ object MacroCompiler {
     /** The task manifest allows 1 to 1440 minutes (schemas/task.schema.json). */
     private const val MAX_TIMEOUT_MINUTES = 1440
 
+    /** How long an app that was just opened gets before a step that cannot look for anything first. */
+    private const val OPEN_SETTLE_MS = 2_000L
+
+    private fun openedFirst(macro: Macro): String? = if (macro.openFirst) MacroSteps.appToOpenFirst(macro.steps) else null
+
+    /** True when the app opened first needs [OPEN_SETTLE_MS] because the first screen step acts blind. */
+    private fun needsSettle(macro: Macro): Boolean =
+        openedFirst(macro) != null &&
+            macro.steps.firstOrNull { MacroSteps.packageOf(it) != null }?.let(MacroSteps::actsBlind) == true
+
     /** An element's name in the app: either the full resource id (com.example:id/send) or just its last part (send). */
     private val RESOURCE_ID = Regex("^([A-Za-z][A-Za-z0-9_.]*:id/)?[A-Za-z0-9_]+$")
 
@@ -423,6 +433,10 @@ object MacroCompiler {
         macro.inputs.forEach { known += it.name.trim() }
         putJsonArray("steps") {
             val between = pauseMs(macro)
+            openedFirst(macro)?.let { pkg ->
+                add(step(MacroStep.OpenApp(pkg), known))
+                if (needsSettle(macro)) add(waitStep(OPEN_SETTLE_MS))
+            }
             macro.steps.forEachIndexed { i, s ->
                 if (between > 0 && pauseBefore(macro.steps, i)) add(waitStep(between))
                 add(step(s, known))
@@ -718,6 +732,8 @@ object MacroCompiler {
                 is MacroStep.Finish -> Unit
             }
         }
+        openedFirst(macro)?.let { launch += it.trim() }
+        if (needsSettle(macro)) restMs += OPEN_SETTLE_MS
         restMs += pauseMs(macro) * macro.steps.indices.count { pauseBefore(macro.steps, it) }
         waitTotal += ((restMs + 999) / 1000).toInt()
         fun packages(set: Set<String>): JsonObject = buildJsonObject { putJsonArray("packages") { set.forEach { add(JsonPrimitive(it)) } } }
