@@ -71,6 +71,12 @@ class PickFlowTest {
         return waiting
     }
 
+    @Test fun `given a timer when looking starts then the note says how long there is`() {
+        val state = PickFlow.start(watcher(), 0, video, 8)
+        assertEquals(PickPhase.WAITING, state.phase)
+        assertEquals(PickFlow.timedNote("The app is open.", 8), state.note)
+    }
+
     @Test fun `no app chosen says to choose one first`() {
         val peek = watcher()
         assertEquals(PickState(step = 3, note = PickFlow.CHOOSE_THE_APP), PickFlow.start(peek, 3, ""))

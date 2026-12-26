@@ -43,6 +43,7 @@ class ScreenPeek(
     private val read: (String) -> List<UiNode>,
     private val openApp: (String) -> Boolean,
     private val pollMs: Long = POLL_MS,
+    private val onCaptured: (Int) -> Unit = {},
 ) {
     private val lock = Any()
     private var job: Job? = null
@@ -50,6 +51,14 @@ class ScreenPeek(
     private var startedMs: Long = 0L
     private var app: String = ""
     private val awaiting = MutableStateFlow(false)
+
+    // A timed capture: when it is due (0 = no timer) and whether the screen is now kept as it was.
+    private var captureAtMs: Long = 0L
+    private var frozen = false
+    private val captures = MutableStateFlow(0)
+
+    /** Goes up by one each time a timed capture keeps a screen, so the editor knows to show the list. */
+    val captureCount: StateFlow<Int> = captures.asStateFlow()
 
     /**
      * INT-B4: true from the moment a watch starts until the person has been shown the list (or the watch ends): the time they
@@ -60,8 +69,12 @@ class ScreenPeek(
     /** The app being watched, or empty when nothing is. */
     val watching: String get() = synchronized(lock) { app }
 
-    /** Starts watching [pkg] and opens it; a watch that was already running stops first. */
-    fun start(pkg: String): PeekStart {
+    /**
+     * Starts watching [pkg] and opens it; a watch that was already running stops first. With [captureAfterMs] above zero the
+     * screen in the app at that moment is kept and [onCaptured] is told how many things on it can be picked; if the app has
+     * shown nothing by then, the first screen it shows afterwards is the one kept.
+     */
+    fun start(pkg: String, captureAfterMs: Long = 0L): PeekStart {
         if (pkg.isBlank()) return PeekStart.NO_APP
         if (!ready()) return PeekStart.NEEDS_ACCESSIBILITY
         synchronized(lock) {
@@ -69,6 +82,8 @@ class ScreenPeek(
             snapshot = emptyList()
             app = pkg
             startedMs = clock.monotonicMs()
+            captureAtMs = if (captureAfterMs > 0L) startedMs + captureAfterMs else 0L
+            frozen = false
             awaiting.value = true
             job = scope.launch {
                 while (isActive && sample()) delay(pollMs)
@@ -88,15 +103,27 @@ class ScreenPeek(
                 dropLocked()
                 return false
             }
+            // a captured screen is not overwritten; the watch only waits out its time limit
+            if (frozen) return true
             app
         }
         // reading the screen is the slow part, so it happens outside the lock
         val nodes = if (foreground() == pkg) read(pkg) else emptyList()
+        var captured = 0
         synchronized(lock) {
             // stopped, or replaced by another app, while the screen was being read
             if (app != pkg) return false
+            if (frozen) return true
             if (nodes.isNotEmpty()) snapshot = nodes.take(MAX_NODES)
+            if (captureAtMs > 0L && clock.monotonicMs() >= captureAtMs) {
+                captured = ElementPicker.rows(snapshot).size
+                if (captured > 0) {
+                    frozen = true
+                    captures.value += 1
+                }
+            }
         }
+        if (captured > 0) onCaptured(captured)
         return true
     }
 
@@ -108,6 +135,8 @@ class ScreenPeek(
      * seen), but nothing needs to bring them back any more.
      */
     fun returned() {
+        // the list is in front of them, so a timer still running has nothing left to do
+        synchronized(lock) { captureAtMs = 0L }
         awaiting.value = false
     }
 
@@ -123,6 +152,8 @@ class ScreenPeek(
         job = null
         app = ""
         snapshot = emptyList()
+        captureAtMs = 0L
+        frozen = false
         awaiting.value = false
     }
 

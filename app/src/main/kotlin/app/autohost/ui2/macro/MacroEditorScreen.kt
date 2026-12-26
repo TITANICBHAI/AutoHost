@@ -78,6 +78,10 @@ fun MacroEditorScreen(graph: AppGraph, devRoot: File?, onDone: (taskId: String?)
     val peek = graph.screenPeek
     var pick by remember { mutableStateOf(PickState()) }
     DisposableEffect(Unit) { onDispose { peek.stop() } }
+    // A timed capture brings the list up by itself.
+    val captureCount by peek.captureCount.collectAsState()
+    LaunchedEffect(captureCount) { if (captureCount > 0) pick = PickFlow.show(peek, pick) }
+    val context = androidx.compose.ui.platform.LocalContext.current
     // "Place markers on the screen" also works on one step at a time; the spots come back when the person taps Done.
     val markers = graph.spotMarkers
     var placingFor by remember { mutableStateOf(-1) }
@@ -156,7 +160,16 @@ fun MacroEditorScreen(graph: AppGraph, devRoot: File?, onDone: (taskId: String?)
                             PickFromScreen(
                                 state = pick,
                                 index = i,
-                                onStart = { pick = PickFlow.start(peek, i, MacroSteps.packageOf(steps[i]).orEmpty()) },
+                                onStart = { seconds ->
+                                    pick = PickFlow.start(peek, i, MacroSteps.packageOf(steps[i]).orEmpty(), seconds)
+                                    if (pick.phase == PickPhase.WAITING && seconds > 0) {
+                                        // shows over the other app, where the note in the editor cannot be seen
+                                        android.widget.Toast.makeText(
+                                            context, "AutoHost captures the screen in $seconds seconds.",
+                                            android.widget.Toast.LENGTH_LONG,
+                                        ).show()
+                                    }
+                                },
                                 onShow = { pick = PickFlow.show(peek, pick) },
                                 onChoose = { row ->
                                     val chosen = PickFlow.choose(peek, pick, row)

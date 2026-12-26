@@ -38,16 +38,27 @@ data class PickChoice(val state: PickState, val picked: PickedElement?)
 object PickFlow {
 
     /** Starts looking at [pkg] for step [index]; the answer is either a waiting state (the person goes and looks) or an idle one saying why not. */
-    fun start(peek: ScreenPeek, index: Int, pkg: String): PickState {
+    fun start(peek: ScreenPeek, index: Int, pkg: String, captureSeconds: Int = 0): PickState {
         // a watch for another step ends here, whatever the new one turns out to be
         peek.stop()
-        return when (peek.start(pkg)) {
+        val timed = captureSeconds > 0
+        return when (peek.start(pkg, captureSeconds * 1000L)) {
             PeekStart.NO_APP -> PickState(step = index, note = CHOOSE_THE_APP)
             PeekStart.NEEDS_ACCESSIBILITY -> PickState(step = index, note = TURN_ON_ACCESSIBILITY)
-            PeekStart.OPENED -> PickState(step = index, phase = PickPhase.WAITING, note = APP_IS_OPEN)
-            PeekStart.OPEN_IT_YOURSELF -> PickState(step = index, phase = PickPhase.WAITING, note = OPEN_THE_APP_YOURSELF)
+            PeekStart.OPENED -> PickState(
+                step = index, phase = PickPhase.WAITING,
+                note = if (timed) timedNote("The app is open.", captureSeconds) else APP_IS_OPEN,
+            )
+            PeekStart.OPEN_IT_YOURSELF -> PickState(
+                step = index, phase = PickPhase.WAITING,
+                note = if (timed) timedNote("Open the app yourself.", captureSeconds) else OPEN_THE_APP_YOURSELF,
+            )
         }
     }
+
+    /** What is said when the screen will be captured on a timer. */
+    internal fun timedNote(opening: String, seconds: Int): String =
+        "$opening Go to the screen you want. AutoHost captures it after $seconds seconds and brings the list back." + BALL_HINT
 
     /** The person is back and asks to see what was seen: the list when there is one, else a note saying what to do. */
     fun show(peek: ScreenPeek, state: PickState): PickState {

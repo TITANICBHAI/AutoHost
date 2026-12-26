@@ -1455,7 +1455,27 @@ class AppGraph(val application: Application) {
             foreground = { app.autohost.core.common.ForegroundTracker.state.value?.pkg.orEmpty() },
             read = { pkg -> runCatching { reader.read(setOf(pkg)).nodes }.getOrDefault(emptyList()) },
             openApp = ::openPickedApp,
+            onCaptured = ::announceCapture,
         )
+    }
+
+    /** Says that a timed capture happened, over whatever app is in front, and brings AutoHost back with the list. */
+    private fun announceCapture(found: Int) {
+        android.os.Handler(android.os.Looper.getMainLooper()).post {
+            android.widget.Toast.makeText(
+                application, "AutoHost captured the screen: $found things to pick from.", android.widget.Toast.LENGTH_LONG,
+            ).show()
+            comeBackToAutoHost()
+        }
+    }
+
+    private fun comeBackToAutoHost() {
+        val intent = Intent(application, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        val service = A11yBridge.service.value
+        if (service == null || runCatching { service.startActivity(intent) }.isFailure) {
+            runCatching { application.startActivity(intent) }
+        }
     }
 
     /** "Place markers on the screen" in the quick macro editor: the markers float over the chosen app until Done or Cancel. */
@@ -1465,14 +1485,7 @@ class AppGraph(val application: Application) {
             openApp = ::openPickedApp,
             screen = { ScreenSize.of(application) },
             surface = app.autohost.surfaces.SpotMarkerOverlay(),
-            comeBack = {
-                val intent = Intent(application, MainActivity::class.java)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                val service = A11yBridge.service.value
-                if (service == null || runCatching { service.startActivity(intent) }.isFailure) {
-                    runCatching { application.startActivity(intent) }
-                }
-            },
+            comeBack = ::comeBackToAutoHost,
         )
     }
 
