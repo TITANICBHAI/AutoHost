@@ -5,10 +5,14 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import app.autohost.core.designsystem.theme.AutoHostTheme
 import app.autohost.diag.CrashLog
 import app.autohost.nav.NavStack
@@ -85,12 +89,16 @@ class MainActivity : ComponentActivity() {
                     )
                 } else {
                     BackHandler(enabled = stack.canPop) { goBack() }
-                    AppNavHost(
-                        activity = this,
-                        route = route,
-                        runId = runIdArg,
-                        onNavigate = { target, runId -> stack = stack.navigate(target.name, runId) },
-                    )
+                    // every screen is drawn on the theme's background: without it a screen that has none of its own shows the
+                    // bare window, with text colours meant for a different background
+                    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                        AppNavHost(
+                            activity = this,
+                            route = route,
+                            runId = runIdArg,
+                            onNavigate = { target, runId -> stack = stack.navigate(target.name, runId) },
+                        )
+                    }
                 }
             }
         }

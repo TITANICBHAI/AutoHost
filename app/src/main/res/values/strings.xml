@@ -54,4 +54,6 @@
     <string name="channel_events">Event triggers</string>
     <string name="channel_events_description">Low-priority notice shown while event triggers are armed</string>
     <string name="tab_triggers">Triggers</string>
+    <string name="task_back">‹ Back</string>
+    <string name="task_gone">This task is no longer here.</string>
 </resources>

@@ -103,13 +103,14 @@ fun LibraryScreen(graph: AppGraph, onOpenTask: (String) -> Unit, onImport: () ->
  * with their phases). Run starts through the orchestrator; Remove is two-step with consequences shown.
  */
 @Composable
-fun TaskDetailScreen(graph: AppGraph, taskId: String, onBack: () -> Unit) {
+fun TaskDetailScreen(graph: AppGraph, taskId: String, onBack: () -> Unit, onOpenRun: (String) -> Unit = {}) {
     var tab by remember { mutableIntStateOf(0) }
     var manifest by remember { mutableStateOf<TaskManifest?>(null) }
     var config by remember { mutableStateOf<JsonObject>(JsonObject(emptyMap())) }
     var configError by remember { mutableStateOf<String?>(null) }
     var removed by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    var looked by remember(taskId) { mutableStateOf(false) }
 
     LaunchedEffect(taskId) {
         val latest = graph.data.tasks.latestVersion(taskId)
@@ -117,6 +118,8 @@ fun TaskDetailScreen(graph: AppGraph, taskId: String, onBack: () -> Unit) {
             kotlinx.serialization.json.Json.decodeFromString(TaskManifest.serializer(), it)
         }
         config = graph.data.tasks.configOf(taskId)
+        if (latest == null) graph.refreshDevTasks()
+        looked = true
     }
 
     if (removed) {
@@ -126,7 +129,15 @@ fun TaskDetailScreen(graph: AppGraph, taskId: String, onBack: () -> Unit) {
         }
         return
     }
-    val m = manifest ?: return
+    val m = manifest
+    if (m == null) {
+        // a quick macro or other dev-folder task has no installed version; drawing nothing here left a blank white screen
+        if (looked) {
+            val devTasks by graph.devTasks.tasks.collectAsState()
+            DevTaskDetail(graph, devTasks.firstOrNull { it.taskId == taskId }, onBack, onOpenRun)
+        }
+        return
+    }
     LazyColumn(modifier = Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
