@@ -2,24 +2,37 @@ package app.autohost.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import app.autohost.AppGraph
 import app.autohost.DevTask
 import app.autohost.R
+import app.autohost.core.designsystem.components.SectionHeader
+import app.autohost.ui2.macro.RuleWords
 import app.autohost.ui2.macro.SavedMacro
+import kotlinx.coroutines.launch
 
 /**
  * The page of a task that is not installed from a bundle, such as a quick macro. [task] is null when nothing by that id
@@ -57,6 +70,63 @@ fun DevTaskDetail(
         val saved = remember(task) { SavedMacro.open(task.taskId, task.dir) }
         if (saved != null) {
             OutlinedButton(onClick = { onEdit(task.taskId) }) { Text(stringResource(R.string.task_change)) }
+        }
+
+        val scope = rememberCoroutineScope()
+        val allRules by remember { graph.data.triggers.observeAll() }.collectAsState(initial = emptyList())
+        val rules = allRules.filter { it.taskId == task.taskId }
+        SectionHeader(stringResource(R.string.task_when))
+        if (rules.isEmpty()) {
+            Text(stringResource(R.string.task_when_never), style = MaterialTheme.typography.bodySmall)
+        }
+        rules.forEach { rule ->
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    RuleWords.of(rule.source, rule.paramsJson),
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.weight(1f),
+                )
+                Switch(
+                    checked = rule.enabled,
+                    onCheckedChange = { on ->
+                        scope.launch {
+                            graph.data.triggers.upsert(rule.copy(enabled = on, armed = false, updatedAt = graph.clock.nowMs()))
+                            graph.triggerController.reconcile("rule_switched")
+                        }
+                    },
+                )
+            }
+        }
+
+        // only what the quick macro editor made: other folders here are someone's own files
+        var confirming by remember { mutableStateOf(false) }
+        if (task.dir.name.startsWith("macro-")) {
+            TextButton(onClick = { confirming = true }) { Text(stringResource(R.string.task_delete)) }
+        }
+        if (confirming) {
+            AlertDialog(
+                onDismissRequest = { confirming = false },
+                title = { Text(stringResource(R.string.task_delete_title, task.name)) },
+                text = { Text(stringResource(R.string.task_delete_body)) },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            confirming = false
+                            scope.launch {
+                                graph.cancelRunsOfTask(task.taskId)
+                                graph.data.triggers.ofTask(task.taskId).forEach { graph.data.triggers.delete(it.ruleId) }
+                                task.dir.deleteRecursively()
+                                graph.refreshDevTasks()
+                                graph.triggerController.reconcile("macro_deleted")
+                                onBack()
+                            }
+                        },
+                    ) { Text(stringResource(R.string.task_delete)) }
+                },
+                dismissButton = {
+                    TextButton(onClick = { confirming = false }) { Text(stringResource(R.string.task_keep)) }
+                },
+            )
         }
     }
 }

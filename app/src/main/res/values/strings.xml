@@ -57,4 +57,10 @@
     <string name="task_back">‹ Back</string>
     <string name="task_gone">This task is no longer here.</string>
     <string name="task_change">Change</string>
+    <string name="task_when">When it runs</string>
+    <string name="task_when_never">Only when you tap Run.</string>
+    <string name="task_delete">Delete</string>
+    <string name="task_delete_title">Delete %1$s?</string>
+    <string name="task_delete_body">Its steps and times are removed from this phone. Past runs stay in History.</string>
+    <string name="task_keep">Keep it</string>
 </resources>
