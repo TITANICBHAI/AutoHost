@@ -355,12 +355,15 @@ object MacroCompiler {
         return out
     }
 
-    /** [nowMs] only makes the task id unique; the same macro compiled twice at different times gets two ids. */
-    fun compile(macro: Macro, nowMs: Long): MacroResult {
+    /**
+     * [nowMs] only makes the task id unique; the same new macro compiled twice at different times gets two ids. A macro
+     * being changed passes [keepTaskId], so that it stays the same task instead of becoming a second one.
+     */
+    fun compile(macro: Macro, nowMs: Long, keepTaskId: String? = null): MacroResult {
         val problems = validate(macro)
         if (problems.isNotEmpty()) return MacroResult.Invalid(problems)
         val kind = WhenKinds.byId(macro.whenId)!!
-        val folder = slug(macro.name) + "-" + nowMs.toString(36).takeLast(4)
+        val folder = keepTaskId?.removePrefix(ID_PREFIX) ?: (slug(macro.name) + "-" + nowMs.toString(36).takeLast(4))
         val taskId = ID_PREFIX + folder
         val rules = rulesFor(kind, macro.whenValues)
         return MacroResult.Ok(

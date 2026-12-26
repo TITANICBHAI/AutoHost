@@ -87,13 +87,23 @@ fun AppNavHost(
         }
         Routes.MACRO -> {
             val graph = (activity.application as app.autohost.AutoHostApp).graph
+            // with a task id the editor opens that macro to change it; without one it starts a new macro
+            val editing = remember(runId) {
+                runId?.let { id ->
+                    graph.refreshDevTasks()
+                    graph.devTasks.tasks.value.firstOrNull { it.taskId == id }
+                        ?.let { app.autohost.ui2.macro.SavedMacro.open(id, it.dir) }
+                }
+            }
             androidx.compose.material3.Surface {
                 app.autohost.ui2.macro.MacroEditorScreen(
                     graph = graph,
                     devRoot = activity.getExternalFilesDir("dev"),
                     onDone = { taskId ->
-                        if (taskId != null) onNavigate(Routes.TASK_DETAIL, taskId) else onNavigate(Routes.LIBRARY, null)
+                        val target = taskId ?: runId
+                        if (target != null) onNavigate(Routes.TASK_DETAIL, target) else onNavigate(Routes.LIBRARY, null)
                     },
+                    editing = editing,
                 )
             }
         }
@@ -122,6 +132,7 @@ fun AppNavHost(
                     taskId = taskId,
                     onBack = { onNavigate(Routes.LIBRARY, null) },
                     onOpenRun = { openedRun -> onNavigate(Routes.RUN, openedRun) },
+                    onEdit = { edited -> onNavigate(Routes.MACRO, edited) },
                 )
             }
         }

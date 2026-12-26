@@ -50,17 +50,20 @@ import kotlinx.coroutines.launch
 
 /**
  * Quick macro editor (docs/UI_V2.md §6): name, one "when", a short list of steps, Save. Saving writes a dev-folder task
- * (task.json + flow.json) and one trigger rule; the rules and the file format live in [MacroCompiler] (unit-tested).
+ * (task.json + flow.json, and the editor's own copy in [MacroFile]) and its trigger rules; the rules and the file format
+ * live in [MacroCompiler] (unit-tested). With [editing] the same macro is opened and saved over itself.
  * Concept credit: OpenTasker (MIT, SysAdminDoc) — no code taken.
  */
 @Composable
-fun MacroEditorScreen(graph: AppGraph, devRoot: File?, onDone: (taskId: String?) -> Unit) {
-    var name by remember { mutableStateOf("") }
-    var whenId by remember { mutableStateOf(WhenKinds.all.first().id) }
-    val whenValues = remember { mutableStateMapOf<String, String>() }
-    val steps = remember { mutableStateListOf<MacroStep>() }
-    val inputs = remember { mutableStateListOf<NamedValue>() }
-    var pause by remember { mutableStateOf("1") } // INT-M1i: steps run back to back get ahead of the app, so rest a second
+fun MacroEditorScreen(graph: AppGraph, devRoot: File?, onDone: (taskId: String?) -> Unit, editing: SavedMacro? = null) {
+    val start = editing?.macro
+    var name by remember { mutableStateOf(start?.name.orEmpty()) }
+    var whenId by remember { mutableStateOf(start?.whenId ?: WhenKinds.all.first().id) }
+    val whenValues = remember { mutableStateMapOf<String, String>().apply { start?.let { putAll(it.whenValues) } } }
+    val steps = remember { mutableStateListOf<MacroStep>().apply { start?.let { addAll(it.steps) } } }
+    val inputs = remember { mutableStateListOf<NamedValue>().apply { start?.let { addAll(it.inputs) } } }
+    // INT-M1i: steps run back to back get ahead of the app, so rest a second
+    var pause by remember { mutableStateOf(start?.pauseSeconds ?: "1") }
     var problems by remember { mutableStateOf(emptyList<String>()) }
     var saving by remember { mutableStateOf(false) }
     var whenMenu by remember { mutableStateOf(false) }
@@ -99,7 +102,7 @@ fun MacroEditorScreen(graph: AppGraph, devRoot: File?, onDone: (taskId: String?)
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text("Quick macro", style = MaterialTheme.typography.headlineSmall)
+        Text(if (editing == null) "Quick macro" else "Change macro", style = MaterialTheme.typography.headlineSmall)
         OutlinedTextField(
             value = name, onValueChange = { name = it }, label = { Text("Name") },
             singleLine = true, modifier = Modifier.fillMaxWidth(),
@@ -224,7 +227,7 @@ fun MacroEditorScreen(graph: AppGraph, devRoot: File?, onDone: (taskId: String?)
             Button(enabled = !saving, onClick = {
                 val macro = Macro(name, whenId, whenValues.toMap(), steps.toList(), inputs.toList(), pause)
                 val now = System.currentTimeMillis()
-                when (val result = MacroCompiler.compile(macro, now)) {
+                when (val result = MacroCompiler.compile(macro, now, editing?.taskId)) {
                     is MacroResult.Invalid -> problems = result.problems
                     is MacroResult.Ok -> {
                         val c = result.compiled
@@ -234,9 +237,12 @@ fun MacroEditorScreen(graph: AppGraph, devRoot: File?, onDone: (taskId: String?)
                             saving = true
                             scope.launch {
                                 runCatching {
-                                    val dir = File(devRoot, c.folderName).apply { mkdirs() }
+                                    val dir = (editing?.dir ?: File(devRoot, c.folderName)).apply { mkdirs() }
                                     File(dir, "task.json").writeText(c.taskJson)
                                     File(dir, "flow.json").writeText(c.flowJson)
+                                    File(dir, MacroFile.NAME).writeText(MacroFile.write(macro))
+                                    // a macro saved again must not keep the times it had before as well
+                                    graph.data.triggers.ofTask(c.taskId).forEach { graph.data.triggers.delete(it.ruleId) }
                                     // INT-M1: "Several times a day" is one rule per time; every other start is a single rule
                                     c.rules.forEach { rule ->
                                         graph.data.triggers.upsert(

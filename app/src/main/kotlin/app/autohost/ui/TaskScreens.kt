@@ -103,7 +103,13 @@ fun LibraryScreen(graph: AppGraph, onOpenTask: (String) -> Unit, onImport: () ->
  * with their phases). Run starts through the orchestrator; Remove is two-step with consequences shown.
  */
 @Composable
-fun TaskDetailScreen(graph: AppGraph, taskId: String, onBack: () -> Unit, onOpenRun: (String) -> Unit = {}) {
+fun TaskDetailScreen(
+    graph: AppGraph,
+    taskId: String,
+    onBack: () -> Unit,
+    onOpenRun: (String) -> Unit = {},
+    onEdit: (String) -> Unit = {},
+) {
     var tab by remember { mutableIntStateOf(0) }
     var manifest by remember { mutableStateOf<TaskManifest?>(null) }
     var config by remember { mutableStateOf<JsonObject>(JsonObject(emptyMap())) }
@@ -134,7 +140,7 @@ fun TaskDetailScreen(graph: AppGraph, taskId: String, onBack: () -> Unit, onOpen
         // a quick macro or other dev-folder task has no installed version; drawing nothing here left a blank white screen
         if (looked) {
             val devTasks by graph.devTasks.tasks.collectAsState()
-            DevTaskDetail(graph, devTasks.firstOrNull { it.taskId == taskId }, onBack, onOpenRun)
+            DevTaskDetail(graph, devTasks.firstOrNull { it.taskId == taskId }, onBack, onOpenRun, onEdit)
         }
         return
     }

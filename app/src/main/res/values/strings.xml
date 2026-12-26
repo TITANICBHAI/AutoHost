@@ -56,4 +56,5 @@
     <string name="tab_triggers">Triggers</string>
     <string name="task_back">‹ Back</string>
     <string name="task_gone">This task is no longer here.</string>
+    <string name="task_change">Change</string>
 </resources>

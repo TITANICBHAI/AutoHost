@@ -8,22 +8,31 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import app.autohost.AppGraph
 import app.autohost.DevTask
 import app.autohost.R
+import app.autohost.ui2.macro.SavedMacro
 
 /**
  * The page of a task that is not installed from a bundle, such as a quick macro. [task] is null when nothing by that id
  * exists, which says so instead of drawing an empty screen.
  */
 @Composable
-fun DevTaskDetail(graph: AppGraph, task: DevTask?, onBack: () -> Unit, onOpenRun: (String) -> Unit) {
+fun DevTaskDetail(
+    graph: AppGraph,
+    task: DevTask?,
+    onBack: () -> Unit,
+    onOpenRun: (String) -> Unit,
+    onEdit: (String) -> Unit,
+) {
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -45,5 +54,9 @@ fun DevTaskDetail(graph: AppGraph, task: DevTask?, onBack: () -> Unit, onOpenRun
                 if (record != null) onOpenRun(record.runId)
             },
         ) { Text(stringResource(R.string.action_run)) }
+        val saved = remember(task) { SavedMacro.open(task.taskId, task.dir) }
+        if (saved != null) {
+            OutlinedButton(onClick = { onEdit(task.taskId) }) { Text(stringResource(R.string.task_change)) }
+        }
     }
 }
