@@ -1,5 +1,5 @@
-# APK build - run 305 - branch work/s03-phone-fixes - commit 251944e
+# APK build - run 306 - branch work/s03-phone-fixes - commit 4f13082
 
 ## Verdict: BUILT - app-core-py-debug.apk is 103M
 
-sha256 94800ed855f8d9905aad45df580d249cdc1228f8390f8d52cb94cd160f46c9c9
+sha256 9d6de5327452a396aa216cd0ff46a60f035ab0190aa8f85cc0d4e7accb0d229d
