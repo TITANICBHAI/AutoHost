@@ -16,8 +16,9 @@ enum class PickPhase {
 
 /**
  * Everything the "Pick it from the screen" part of the quick macro editor shows. [step] is the position of the step being
- * filled in (-1 when none); [rows] are what the list shows and [nodes] is the snapshot they came from, kept only so the chosen
- * row can be turned into a way of finding it again: it is never drawn, and it is dropped as soon as the pick ends.
+ * filled in (-1 when none); [rows] are what the list shows and [nodes] is the snapshot they came from, which the screen map
+ * draws (outlines and words, no picture; [screenWidth] by [screenHeight] is the screen it was read on). Both are dropped as
+ * soon as the pick ends.
  */
 data class PickState(
     val step: Int = -1,
@@ -25,6 +26,8 @@ data class PickState(
     val note: String = "",
     val rows: List<ScreenElement> = emptyList(),
     val nodes: List<UiNode> = emptyList(),
+    val screenWidth: Int = 0,
+    val screenHeight: Int = 0,
 )
 
 /** The outcome of choosing a row: the new [state], and [picked] when the element could be recognised again (null when it could not). */
@@ -69,7 +72,10 @@ object PickFlow {
         if (rows.isEmpty()) return state.copy(note = NOTHING_SEEN_YET)
         // the person is back with the list in front of them: nothing needs to bring them back now (INT-B4)
         peek.returned()
-        return state.copy(phase = PickPhase.LISTING, note = "", rows = rows, nodes = seen)
+        val (width, height) = peek.latestScreenSize()
+        return state.copy(
+            phase = PickPhase.LISTING, note = "", rows = rows, nodes = seen, screenWidth = width, screenHeight = height,
+        )
     }
 
     /** The person tapped [row]: it becomes the pick when a way of finding it again exists, else the list stays and a note says so. */

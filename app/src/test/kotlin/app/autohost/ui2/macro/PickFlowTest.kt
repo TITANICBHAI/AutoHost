@@ -123,6 +123,22 @@ class PickFlowTest {
         assertEquals(screen, listing.nodes)
     }
 
+    @Test fun `given a screen size when showing then the map is told how big the screen was`() {
+        val peek = ScreenPeek(
+            clock = clock,
+            scope = scope,
+            ready = { true },
+            foreground = { phone.front },
+            read = { _ -> phone.screen },
+            openApp = { _ -> true },
+            pollMs = 3_600_000L,
+            screenSize = { 1080 to 2400 },
+        )
+        val listing = PickFlow.show(peek, waitingWithScreen(peek))
+        assertEquals(1080, listing.screenWidth)
+        assertEquals(2400, listing.screenHeight)
+    }
+
     @Test fun `showing before anything was seen keeps waiting and says what to do`() {
         val peek = watcher()
         val waiting = PickFlow.start(peek, 0, video)

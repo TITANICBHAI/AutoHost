@@ -37,6 +37,10 @@ object ElementPicker {
     private const val MAX_TITLE = 40
     private val WHITESPACE = Regex("\\s+")
 
+    /** One thing from the screen as a row, the same words the list uses (for a thing tapped on the screen map). */
+    fun element(node: UiNode, all: List<UiNode>): ScreenElement =
+        ScreenElement(node, titleOf(node), kindOf(node) + " · " + placeOf(node, screenOf(all)))
+
     /** The elements worth listing, top of the screen first: visible, and either named (words or description) or something to tap or type in. */
     fun rows(nodes: List<UiNode>): List<ScreenElement> {
         val screen = screenOf(nodes)

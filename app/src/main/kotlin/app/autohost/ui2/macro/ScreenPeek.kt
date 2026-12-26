@@ -44,10 +44,12 @@ class ScreenPeek(
     private val openApp: (String) -> Boolean,
     private val pollMs: Long = POLL_MS,
     private val onCaptured: (Int) -> Unit = {},
+    private val screenSize: () -> Pair<Int, Int> = { 0 to 0 },
 ) {
     private val lock = Any()
     private var job: Job? = null
     private var snapshot: List<UiNode> = emptyList()
+    private var snapshotSize: Pair<Int, Int> = 0 to 0
     private var startedMs: Long = 0L
     private var app: String = ""
     private val awaiting = MutableStateFlow(false)
@@ -109,12 +111,17 @@ class ScreenPeek(
         }
         // reading the screen is the slow part, so it happens outside the lock
         val nodes = if (foreground() == pkg) read(pkg) else emptyList()
+        // asked while the app is in front: the person may turn the phone back before they look at the map
+        val size = if (nodes.isNotEmpty()) screenSize() else 0 to 0
         var captured = 0
         synchronized(lock) {
             // stopped, or replaced by another app, while the screen was being read
             if (app != pkg) return false
             if (frozen) return true
-            if (nodes.isNotEmpty()) snapshot = nodes.take(MAX_NODES)
+            if (nodes.isNotEmpty()) {
+                snapshot = nodes.take(MAX_NODES)
+                snapshotSize = size
+            }
             if (captureAtMs > 0L && clock.monotonicMs() >= captureAtMs) {
                 captured = ElementPicker.rows(snapshot).size
                 if (captured > 0) {
@@ -129,6 +136,9 @@ class ScreenPeek(
 
     /** The newest snapshot of the watched app (empty until the app has been seen). */
     fun latest(): List<UiNode> = synchronized(lock) { snapshot }
+
+    /** How big the whole screen was when [latest] was read, so a map of it keeps everything in place; (0, 0) when unknown. */
+    fun latestScreenSize(): Pair<Int, Int> = synchronized(lock) { snapshotSize }
 
     /**
      * INT-B4: the person is back in AutoHost with the list in front of them. The watch goes on (the pick still needs what was
@@ -152,6 +162,7 @@ class ScreenPeek(
         job = null
         app = ""
         snapshot = emptyList()
+        snapshotSize = 0 to 0
         captureAtMs = 0L
         frozen = false
         awaiting.value = false

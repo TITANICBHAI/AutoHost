@@ -1,12 +1,10 @@
 package app.autohost.ui2.macro
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
@@ -20,7 +18,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 
 /** Seconds the person has to reach the screen before it is captured; 0 waits for them to come back. */
@@ -39,7 +36,6 @@ fun PickFromScreen(
     index: Int,
     onStart: (captureSeconds: Int) -> Unit,
     onShow: () -> Unit,
-    onChoose: (ScreenElement) -> Unit,
     onCancel: () -> Unit,
 ) {
     // Only the step being picked for shows more than its button.
@@ -68,19 +64,8 @@ fun PickFromScreen(
                 Button(onClick = onShow, modifier = Modifier.fillMaxWidth()) { Text("Show what AutoHost saw") }
                 TextButton(onClick = onCancel) { Text("Cancel") }
             }
-            PickPhase.LISTING -> {
-                if (note.isNotEmpty()) Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-                Text("Found ${state.rows.size}. Tap the one you mean:", style = MaterialTheme.typography.labelLarge)
-                state.rows.forEach { row ->
-                    Column(
-                        Modifier.fillMaxWidth().clickable(role = Role.Button) { onChoose(row) }.padding(vertical = 8.dp),
-                    ) {
-                        Text(row.title, style = MaterialTheme.typography.bodyMedium)
-                        Text(row.detail, style = MaterialTheme.typography.bodySmall)
-                    }
-                }
-                TextButton(onClick = onCancel) { Text("Cancel") }
-            }
+            // the map and the list take the whole page: the editor shows ScreenMapPicker instead of its fields
+            PickPhase.LISTING -> Unit
         }
     }
 }

@@ -103,8 +103,25 @@ fun MacroEditorScreen(graph: AppGraph, devRoot: File?, onDone: (taskId: String?)
         markers.cancel()
     }
 
+    // held here so the editor is where the person left it after the screen map below took its place
+    val scroll = rememberScrollState()
+    // The captured screen needs the whole page to be tapped accurately, so it stands in for the editor until a pick or Cancel.
+    if (pick.phase == PickPhase.LISTING) {
+        ScreenMapPicker(
+            state = pick,
+            onChoose = { element ->
+                val step = pick.step
+                val chosen = PickFlow.choose(peek, pick, element)
+                pick = chosen.state
+                chosen.picked?.let { steps[step] = MacroSteps.withTarget(steps[step], it.value, it.find) }
+            },
+            onCancel = { pick = PickFlow.cancel(peek) },
+        )
+        return
+    }
+
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        Modifier.fillMaxSize().verticalScroll(scroll).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text(if (editing == null) "Quick macro" else "Change macro", style = MaterialTheme.typography.headlineSmall)
@@ -176,11 +193,6 @@ fun MacroEditorScreen(graph: AppGraph, devRoot: File?, onDone: (taskId: String?)
                                     }
                                 },
                                 onShow = { pick = PickFlow.show(peek, pick) },
-                                onChoose = { row ->
-                                    val chosen = PickFlow.choose(peek, pick, row)
-                                    pick = chosen.state
-                                    chosen.picked?.let { steps[i] = MacroSteps.withTarget(steps[i], it.value, it.find) }
-                                },
                                 onCancel = { pick = PickFlow.cancel(peek) },
                             )
                         },

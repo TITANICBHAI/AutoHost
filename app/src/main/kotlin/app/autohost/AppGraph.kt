@@ -1456,6 +1456,7 @@ class AppGraph(val application: Application) {
             read = { pkg -> runCatching { reader.read(setOf(pkg)).nodes }.getOrDefault(emptyList()) },
             openApp = ::openPickedApp,
             onCaptured = ::announceCapture,
+            screenSize = { ScreenSize.of(application) },
         )
     }
 
