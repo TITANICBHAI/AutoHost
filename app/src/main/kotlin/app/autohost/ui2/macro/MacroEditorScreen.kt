@@ -126,6 +126,12 @@ fun MacroEditorScreen(graph: AppGraph, devRoot: File?, onDone: (taskId: String?)
                     label = { Text(p.label) }, placeholder = { if (p.hint.isNotEmpty()) Text(p.hint) },
                     singleLine = true, modifier = Modifier.fillMaxWidth(),
                 )
+                val written = whenValues[p.key].orEmpty()
+                if (p.kind == ParamKind.TIME) {
+                    ClockButton("Pick the time on a clock", written) { whenValues[p.key] = it }
+                } else if (p.kind == ParamKind.TIMES) {
+                    ClockButton("Add a time from a clock", written) { whenValues[p.key] = TimeEntry.added(written, it) }
+                }
             }
         }
 
