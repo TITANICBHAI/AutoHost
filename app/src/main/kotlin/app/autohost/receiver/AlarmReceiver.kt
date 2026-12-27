@@ -1,6 +1,7 @@
 package app.autohost.receiver
 
 import android.content.BroadcastReceiver
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import app.autohost.AutoHostApp
@@ -28,5 +29,10 @@ class AlarmReceiver : BroadcastReceiver() {
         } else {
             graph.scheduleController.onFire(fireId)
         }
+    }
+
+    companion object {
+        /** The alarm backend addressed to this receiver: the only way to build it, so a fire always has somewhere to go. */
+        fun backend(context: Context) = AlarmBackend(context, ComponentName(context, AlarmReceiver::class.java))
     }
 }

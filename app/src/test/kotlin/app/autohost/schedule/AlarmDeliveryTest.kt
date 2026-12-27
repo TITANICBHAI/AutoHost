@@ -3,7 +3,6 @@ package app.autohost.schedule
 import android.app.AlarmManager
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
-import app.autohost.core.engine.schedule.AlarmBackend
 import app.autohost.core.engine.schedule.ArmResult
 import app.autohost.receiver.AlarmReceiver
 import org.junit.Assert.assertEquals
@@ -25,7 +24,7 @@ class AlarmDeliveryTest {
 
     @Test
     fun `an armed alarm is addressed to the receiver that starts the run`() {
-        val armed = AlarmBackend(context).arm("trig-r1", atMs = 4_000_000_000_000L, allowWhileIdle = true)
+        val armed = AlarmReceiver.backend(context).arm("trig-r1", atMs = 4_000_000_000_000L, allowWhileIdle = true)
         assertEquals(ArmResult.Armed, armed)
 
         val alarm = shadowOf(context.getSystemService(AlarmManager::class.java)).scheduledAlarms.single()

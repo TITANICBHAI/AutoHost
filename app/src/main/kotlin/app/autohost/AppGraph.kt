@@ -77,7 +77,6 @@ import app.autohost.core.engine.orchestrator.ResourceLocks
 import app.autohost.core.engine.orchestrator.RunRecord
 import app.autohost.core.engine.orchestrator.RunOrchestrator
 import app.autohost.core.engine.orchestrator.StartRequest
-import app.autohost.core.engine.schedule.AlarmBackend
 import app.autohost.core.engine.schedule.JobBackend
 import app.autohost.core.engine.schedule.ScheduleEngine
 import app.autohost.core.engine.schedule.SchedulerBackend
@@ -374,7 +373,7 @@ class AppGraph(val application: Application) {
 
     val scheduleBackends: Map<String, SchedulerBackend> by lazy {
         buildMap {
-            put("alarm", AlarmBackend(application))
+            put("alarm", app.autohost.receiver.AlarmReceiver.backend(application))
             put(
                 "work",
                 WorkBackend(application, app.autohost.service.ScheduleFireWorker::class.java, clock),
