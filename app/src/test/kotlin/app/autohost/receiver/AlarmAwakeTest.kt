@@ -12,7 +12,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowPowerManager
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [30], application = Application::class)
+@Config(sdk = [35], application = Application::class)
 class AlarmAwakeTest {
 
     private val context: Application = ApplicationProvider.getApplicationContext()
