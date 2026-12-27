@@ -1,7 +1,15 @@
-# CI digest - run 168 - branch work/s04-timed-runs - commit af42f94
-tests step outcome: success
+# CI digest - run 169 - branch work/s04-timed-runs - commit 01ef651
+tests step outcome: failure
 
-## Verdict: GREEN - 2650 tests ran, 0 failed, 0 Kotlin compile errors, 0 failed Gradle tasks, 4 modules with no results
+## Verdict: RED - 2658 tests ran, 2 failed, 0 Kotlin compile errors, 2 failed Gradle tasks, 4 modules with no results
+
+## Failed Gradle tasks
+- :app:testCorePyDebugUnitTest
+- :app:testCoreLiteDebugUnitTest
+
+## Failing tests (first 40 of 2)
+- [app] RunAwakeTest.a run the person started needs no lock - java.lang.AssertionError: expected null, but was:<WakeLock{1d39496b held=false, refCount=0}>
+- [app] RunAwakeTest.a run the person started needs no lock - java.lang.AssertionError: expected null, but was:<WakeLock{6ceb3fb8 held=false, refCount=0}>
 
 ## Modules that produced no test results (compile error, timeout, or no tests)
 - runtime/api
@@ -10,7 +18,7 @@ tests step outcome: success
 - testing/fixture-app
 
 ## Per module (tests / failed / skipped)
-- app: 1088 / 0 / 0
+- app: 1096 / 2 / 0
 - capabilities/a11y: 132 / 0 / 0
 - capabilities/app: 35 / 0 / 0
 - capabilities/audio: 11 / 0 / 0
@@ -40,24 +48,24 @@ tests step outcome: success
 - runtime/js: 41 / 0 / 0
 
 ## Where the time went (finished tasks only; a task stopped by the timeout leaves no timings)
-- app: 98 s of test time
+- app: 123 s of test time
 - core/llm: 32 s of test time
 - capabilities/browser: 20 s of test time
 - capabilities/shell: 3 s of test time
 - capabilities/notifications: 3 s of test time
 - slowest: 30.0 s HttpUrlConnectionEngineTest.given a hung server when the call is cancelled then it returns within about a second [core/llm]
-- slowest: 19.0 s ScreenshotsTest.the key screens on a small screen with large system text are photographed [app]
-- slowest: 13.0 s AddTaskDialogJourneyTest.Add a task opens a pop-up with three ways to add one and Close shuts it [app]
-- slowest: 10.3 s ScreenshotsTest.the key screens of a returning person on a phone sized screen are photographed [app]
+- slowest: 20.5 s ScreenshotsTest.the key screens on a small screen with large system text are photographed [app]
+- slowest: 19.2 s ScreenshotsTest.the key screens of a returning person on a phone sized screen are photographed [app]
+- slowest: 15.1 s AddTaskDialogJourneyTest.Add a task opens a pop-up with three ways to add one and Close shuts it [app]
 - slowest: 10.1 s CdpBrowserProviderTest.navigate forwards through the shell then evaluates the page [capabilities/browser]
 - slowest: 10.0 s CdpBrowserProviderTest.close removes the forward [capabilities/browser]
-- slowest: 8.6 s ScreenSizeTest.turned on its side the two swap [app]
-- slowest: 3.1 s ScreenshotsTest.the app walked on a phone sized screen is photographed [app]
+- slowest: 9.8 s ScreenSizeTest.turned on its side the two swap [app]
+- slowest: 3.2 s ScreenshotsTest.the main screens in dark mode are photographed [app]
 
 ## Calls an older phone's Android does not have (lint NewApi)
 - No issues found.
 
-## Style baseline (report only): 27328 ktlint/detekt findings
+## Style baseline (report only): 27351 ktlint/detekt findings
 - capabilities/a11y/src/androidTest/kotlin/app/autohost/capabilities/a11y/A11yUiProviderTestHarness.kt:3:1 Imports must be ordered in lexicographic order without any empty lines in-between with "java", 
 - capabilities/a11y/src/androidTest/kotlin/app/autohost/capabilities/a11y/A11yUiProviderTestHarness.kt:21:1 Class body should not start with blank line
 - capabilities/a11y/src/androidTest/kotlin/app/autohost/capabilities/a11y/A11yUiProviderTestHarness.kt:22:25 A multiline expression should start on a new line
