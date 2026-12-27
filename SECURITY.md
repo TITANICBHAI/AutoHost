@@ -15,7 +15,7 @@ Every call from every runtime (Python, flow, JS, agent) crosses one ordered chai
 second action path (ADR-086/091):
 
 ```
-auth(runToken) → grants → scope → insecure-feature gate → rate limit → recorder → audit → provider
+auth(runToken) → grants → scope → insecure-feature gate → audit → provider
 ```
 
 - **Auth** (`AuthInterceptor`): the call carries the run's **token** — a bearer capability minted
@@ -35,8 +35,9 @@ auth(runToken) → grants → scope → insecure-feature gate → rate limit →
   all_files, sms, telephony, dev_api_remote, ai_cleartext_loopback) need **both** the per-task
   grant AND a global switch — off by default, deny-wins, relaxed mode never overrides a deny,
   every change audited.
-- **Rate limit → recorder → audit**: every call is rate-limited, recorded for the run trace and
-  written to the audit trail (sizes and hashes, not content).
+- **Audit**: calls are recorded in a list held in memory, which is lost when the app process ends.
+  There is **no** per-call rate limit, **no** broker run recorder, and the audit trail is **not**
+  written to disk (this file said otherwise until 2026-12-28).
 
 ### 1.2 Secrets — Keystore-wrapped, names-only in transit outside the store
 - Values live in `SecretStore` (`core/data/.../secrets/`): encrypted by an AEAD cipher (Keystore
@@ -88,6 +89,9 @@ keys; secrets are decrypted per call in the main process; tasks install only thr
 hash-verified review flow. **This is why "run tasks you trust" is the security model, not a
 disclaimer.** Stronger isolation (plugin APKs with their own UID; `isolatedProcess` workers) is
 future work — `isolatedProcess` feasibility with Chaquopy is unknown.
+
+This includes the **unlock PIN**, if the user saved one under "Unlock for timed runs". It is encrypted
+with a Keystore key that belongs to the app's UID, so a hostile script could decrypt it.
 
 ### 2.2 Label hints are not a boundary
 The agent's risky-word detection (pay/send/delete/…) is best-effort, English-first, and **never
