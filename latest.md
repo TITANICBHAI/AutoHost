@@ -1,4 +1,4 @@
-# CI digest - run 181 - branch work/s04-timed-runs - commit 1c168b4
+# CI digest - run 182 - branch work/s04-timed-runs - commit b811c22
 tests step outcome: success
 
 ## Verdict: GREEN - 2699 tests ran, 0 failed, 0 Kotlin compile errors, 0 failed Gradle tasks, 4 modules with no results
@@ -40,7 +40,7 @@ tests step outcome: success
 - runtime/js: 41 / 0 / 0
 
 ## Where the time went (finished tasks only; a task stopped by the timeout leaves no timings)
-- app: 103 s of test time
+- app: 106 s of test time
 - core/llm: 32 s of test time
 - capabilities/browser: 20 s of test time
 - capabilities/shell: 4 s of test time
@@ -51,7 +51,7 @@ tests step outcome: success
 - slowest: 13.4 s AddTaskDialogJourneyTest.Add a task opens a pop-up with three ways to add one and Close shuts it [app]
 - slowest: 10.2 s CdpBrowserProviderTest.navigate forwards through the shell then evaluates the page [capabilities/browser]
 - slowest: 10.0 s CdpBrowserProviderTest.close removes the forward [capabilities/browser]
-- slowest: 4.9 s ScreenSizeTest.turned on its side the two swap [app]
+- slowest: 7.1 s ScreenSizeTest.turned on its side the two swap [app]
 - slowest: 3.0 s ScreenshotsTest.the main screens in dark mode are photographed [app]
 
 ## Calls an older phone's Android does not have (lint NewApi)
