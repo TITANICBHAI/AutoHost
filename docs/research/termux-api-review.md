@@ -49,3 +49,7 @@ ADOPT = use as is. ADAPT = use the idea our way. INVESTIGATE = needs a phone or 
 
 No APK reached this session, so it was not inspected. A comparison needs the APK or screenshots. Only its public
 store listing was read: https://www.appbrain.com/app/com.arlosoft.macrodroid. No MacroDroid assets or text are used.
+
+The listing advertises 120+ triggers, 200+ actions and 80+ constraints. AutoHost's quick macro
+(`ui2/macro/Macro.kt`) has 13 start types, about 29 step types and **no constraints** ("only if ..."). Conditions such as
+battery level, charging, time window and Wi-Fi network are the suggested next feature. **Not built.**
