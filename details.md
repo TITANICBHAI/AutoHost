@@ -1,10 +1,14 @@
-# CI details - 0 distinct Kotlin compile errors, 2 failing tests
+# CI details - 0 distinct Kotlin compile errors, 6 failing tests
 
 ## All Kotlin compile errors (sorted, de-duplicated)
 
 ## All failing tests
-- [app] RunAwakeTest.a run the person started needs no lock - java.lang.AssertionError: expected null, but was:<WakeLock{1d39496b held=false, refCount=0}>
-- [app] RunAwakeTest.a run the person started needs no lock - java.lang.AssertionError: expected null, but was:<WakeLock{6ceb3fb8 held=false, refCount=0}>
+- [app] AlarmAwakeTest.classMethod - java.lang.AssertionError: Failed to fetch maven artifact org.robolectric:android-all-instrumented:11-robolectric-6757853-i7
+- [app] AlarmDeliveryTest.classMethod - java.lang.AssertionError: Failed to fetch maven artifact org.robolectric:android-all-instrumented:11-robolectric-6757853-i7
+- [app] RunAwakeTest.classMethod - java.lang.AssertionError: Failed to fetch maven artifact org.robolectric:android-all-instrumented:11-robolectric-6757853-i7
+- [app] AlarmAwakeTest.classMethod - java.lang.AssertionError: Failed to fetch maven artifact org.robolectric:android-all-instrumented:11-robolectric-6757853-i7
+- [app] AlarmDeliveryTest.classMethod - java.lang.AssertionError: Failed to fetch maven artifact org.robolectric:android-all-instrumented:11-robolectric-6757853-i7
+- [app] RunAwakeTest.classMethod - java.lang.AssertionError: Failed to fetch maven artifact org.robolectric:android-all-instrumented:11-robolectric-6757853-i7
 
 ## Gradle 'What went wrong' blocks
 ### 1

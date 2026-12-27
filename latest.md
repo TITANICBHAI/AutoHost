@@ -1,15 +1,19 @@
-# CI digest - run 169 - branch work/s04-timed-runs - commit 01ef651
+# CI digest - run 170 - branch work/s04-timed-runs - commit 13ef0ec
 tests step outcome: failure
 
-## Verdict: RED - 2658 tests ran, 2 failed, 0 Kotlin compile errors, 2 failed Gradle tasks, 4 modules with no results
+## Verdict: RED - 2654 tests ran, 6 failed, 0 Kotlin compile errors, 2 failed Gradle tasks, 4 modules with no results
 
 ## Failed Gradle tasks
 - :app:testCorePyDebugUnitTest
 - :app:testCoreLiteDebugUnitTest
 
-## Failing tests (first 40 of 2)
-- [app] RunAwakeTest.a run the person started needs no lock - java.lang.AssertionError: expected null, but was:<WakeLock{1d39496b held=false, refCount=0}>
-- [app] RunAwakeTest.a run the person started needs no lock - java.lang.AssertionError: expected null, but was:<WakeLock{6ceb3fb8 held=false, refCount=0}>
+## Failing tests (first 40 of 6)
+- [app] AlarmAwakeTest.classMethod - java.lang.AssertionError: Failed to fetch maven artifact org.robolectric:android-all-instrumented:11-robolectric-6757853-i7
+- [app] AlarmDeliveryTest.classMethod - java.lang.AssertionError: Failed to fetch maven artifact org.robolectric:android-all-instrumented:11-robolectric-6757853-i7
+- [app] RunAwakeTest.classMethod - java.lang.AssertionError: Failed to fetch maven artifact org.robolectric:android-all-instrumented:11-robolectric-6757853-i7
+- [app] AlarmAwakeTest.classMethod - java.lang.AssertionError: Failed to fetch maven artifact org.robolectric:android-all-instrumented:11-robolectric-6757853-i7
+- [app] AlarmDeliveryTest.classMethod - java.lang.AssertionError: Failed to fetch maven artifact org.robolectric:android-all-instrumented:11-robolectric-6757853-i7
+- [app] RunAwakeTest.classMethod - java.lang.AssertionError: Failed to fetch maven artifact org.robolectric:android-all-instrumented:11-robolectric-6757853-i7
 
 ## Modules that produced no test results (compile error, timeout, or no tests)
 - runtime/api
@@ -18,7 +22,7 @@ tests step outcome: failure
 - testing/fixture-app
 
 ## Per module (tests / failed / skipped)
-- app: 1096 / 2 / 0
+- app: 1092 / 6 / 0
 - capabilities/a11y: 132 / 0 / 0
 - capabilities/app: 35 / 0 / 0
 - capabilities/audio: 11 / 0 / 0
@@ -48,19 +52,19 @@ tests step outcome: failure
 - runtime/js: 41 / 0 / 0
 
 ## Where the time went (finished tasks only; a task stopped by the timeout leaves no timings)
-- app: 123 s of test time
+- app: 91 s of test time
 - core/llm: 32 s of test time
 - capabilities/browser: 20 s of test time
 - capabilities/shell: 3 s of test time
 - capabilities/notifications: 3 s of test time
 - slowest: 30.0 s HttpUrlConnectionEngineTest.given a hung server when the call is cancelled then it returns within about a second [core/llm]
-- slowest: 20.5 s ScreenshotsTest.the key screens on a small screen with large system text are photographed [app]
-- slowest: 19.2 s ScreenshotsTest.the key screens of a returning person on a phone sized screen are photographed [app]
-- slowest: 15.1 s AddTaskDialogJourneyTest.Add a task opens a pop-up with three ways to add one and Close shuts it [app]
+- slowest: 18.8 s ScreenshotsTest.the key screens on a small screen with large system text are photographed [app]
+- slowest: 11.8 s ScreenshotsTest.the key screens of a returning person on a phone sized screen are photographed [app]
+- slowest: 11.6 s AddTaskDialogJourneyTest.Add a task opens a pop-up with three ways to add one and Close shuts it [app]
 - slowest: 10.1 s CdpBrowserProviderTest.navigate forwards through the shell then evaluates the page [capabilities/browser]
 - slowest: 10.0 s CdpBrowserProviderTest.close removes the forward [capabilities/browser]
-- slowest: 9.8 s ScreenSizeTest.turned on its side the two swap [app]
-- slowest: 3.2 s ScreenshotsTest.the main screens in dark mode are photographed [app]
+- slowest: 7.6 s ScreenSizeTest.turned on its side the two swap [app]
+- slowest: 3.1 s ScreenshotsTest.the main screens in dark mode are photographed [app]
 
 ## Calls an older phone's Android does not have (lint NewApi)
 - No issues found.
