@@ -189,6 +189,12 @@ fun AppNavHost(
                 SurfacesScreen(graph, onBack = { activity.goBack() }, onOpenSetup = { onNavigate(Routes.SETUP, null) })
             }
         }
+        Routes.UNLOCK -> {
+            val graph = (activity.application as app.autohost.AutoHostApp).graph
+            androidx.compose.material3.Surface {
+                app.autohost.ui2.UnlockScreen(graph, onBack = { activity.goBack() })
+            }
+        }
         Routes.RECORDER_REVIEW -> {
             val graph = (activity.application as app.autohost.AutoHostApp).graph
             androidx.compose.material3.Surface {

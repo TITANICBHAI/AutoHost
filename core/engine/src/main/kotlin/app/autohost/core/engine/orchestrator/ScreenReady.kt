@@ -20,18 +20,37 @@ interface ScreenPort {
     /** Swipes the lock screen up. */
     fun swipeUp()
 
+    /** Types [pin] on the lock screen's keypad. False when no keypad is showing, and then nothing was pressed. */
+    fun typePin(pin: String): Boolean
+
     /** Stops keeping the screen on, and locks the phone again when [lockAgain]. */
     fun rest(lockAgain: Boolean)
 }
 
 /**
- * S04-06: gets the screen usable for a run that was set for a time and has to read or touch it. A lock that a swipe does not
- * open is never worked around here: the answer is [Result.Blocked] and the run is not started.
+ * S04-07: the lock PIN the person chose to save for timed runs. It is marked before it is typed and unmarked only once it is
+ * known to be good or was never typed, so a wrong PIN is tried once and never again, even if the app dies in between.
+ */
+interface UnlockPin {
+    /** The PIN to try, or null when none is saved or the saved one is marked. */
+    fun pin(): String?
+
+    /** It is about to be typed. */
+    fun trying()
+
+    /** It opened the phone, or was not typed after all. */
+    fun settled()
+}
+
+/**
+ * S04-06/07: gets the screen usable for a run that was set for a time and has to read or touch it. A lock that a swipe does not
+ * open is opened only with the PIN the person saved for this, typed once. Otherwise the answer is [Result.Blocked] and the run
+ * is not started.
  *
  * Every [Result.Ready] must be matched by one [close] when its run has ended. The screen is let go, and locked again if it was
  * opened here, only when the last of them has closed.
  */
-class ScreenReady(private val port: ScreenPort) {
+class ScreenReady(private val port: ScreenPort, private val saved: UnlockPin) {
 
     sealed interface Result {
         data object Ready : Result
@@ -64,11 +83,31 @@ class ScreenReady(private val port: ScreenPort) {
         if (!until { port.screenOn() }) return Result.Blocked(LOCKED)
         if (!port.locked()) return Result.Ready
         port.swipeUp()
-        if (until { !port.locked() }) {
-            opened = true
-            return Result.Ready
+        val pin = if (port.secure()) saved.pin() else null
+        if (pin == null) {
+            if (until { !port.locked() }) return openedHere()
+            return Result.Blocked(if (port.secure()) SECURE else LOCKED)
         }
-        return Result.Blocked(if (port.secure()) SECURE else LOCKED)
+        saved.trying()
+        var typed = false
+        // The keypad takes a moment to appear; a phone that opens by itself (trusted place or watch) needs no PIN.
+        until {
+            if (!port.locked()) return@until true
+            typed = port.typePin(pin)
+            typed
+        }
+        if (until { !port.locked() }) {
+            saved.settled()
+            return openedHere()
+        }
+        if (typed) return Result.Blocked(REFUSED)
+        saved.settled()
+        return Result.Blocked(SECURE)
+    }
+
+    private fun openedHere(): Result {
+        opened = true
+        return Result.Ready
     }
 
     private suspend fun until(done: () -> Boolean): Boolean {
@@ -82,6 +121,7 @@ class ScreenReady(private val port: ScreenPort) {
     companion object {
         private const val LOCKED = "SCREEN_LOCKED"
         private const val SECURE = "SECURE_LOCK"
+        private const val REFUSED = "UNLOCK_PIN_REFUSED"
         private const val CHECKS = 20
         private const val CHECK_EVERY_MS = 150L
     }

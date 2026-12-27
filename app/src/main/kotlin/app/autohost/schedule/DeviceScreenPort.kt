@@ -29,6 +29,8 @@ class DeviceScreenPort(private val context: Context) : ScreenPort {
         LockScreenActions.swipeUp()
     }
 
+    override fun typePin(pin: String): Boolean = LockScreenActions.typePin(pin)
+
     override fun rest(lockAgain: Boolean) {
         wakeLock.release()
         if (lockAgain) LockScreenActions.lockNow()

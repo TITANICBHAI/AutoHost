@@ -71,4 +71,19 @@
     <string name="run_failed_text">Open AutoHost and look in History to see how far it got.</string>
     <string name="run_not_started_title">%1$s did not start</string>
     <string name="run_not_started_text">Its time came but it could not start. Open AutoHost and run it once by hand to see what it needs.</string>
+    <string name="unlock_back">← Back</string>
+    <string name="unlock_title">Unlock for timed runs</string>
+    <string name="unlock_explain">At a set time AutoHost can turn the screen on, swipe the lock away, run your task and lock the phone again. If your phone has a PIN, save it here. Without it, a task that needs the screen is not started.</string>
+    <string name="unlock_limits">Works with a PIN, not a pattern, password or fingerprint. It is tried once; if the phone refuses it, it is not tried again. After a restart, unlock the phone yourself once.</string>
+    <string name="unlock_warning">Anything that runs inside AutoHost, including Python tasks you add, could get at this PIN. Save it only if you trust every task on this phone.</string>
+    <string name="unlock_none">No PIN saved.</string>
+    <string name="unlock_saved">A PIN is saved. Timed runs will use it.</string>
+    <string name="unlock_refused">The saved PIN did not open the phone and will not be tried again. Save it once more.</string>
+    <string name="unlock_field">Phone lock PIN</string>
+    <string name="unlock_save">Save PIN</string>
+    <string name="unlock_save_failed">The PIN could not be saved on this phone.</string>
+    <string name="unlock_remove">Remove saved PIN</string>
+    <string name="unlock_try">Lock the phone now and try it</string>
+    <string name="unlock_try_ok">It worked: the phone was opened.</string>
+    <string name="unlock_try_failed">The phone could not be opened.</string>
 </resources>

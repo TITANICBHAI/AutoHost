@@ -355,6 +355,13 @@
       "fixAction": "NONE"
     },
     {
+      "code": "UNLOCK_PIN_REFUSED",
+      "kind": "wait",
+      "params": [],
+      "userMessage": "The saved PIN did not open the phone, so it won't be tried again. Save it again under Settings, Unlock for timed runs.",
+      "fixAction": "NONE"
+    },
+    {
       "code": "SECURITY_CHALLENGE",
       "kind": "wait",
       "params": [],

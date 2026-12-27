@@ -103,6 +103,7 @@ class SettingsWalkJourneyTest {
         Row("Runs and history", opens = "Runs", ownBack = "Back"),
         Row("Quick macro", opens = "VALUES IT CAN BE GIVEN"),
         Row("Schedules and triggers", opens = "Schedules", ownBack = "← Tasks"),
+        Row("Unlock for timed runs", opens = "Save PIN", ownBack = "← Back"),
         Row("Floating ball, tiles and shortcuts", opens = "Surfaces", ownBack = "‹ Back"),
         Row("Setup and permissions", opens = "Setup and permissions", ownBack = "← Back"),
         Row("Health check", opens = "Setup & Health"),

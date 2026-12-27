@@ -109,6 +109,7 @@ List: rule summary ("every 30 min · 2 profiles · sequential"), next fire, last
 Rows show `title`, reason message, API-applicability, **Fix** (opens the right system screen or runs the autofix), and, for PC-assisted items, the exact command with a **Copy** button. A **Always-on device checklist** card (stay awake, lock, battery, autostart). Same data as `autohost doctor`.
 ### S12 Settings
 Sections: General (retention, notification style) · Scheduling (backend: Auto/Alarm/Work/Job, reconcile) · Surfaces (floating bubble on/off, volume-key stop, tiles) · **Developer** (Dev API toggle + port + token + grants, dev folder, debug logging, slow-motion) · **Security (insecure-feature switches, default off; relaxed mode with warning)** · Data (export/import tasks+profiles, clear evidence) · About (versions, licences, THIRD_PARTY_NOTICES).
+Settings → **Unlock for timed runs** (S04-07): the lock PIN, off until saved; says plainly that tasks inside the app could get at it; Remove; "Lock the phone now and try it". Only a schedule or a `time.` trigger wakes or unlocks the phone.
 ### S13 Triggers (rules)
 List with source icon, summary ("notification from X matching /code/ → Task, cooldown 60 s"), status (last fire, count, cooldown remaining, queue depth). Editor: source picker (from `triggers.catalog`), params, cooldown, max launches, debounce, **busy policy** (queue/drop/replace), target task+profile, **Test fire** with a sample payload.
 ### S14 Shell pairing guide

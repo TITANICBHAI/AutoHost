@@ -1481,9 +1481,39 @@ class AppGraph(val application: Application) {
     /** S04-05: what the person is told about a run nobody was watching. */
     private val runOutcomes by lazy { app.autohost.notify.RunOutcomeNotifier(application) }
 
+    /** S04-07: the saved lock PIN, if the person turned that on. */
+    val unlockPin by lazy {
+        app.autohost.schedule.UnlockPinStore(
+            application,
+            app.autohost.core.data.secrets.AndroidKeystoreAead("autohost-unlock-v1"),
+        )
+    }
+
     /** S04-06: wakes the phone for a run set for a time, and lets it go again. */
     private val screenReady by lazy {
-        app.autohost.core.engine.orchestrator.ScreenReady(app.autohost.schedule.DeviceScreenPort(application))
+        app.autohost.core.engine.orchestrator.ScreenReady(app.autohost.schedule.DeviceScreenPort(application), unlockPin)
+    }
+
+    /** S04-07: how the last "try it" on the unlock screen ended; null before one has. */
+    val unlockTrial = kotlinx.coroutines.flow.MutableStateFlow<app.autohost.core.engine.orchestrator.ScreenReady.Result?>(null)
+
+    /** S04-07: locks the phone and opens it again, so the person finds out now and not at the set time. */
+    fun tryUnlock() {
+        appScope.launch {
+            unlockTrial.value = null
+            if (!app.autohost.capabilities.a11y.LockScreenActions.lockNow()) {
+                unlockTrial.value =
+                    app.autohost.core.engine.orchestrator.ScreenReady.Result.Blocked("A11Y_SERVICE_DISABLED")
+                return@launch
+            }
+            kotlinx.coroutines.delay(UNLOCK_TRY_PAUSE_MS)
+            val result = screenReady.open()
+            if (result == app.autohost.core.engine.orchestrator.ScreenReady.Result.Ready) {
+                kotlinx.coroutines.delay(UNLOCK_TRY_PAUSE_MS) // long enough to see it open before it locks again
+                screenReady.close()
+            }
+            unlockTrial.value = result
+        }
     }
 
     /** P7-06: floating control bubble (auto-shows for UI-acting runs, plan §10.3). */
@@ -2068,6 +2098,9 @@ class AppGraph(val application: Application) {
 
         /** Give the DB and providers a beat before the first reconcile pass after process start. */
         const val RECONCILE_STARTUP_DELAY_MS = 4_000L
+
+        /** S04-07: the gap between the steps of "try it" on the unlock screen. */
+        const val UNLOCK_TRY_PAUSE_MS = 3_000L
     }
 }
 
