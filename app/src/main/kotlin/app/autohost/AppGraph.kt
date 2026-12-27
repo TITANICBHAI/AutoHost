@@ -102,7 +102,9 @@ import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asExecutor
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -660,6 +662,49 @@ class AppGraph(val application: Application) {
         triggerType: String,
         triggerPayload: JsonObject = JsonObject(emptyMap()),
     ): String? {
+        val manifest = runnableTasks.find(taskId)?.manifest ?: return null
+        // S04-06: a run set for a time, on a screen, first needs the screen on and past the lock.
+        val needsScreen = manifest.execution.needsUnlockedScreen || actsOnScreen(manifest)
+        if (!needsScreen || !app.autohost.schedule.UnattendedRuns.isTimed(triggerType, triggerPayload)) {
+            return startRunNow(taskId, profileId, triggerType, triggerPayload)
+        }
+        val screen = screenReady.open()
+        if (screen is app.autohost.core.engine.orchestrator.ScreenReady.Result.Blocked) {
+            AhLog.w("app", "screen not ready", buildJsonObject { put("task_id", taskId); put("reason", screen.reason) })
+            runOutcomes.blocked(
+                taskId,
+                manifest.name,
+                screen.reason,
+                alsoNotStarted = triggerType == app.autohost.schedule.TriggerController.TRIGGER_EVENT,
+            )
+            return null
+        }
+        var runId: String? = null
+        try {
+            runId = startRunNow(taskId, profileId, triggerType, triggerPayload)
+        } finally {
+            if (runId == null) screenReady.close()
+        }
+        val started = runId ?: return null
+        appScope.launch {
+            // Let go when the run ends; a run that waits for hours does not hold the screen for hours.
+            withTimeoutOrNull(app.autohost.schedule.DeviceScreenPort.LIMIT_MS) {
+                runStore.runs.first { runs -> runs.none { it.runId == started && it.active } }
+            }
+            screenReady.close()
+        }
+        return started
+    }
+
+    private fun actsOnScreen(manifest: app.autohost.core.model.TaskManifest): Boolean =
+        manifest.execution.uiExclusive || manifest.needs.capabilities.any { it.id == "device.ui.act" }
+
+    private suspend fun startRunNow(
+        taskId: String,
+        profileId: String?,
+        triggerType: String,
+        triggerPayload: JsonObject,
+    ): String? {
         val task = runnableTasks.find(taskId) ?: return null
         val manifest = task.manifest
         // P11-04 (ADR-080): app packs referenced by the task ride the run config (`config.packs`)
@@ -669,8 +714,7 @@ class AppGraph(val application: Application) {
         val profileValues = profileRow?.valuesJson?.let {
             AhJson.json.decodeFromString(JsonObject.serializer(), it)
         } ?: JsonObject(emptyMap())
-        val uiActing = manifest.execution.uiExclusive ||
-            manifest.needs.capabilities.any { it.id == "device.ui.act" }
+        val uiActing = actsOnScreen(manifest)
 
         // P4-09 preflight — scheduled fires only (§11.5); outcomes: proceed/wait/WAITING_USER/SKIPPED
         if (triggerType == ScheduleController.TRIGGER_SCHEDULE) {
@@ -1436,6 +1480,11 @@ class AppGraph(val application: Application) {
 
     /** S04-05: what the person is told about a run nobody was watching. */
     private val runOutcomes by lazy { app.autohost.notify.RunOutcomeNotifier(application) }
+
+    /** S04-06: wakes the phone for a run set for a time, and lets it go again. */
+    private val screenReady by lazy {
+        app.autohost.core.engine.orchestrator.ScreenReady(app.autohost.schedule.DeviceScreenPort(application))
+    }
 
     /** P7-06: floating control bubble (auto-shows for UI-acting runs, plan §10.3). */
     val bubble by lazy { BubbleController(this, surfacesPrefs, appScope) }

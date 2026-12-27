@@ -42,8 +42,25 @@ class RunOutcomeNotifier(private val context: Context) {
         }
     }
 
+    private val explained = mutableSetOf<String>()
+
+    /**
+     * A time the person set came and the phone's lock kept the run from starting. [alsoNotStarted] is true when [notStarted]
+     * follows for the same attempt, so that its general text does not replace this one.
+     */
+    fun blocked(taskId: String, taskName: String, reason: String, alsoNotStarted: Boolean) {
+        if (alsoNotStarted) explained.add(taskId)
+        post(
+            taskId = taskId,
+            failed = true,
+            title = context.getString(R.string.run_not_started_title, taskName),
+            text = ReasonCopy.text(reason) ?: context.getString(R.string.run_not_started_text),
+        )
+    }
+
     /** A time the person set came and the run could not be started at all. */
     fun notStarted(taskId: String, taskName: String) {
+        if (explained.remove(taskId)) return
         post(
             taskId = taskId,
             failed = true,

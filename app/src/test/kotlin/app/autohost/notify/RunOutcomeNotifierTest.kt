@@ -66,4 +66,13 @@ class RunOutcomeNotifierTest {
 
         assertEquals(emptyList<String>(), titles())
     }
+
+    @Test
+    fun `a lock that stopped a timed run is named, and the general text does not replace it`() {
+        notifier.blocked("app.autohost.macro.morning", "Morning", "SECURE_LOCK", alsoNotStarted = true)
+        notifier.notStarted("app.autohost.macro.morning", "Morning")
+
+        val text = shown().single().extras.getCharSequence(Notification.EXTRA_TEXT).toString()
+        assertTrue(text.startsWith("A secure lock screen"))
+    }
 }
