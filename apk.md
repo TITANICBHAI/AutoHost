@@ -1,5 +1,5 @@
-# APK build - run 318 - branch work/s04-timed-runs - commit db35371
+# APK build - run 319 - branch work/s04-timed-runs - commit af42f94
 
 ## Verdict: BUILT - app-core-py-debug.apk is 103M
 
-sha256 3cb188d6b2364bd3b2375044896ebb9f6a89ba0c08358b611b5f461a2241649d
+sha256 33fa90cc9446d97f0262be98ad88cad823b06cb97736fd7ff08937d75b5331bb
