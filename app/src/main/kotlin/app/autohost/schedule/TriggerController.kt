@@ -53,6 +53,8 @@ class TriggerController(
     private val scope: CoroutineScope,
     private val hub: EventHub,
     private val fireAction: suspend (taskId: String, profileId: String?, triggerType: String, payload: JsonObject) -> String?,
+    /** A rule the person gave a time could not start its task (S04-05). */
+    private val onNotStarted: suspend (taskId: String) -> Unit = {},
 ) {
 
     private val data get() = (app as AutoHostApp).graph.data
@@ -303,6 +305,7 @@ class TriggerController(
                 payload,
             )
             val outcome = if (runId != null) "FIRED" else "REFUSED"
+            if (runId == null && entry.entity.source.startsWith("time.")) onNotStarted(entry.entity.taskId)
             state.lastFireAtMs = clock.nowMs()
             state.launchCount += 1
             data.triggers.touchFired(entry.entity.ruleId)

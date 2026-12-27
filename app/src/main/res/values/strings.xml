@@ -63,4 +63,12 @@
     <string name="task_delete_title">Delete %1$s?</string>
     <string name="task_delete_body">Its steps and times are removed from this phone. Past runs stay in History.</string>
     <string name="task_keep">Keep it</string>
+    <string name="run_done_channel">Timed runs that finished</string>
+    <string name="run_failed_channel">Timed runs that did not finish</string>
+    <string name="run_done_title">%1$s finished</string>
+    <string name="run_done_text">It ran on its own and reached the end.</string>
+    <string name="run_failed_title">%1$s did not finish</string>
+    <string name="run_failed_text">Open AutoHost and look in History to see how far it got.</string>
+    <string name="run_not_started_title">%1$s did not start</string>
+    <string name="run_not_started_text">Its time came but it could not start. Open AutoHost and run it once by hand to see what it needs.</string>
 </resources>

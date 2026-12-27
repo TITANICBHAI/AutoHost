@@ -1428,8 +1428,14 @@ class AppGraph(val application: Application) {
             fireAction = { taskId, profileId, triggerType, payload ->
                 startRun(taskId, profileId, triggerType, payload)
             },
+            onNotStarted = { taskId ->
+                runOutcomes.notStarted(taskId, runnableTasks.find(taskId)?.manifest?.name ?: application.getString(R.string.app_name))
+            },
         )
     }
+
+    /** S04-05: what the person is told about a run nobody was watching. */
+    private val runOutcomes by lazy { app.autohost.notify.RunOutcomeNotifier(application) }
 
     /** P7-06: floating control bubble (auto-shows for UI-acting runs, plan §10.3). */
     val bubble by lazy { BubbleController(this, surfacesPrefs, appScope) }
@@ -1727,6 +1733,7 @@ class AppGraph(val application: Application) {
         appScope.launch {
             runStore.runs.collect { runs ->
                 runAwake.update(runs)
+                runOutcomes.onRuns(runs)
                 if (runs.any { it.active }) {
                     RunForegroundService.start(application)
                 } else {
