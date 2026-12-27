@@ -57,6 +57,10 @@ class AndroidNotificationSink(private val context: Context) : NotificationSink {
                 ).build(),
             )
         }
+        // S04-09: notify() drops a blocked notification without saying so.
+        val blocked = !manager.areNotificationsEnabled() ||
+            manager.getNotificationChannel(CHANNEL_ALERTS)?.importance == NotificationManager.IMPORTANCE_NONE
+        if (blocked) return@runCatching -1
         val id = request.taskId.hashCode() + NOTIFICATION_SALT
         manager.notify(id, builder.build())
         id
