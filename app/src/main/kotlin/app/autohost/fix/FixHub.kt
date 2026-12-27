@@ -27,17 +27,20 @@ object FixHub {
     /** Build the launch Intent for a fix action; null = unrouteable (caller shows the reason text). */
     fun intent(context: Context, action: String, taskId: String? = null): Intent? = when (action) {
         "OPEN_ACCESSIBILITY_SETTINGS" -> Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
-        "OPEN_NOTIFICATION_LISTENER_SETTINGS" -> notificationAccessIntent(context)
+        // S04-10: the health check and errors.json name some of these differently; an unknown name is a dead button.
+        "OPEN_NOTIFICATION_LISTENER_SETTINGS", "OPEN_NOTIFICATION_ACCESS_SETTINGS" -> notificationAccessIntent(context)
+        "OPEN_NOTIFICATION_SETTINGS", "REQUEST_POST_NOTIFICATIONS" -> Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+            .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
         "OPEN_WRITE_SETTINGS" -> Intent(
             Settings.ACTION_MANAGE_WRITE_SETTINGS,
             Uri.parse("package:${context.packageName}"),
         )
         "OPEN_DO_NOT_DISTURB_ACCESS" -> Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)
-        "OPEN_EXACT_ALARM", "REQUEST_EXACT_ALARM" ->
+        "OPEN_EXACT_ALARM", "REQUEST_EXACT_ALARM", "OPEN_EXACT_ALARM_SETTINGS" ->
             if (Build.VERSION.SDK_INT >= 31) {
                 Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:${context.packageName}"))
             } else null // API 29/30: exact alarms need no special access; the issue cannot exist
-        "BATTERY_EXEMPTION" -> Intent(
+        "BATTERY_EXEMPTION", "REQUEST_BATTERY_EXEMPTION", "OPEN_BATTERY_SETTINGS" -> Intent(
             Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
             Uri.parse("package:${context.packageName}"),
         )
@@ -90,7 +93,7 @@ object FixHub {
         if (start(activity, intent, requestCode)) return true
         // INT-K1: the page for one listener only exists on Android 11 and newer, and some phones do not have it. The plain
         // list of apps works there, so try it before giving up.
-        if (action == "OPEN_NOTIFICATION_LISTENER_SETTINGS") {
+        if (action == "OPEN_NOTIFICATION_LISTENER_SETTINGS" || action == "OPEN_NOTIFICATION_ACCESS_SETTINGS") {
             return start(activity, Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS), requestCode)
         }
         return false
