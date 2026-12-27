@@ -1,5 +1,6 @@
 package app.autohost.capabilities.notifications
 
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.service.notification.NotificationListenerService
@@ -21,6 +22,14 @@ class AutoHostNotificationListener : NotificationListenerService() {
         // The listener is the only component allowed to press/dismiss; it publishes the handlers.
         AutoHostNotificationListenerHandlers.press = { key, index -> pressByKey(key, index) }
         AutoHostNotificationListenerHandlers.dismiss = { key -> dismissByKey(key) }
+    }
+
+    override fun onListenerDisconnected() {
+        super.onListenerDisconnected()
+        NotificationBridge.onDisconnected()
+        // S04-08: Android does not always bring a dropped listener back, and notification triggers stop silently
+        // until it does. Asking is harmless: the system ignores it when the user has turned access off.
+        runCatching { requestRebind(ComponentName(this, AutoHostNotificationListener::class.java)) }
     }
 
     private fun pressByKey(key: String, index: Int): Boolean {
