@@ -1,0 +1,43 @@
+package app.autohost.schedule
+
+import android.app.Application
+import androidx.test.core.app.ApplicationProvider
+import app.autohost.core.engine.orchestrator.RunRecord
+import app.autohost.core.model.RunStatus
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowPowerManager
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [30], application = Application::class)
+class RunAwakeTest {
+
+    private val awake = RunAwake(ApplicationProvider.getApplicationContext<Application>())
+
+    private fun run(status: RunStatus, trigger: String) =
+        RunRecord(runId = "r", taskId = "t", taskName = "Task", profileId = null, status = status, triggerType = trigger, startedAtMs = 0L)
+
+    @Test
+    fun `a timed run holds the processor awake until it ends`() {
+        awake.update(listOf(run(RunStatus.RUNNING, "event")))
+        val lock = ShadowPowerManager.getLatestWakeLock()
+        assertTrue(lock.isHeld)
+
+        awake.update(listOf(run(RunStatus.SUCCEEDED, "event")))
+        assertFalse(lock.isHeld)
+    }
+
+    @Test
+    fun `a run the person started needs no lock`() {
+        ShadowPowerManager.reset()
+
+        awake.update(listOf(run(RunStatus.RUNNING, "manual")))
+
+        assertNull(ShadowPowerManager.getLatestWakeLock())
+    }
+}

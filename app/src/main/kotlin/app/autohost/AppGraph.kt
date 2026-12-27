@@ -1723,8 +1723,10 @@ class AppGraph(val application: Application) {
         // the same stream releases scheduled runs' UI locks on terminal transitions (P4-08),
         // closes open prompts (P5-06) and closes remaining incidents (P5-07).
         var previousStatuses = emptyMap<String, String>()
+        val runAwake = app.autohost.schedule.RunAwake(application)
         appScope.launch {
             runStore.runs.collect { runs ->
+                runAwake.update(runs)
                 if (runs.any { it.active }) {
                     RunForegroundService.start(application)
                 } else {
