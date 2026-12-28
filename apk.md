@@ -1,5 +1,11 @@
-# APK build - run 334 - branch work/s05-macro-steps - commit a83178b
+# APK build - run 335 - branch work/s05-macro-steps - commit ab764f0
 
-## Verdict: BUILT - app-core-py-debug.apk is 103M
+## Verdict: FAILED - the debug APK did not build (build step: skipped)
 
-sha256 c3779b9f79245b185c085fd4adb2fd598c2176f329365ae46961ecd987e824fd
+### Kotlin compile errors
+
+### What went wrong
+
+### Last lines of the log
+Loading package information...                                                  Loading local repository...                                                     [                                       ] 3% Loading local repository...        [                                       ] 3% Fetch remote
+
