@@ -48,6 +48,13 @@ interface ClipboardAccess {
 private val PRESS_KEYS_TEXT: String = GlobalActions.known().joinToString(", ")
 
 /**
+ * Of several matches, the first one the person can actually see; else simply the first. Apps often keep a second copy of a
+ * button off screen (another page, a closed drawer), and tapping that one does nothing visible.
+ */
+internal fun <T> preferVisible(matches: List<T>, flagsOf: (T) -> Set<String>?): T? =
+    matches.firstOrNull { flagsOf(it)?.contains("visible") == true } ?: matches.firstOrNull()
+
+/**
  * The hardened `device.ui` provider (Phase 3, plan §5.7 + §7.6). Reads go through the [ReadGate] when wired;
  * actions are guarded by the [PopupGuard]; the click chain re-resolves stale handles; `set_text` runs the
  * strategy chain (ACTION_SET_TEXT → IME commit → paste) with the canary rule for secrets; `wait_for` is
@@ -718,8 +725,9 @@ class A11yUiProvider(
             // Nothing matched, or the screen could not be read: say that, not "no selector was given".
             found.error?.let { error -> return AhResult.err(error) }
             val nodes = (found.result as? JsonObject)?.get("nodes") as? JsonArray
-            val firstRef = nodes?.firstOrNull()?.jsonObject?.get("ref")?.let { r -> (r as JsonPrimitive).content }
-            if (firstRef != null) return resolveHandle(firstRef, actPackages, runScope)
+            val refs = nodes?.mapNotNull { n -> n.jsonObject["ref"]?.let { r -> (r as JsonPrimitive).content } }.orEmpty()
+            val chosen = preferVisible(refs) { ref -> registry.nodeOf(ref, runScope)?.flags }
+            if (chosen != null) return resolveHandle(chosen, actPackages, runScope)
         }
         return AhResult.err(app.autohost.core.model.AhError.of(ErrorCode.INVALID_ARGS, "click needs 'ref' or 'selector'"))
     }
