@@ -212,7 +212,8 @@ sealed interface MacroStep {
 
     /**
      * Tap the element [text] names (found the way [find] says), looking for it for up to [findSeconds] (INT-M1g). With
-     * [optional] a missing element skips the step instead of failing it.
+     * [optional] a missing element skips the step instead of failing it. [backup] is where the element was when it was picked;
+     * it is tapped when the element cannot be found, see [usesBackup].
      */
     data class Tap(
         val pkg: String,
@@ -220,8 +221,12 @@ sealed interface MacroStep {
         val find: FindOptions = FindOptions(),
         val optional: Boolean = false,
         val findSeconds: Int = MacroSteps.DEFAULT_FIND_SECONDS,
+        val backup: Spot? = null,
     ) : MacroStep {
         override val label get() = "Tap a button"
+
+        /** An optional step means "only if it is there", so it never taps a saved spot blind. */
+        val usesBackup: Boolean get() = backup != null && !optional
     }
 
     /**
@@ -277,6 +282,7 @@ sealed interface MacroStep {
     /**
      * Press and hold the element [text] names (found the way [find] says), for a menu an app hides behind a long press. With
      * [optional] a missing element skips the step instead of failing it. It is looked for for up to [findSeconds]. INT-N3b.
+     * [backup] is the saved spot, as for [Tap].
      */
     data class LongPress(
         val pkg: String,
@@ -284,8 +290,12 @@ sealed interface MacroStep {
         val find: FindOptions = FindOptions(),
         val optional: Boolean = false,
         val findSeconds: Int = MacroSteps.DEFAULT_FIND_SECONDS,
+        val backup: Spot? = null,
     ) : MacroStep {
         override val label get() = "Press and hold"
+
+        /** As for [Tap.usesBackup]. */
+        val usesBackup: Boolean get() = backup != null && !optional
     }
 
     /**
@@ -534,13 +544,13 @@ object MacroSteps {
      */
     fun withPackage(step: MacroStep, pkg: String): MacroStep = when (step) {
         is MacroStep.OpenApp -> step.copy(pkg = pkg)
-        is MacroStep.Tap -> step.copy(pkg = pkg)
+        is MacroStep.Tap -> step.copy(pkg = pkg, backup = step.backup.takeIf { pkg == step.pkg })
         is MacroStep.WaitFor -> step.copy(pkg = pkg)
         is MacroStep.TypeText -> step.copy(pkg = pkg)
         is MacroStep.Scroll -> step.copy(pkg = pkg)
         is MacroStep.PressKey -> step.copy(pkg = pkg)
         is MacroStep.ReadText -> step.copy(pkg = pkg)
-        is MacroStep.LongPress -> step.copy(pkg = pkg)
+        is MacroStep.LongPress -> step.copy(pkg = pkg, backup = step.backup.takeIf { pkg == step.pkg })
         is MacroStep.ScrollTo -> step.copy(pkg = pkg)
         is MacroStep.ClearField -> step.copy(pkg = pkg)
         is MacroStep.Check -> step.copy(pkg = pkg)
@@ -565,14 +575,25 @@ object MacroSteps {
 
     /** [step] with the element it looks for set to [value], found the way [find] says; a step that looks for nothing comes back unchanged. */
     fun withTarget(step: MacroStep, value: String, find: FindOptions): MacroStep = when (step) {
-        is MacroStep.Tap -> step.copy(text = value, find = find)
+        is MacroStep.Tap -> step.copy(text = value, find = find, backup = null)
         is MacroStep.WaitFor -> step.copy(text = value, find = find)
         is MacroStep.TypeText -> step.copy(field = value, find = find)
         is MacroStep.ReadText -> step.copy(target = value, find = find)
-        is MacroStep.LongPress -> step.copy(text = value, find = find)
+        is MacroStep.LongPress -> step.copy(text = value, find = find, backup = null)
         is MacroStep.ScrollTo -> step.copy(text = value, find = find)
         is MacroStep.ClearField -> step.copy(field = value, find = find)
         is MacroStep.Check -> step.copy(text = value, find = find)
+        else -> step
+    }
+
+    /** Whether [step] can fall back to a saved spot: the two that act on one element, when they must not be skipped. */
+    fun takesSpot(step: MacroStep): Boolean =
+        (step is MacroStep.Tap && !step.optional) || (step is MacroStep.LongPress && !step.optional)
+
+    /** [step] with [spot] saved as its backup; steps that cannot use one come back unchanged. */
+    fun withBackup(step: MacroStep, spot: Spot?): MacroStep = when (step) {
+        is MacroStep.Tap -> step.copy(backup = spot)
+        is MacroStep.LongPress -> step.copy(backup = spot)
         else -> step
     }
 

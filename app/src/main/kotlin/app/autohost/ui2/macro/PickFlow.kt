@@ -30,8 +30,11 @@ data class PickState(
     val screenHeight: Int = 0,
 )
 
-/** The outcome of choosing a row: the new [state], and [picked] when the element could be recognised again (null when it could not). */
-data class PickChoice(val state: PickState, val picked: PickedElement?)
+/**
+ * The outcome of choosing a row: the new [state]; [picked] when the element could be recognised again (null when it could
+ * not); and [spot], where it was on the screen. A spot without a pick means only its place can be used.
+ */
+data class PickChoice(val state: PickState, val picked: PickedElement?, val spot: Spot? = null)
 
 /**
  * INT-N2: the steps of picking an element from the screen, as plain functions from one [PickState] to the next so they are
@@ -78,16 +81,28 @@ object PickFlow {
         )
     }
 
-    /** The person tapped [row]: it becomes the pick when a way of finding it again exists, else the list stays and a note says so. */
-    fun choose(peek: ScreenPeek, state: PickState, row: ScreenElement): PickChoice {
+    /**
+     * The person tapped [row]: it becomes the pick when a way of finding it again exists. When none does and [spotWillDo]
+     * (the step only has to tap the place), its spot is the pick; otherwise the list stays and a note says so.
+     */
+    fun choose(peek: ScreenPeek, state: PickState, row: ScreenElement, spotWillDo: Boolean = false): PickChoice {
         if (state.phase != PickPhase.LISTING) return PickChoice(state, null)
+        val spot = spotOf(row.node, state)
         val picked = ElementPicker.describe(row.node, state.nodes)
-            ?: return PickChoice(state.copy(note = CANNOT_RECOGNISE), null)
+        if (picked == null && (!spotWillDo || spot == null)) return PickChoice(state.copy(note = CANNOT_RECOGNISE), null)
         peek.stop()
-        return PickChoice(
-            PickState(step = state.step, note = ElementPicker.confirmation(picked)),
-            picked,
-        )
+        val note = if (picked == null) SPOT_ONLY else ElementPicker.confirmation(picked)
+        return PickChoice(PickState(step = state.step, note = note), picked, spot)
+    }
+
+    /** The middle of [node] as a share of the screen, or null when the screen size or the element's place is not usable. */
+    fun spotOf(node: UiNode, state: PickState): Spot? {
+        val box = node.bounds
+        if (state.screenWidth <= 0 || state.screenHeight <= 0 || box.width <= 0 || box.height <= 0) return null
+        val x = box.l + box.width / 2
+        val y = box.t + box.height / 2
+        if (x !in 0 until state.screenWidth || y !in 0 until state.screenHeight) return null
+        return Spot.ofPixels(x, y, state.screenWidth, state.screenHeight)
     }
 
     /** Stops looking and forgets everything that was seen. */
@@ -123,6 +138,8 @@ object PickFlow {
     internal const val NOTHING_SEEN_YET =
         "AutoHost has not seen that app yet. Open the screen you want in it, give it a second, then come back and tap Show what AutoHost saw again." +
             BALL_HINT
+    internal const val SPOT_ONLY =
+        "Nothing names that one, so this step taps the spot where it was. If the app moves it, the tap will miss."
     internal const val CANNOT_RECOGNISE =
         "AutoHost cannot find a steady way to recognise that one. Pick another one, or type its words yourself."
 }

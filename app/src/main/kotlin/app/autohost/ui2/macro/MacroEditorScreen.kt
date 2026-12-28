@@ -111,11 +111,22 @@ fun MacroEditorScreen(graph: AppGraph, devRoot: File?, onDone: (taskId: String?)
             state = pick,
             onChoose = { element ->
                 val step = pick.step
-                val chosen = PickFlow.choose(peek, pick, element)
+                val current = steps[step]
+                val chosen = PickFlow.choose(peek, pick, element, MacroSteps.takesSpot(current))
                 pick = chosen.state
-                chosen.picked?.let { steps[step] = MacroSteps.withTarget(steps[step], it.value, it.find) }
+                val found = chosen.picked
+                if (found != null) {
+                    val named = MacroSteps.withTarget(current, found.value, found.find)
+                    steps[step] = MacroSteps.withBackup(named, chosen.spot)
+                } else if (chosen.spot != null) {
+                    // nothing names it: the step becomes a spot step, which has no place for the note, so say it here
+                    val how = if (current is MacroStep.LongPress) "hold" else "tap"
+                    steps[step] = MacroStep.TapSpot(MacroSteps.packageOf(current).orEmpty(), at = chosen.spot, how = how)
+                    android.widget.Toast.makeText(context, chosen.state.note, android.widget.Toast.LENGTH_LONG).show()
+                }
             },
             onCancel = { pick = PickFlow.cancel(peek) },
+            spotWillDo = steps.getOrNull(pick.step)?.let { MacroSteps.takesSpot(it) } == true,
         )
         return
     }
@@ -313,6 +324,13 @@ fun MacroEditorScreen(graph: AppGraph, devRoot: File?, onDone: (taskId: String?)
     }
 }
 
+/** Says that the step has a spot to fall back on, with the way to drop it. */
+@Composable
+private fun SavedSpot(onRemove: () -> Unit) {
+    Text("If it cannot be found, the spot where it was is tapped instead.", style = MaterialTheme.typography.bodySmall)
+    TextButton(onClick = onRemove) { Text("Do not use the saved spot") }
+}
+
 @Composable
 private fun StepFields(
     step: MacroStep,
@@ -361,13 +379,15 @@ private fun StepFields(
                 style = MaterialTheme.typography.bodySmall,
             )
         }
+        // A change to what is looked for makes the saved spot someone else's, so it is dropped with the change.
         is MacroStep.Tap -> {
-            app(step.pkg) { onChange(step.copy(pkg = it)) }
+            app(step.pkg) { onChange(MacroSteps.withPackage(step, it)) }
             method()
-            field(FindLabels.target(step, step.find.by), step.text) { onChange(step.copy(text = it)) }
+            field(FindLabels.target(step, step.find.by), step.text) { onChange(step.copy(text = it, backup = null)) }
             pick()
+            if (step.usesBackup) SavedSpot { onChange(step.copy(backup = null)) }
             lookFor(step.findSeconds) { onChange(step.copy(findSeconds = it)) }
-            FindMore(MacroSteps.defaultFind(step), step.find, step.optional, { onChange(step.copy(find = it)) }) {
+            FindMore(MacroSteps.defaultFind(step), step.find, step.optional, { onChange(step.copy(find = it, backup = null)) }) {
                 Toggle("Skip this step if it is not on the screen", step.optional) { onChange(step.copy(optional = it)) }
             }
         }
@@ -427,12 +447,13 @@ private fun StepFields(
             FindMore(MacroSteps.defaultFind(step), step.find, false, { onChange(step.copy(find = it)) }) { }
         }
         is MacroStep.LongPress -> {
-            app(step.pkg) { onChange(step.copy(pkg = it)) }
+            app(step.pkg) { onChange(MacroSteps.withPackage(step, it)) }
             method()
-            field(FindLabels.target(step, step.find.by), step.text) { onChange(step.copy(text = it)) }
+            field(FindLabels.target(step, step.find.by), step.text) { onChange(step.copy(text = it, backup = null)) }
             pick()
+            if (step.usesBackup) SavedSpot { onChange(step.copy(backup = null)) }
             lookFor(step.findSeconds) { onChange(step.copy(findSeconds = it)) }
-            FindMore(MacroSteps.defaultFind(step), step.find, step.optional, { onChange(step.copy(find = it)) }) {
+            FindMore(MacroSteps.defaultFind(step), step.find, step.optional, { onChange(step.copy(find = it, backup = null)) }) {
                 Toggle("Skip this step if it is not on the screen", step.optional) { onChange(step.copy(optional = it)) }
             }
         }

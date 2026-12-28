@@ -55,7 +55,12 @@ internal const val SCREEN_MAP_NAME = "Map of the captured screen"
  * It takes the whole page, because a map squeezed between other fields cannot be tapped accurately.
  */
 @Composable
-fun ScreenMapPicker(state: PickState, onChoose: (ScreenElement) -> Unit, onCancel: () -> Unit) {
+fun ScreenMapPicker(
+    state: PickState,
+    onChoose: (ScreenElement) -> Unit,
+    onCancel: () -> Unit,
+    spotWillDo: Boolean = false,
+) {
     BackHandler(onBack = onCancel)
     var asList by rememberSaveable { mutableStateOf(false) }
     var selected by remember(state.nodes) { mutableStateOf<UiNode?>(null) }
@@ -86,7 +91,7 @@ fun ScreenMapPicker(state: PickState, onChoose: (ScreenElement) -> Unit, onCance
                     selected = ScreenMap.hit(state.nodes, frame, x, y)
                 }
             }
-            Selection(state, frame, selected, onChoose) { selected = it }
+            Selection(state, frame, selected, spotWillDo, onChoose) { selected = it }
         }
     }
 }
@@ -102,6 +107,7 @@ private fun Selection(
     state: PickState,
     frame: Bounds,
     selected: UiNode?,
+    spotWillDo: Boolean,
     onChoose: (ScreenElement) -> Unit,
     onSelect: (UiNode) -> Unit,
 ) {
@@ -124,6 +130,10 @@ private fun Selection(
         OutlinedButton(onClick = { onSelect(near) }, modifier = Modifier.fillMaxWidth()) {
             Text("Select \"$title\" next to it", maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
+    }
+    // Last, so a named element next to it is offered first: that one keeps working when the app moves things.
+    if (spotWillDo && PickFlow.spotOf(selected, state) != null) {
+        OutlinedButton(onClick = { onChoose(element) }, modifier = Modifier.fillMaxWidth()) { Text("Tap this spot anyway") }
     }
 }
 

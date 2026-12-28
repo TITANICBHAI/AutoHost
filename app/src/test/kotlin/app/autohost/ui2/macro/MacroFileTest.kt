@@ -28,7 +28,7 @@ class MacroFileTest {
         MacroStep.Log("m"),
         MacroStep.TypeText("p", "Name", "Ann", find, 4),
         MacroStep.ReadText("p", "Total", "total", find),
-        MacroStep.LongPress("p", "OK", find, optional = true, findSeconds = 5),
+        MacroStep.LongPress("p", "OK", find, optional = true, findSeconds = 5, backup = Spot(3, 4, 5, 6)),
         MacroStep.ScrollTo("p", "End", "up", find, optional = true),
         MacroStep.ClearField("p", "Name", find, 6),
         MacroStep.Check("p", "OK", find, absent = true),
@@ -61,6 +61,15 @@ class MacroFileTest {
     fun `given every kind of step when written and read then nothing changes`() {
         assertEquals(29, everyStep.map { it::class }.toSet().size)
         assertEquals(macro, MacroFile.read(MacroFile.write(macro)))
+    }
+
+    @Test
+    fun `given a tap with a saved spot then it is kept, and one without writes none`() {
+        val kept = macro.copy(steps = listOf(MacroStep.Tap("p", "OK", backup = Spot(1, 2, 3, 4))))
+        assertEquals(kept, MacroFile.read(MacroFile.write(kept)))
+        val without = macro.copy(steps = listOf(MacroStep.Tap("p", "OK")))
+        assertTrue("\"backup\"" !in MacroFile.write(without))
+        assertEquals(without, MacroFile.read(MacroFile.write(without)))
     }
 
     @Test

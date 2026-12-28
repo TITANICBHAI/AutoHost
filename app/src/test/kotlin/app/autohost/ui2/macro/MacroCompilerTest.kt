@@ -248,6 +248,27 @@ class MacroCompilerTest {
         assertEquals(false, flag(ok(macroOf(MacroStep.PressKey(video, "home"))), "allow_coordinates"))
     }
 
+    @Test fun `a saved spot reaches the flow and asks for the coordinate flag, but never for an optional step`() {
+        val spot = Spot(40, 60)
+        val c = ok(
+            macroOf(
+                MacroStep.Tap(video, "Search", backup = spot),
+                MacroStep.LongPress(video, "Create", backup = spot),
+                MacroStep.Tap(video, "Close", optional = true, backup = spot),
+            ),
+        )
+        assertEquals(listOf("tapOn", "longPressOn", "tapOn"), FlowParser.parse(c.flowJson).steps.map { it.command })
+        for ((index, command) in listOf(0 to "tapOn", 1 to "longPressOn")) {
+            val at = flowStep(c, index, command)["orAt"]!!.jsonObject
+            assertEquals("40%", at["x"]!!.jsonPrimitive.content)
+            assertEquals("60%", at["y"]!!.jsonPrimitive.content)
+        }
+        assertEquals(null, flowStep(c, 2, "tapOn")["orAt"])
+        assertEquals(true, flag(c, "allow_coordinates"))
+        val optionalOnly = ok(macroOf(MacroStep.Tap(video, "Close", optional = true, backup = spot)))
+        assertEquals(false, flag(optionalOnly, "allow_coordinates"))
+    }
+
     @Test fun `a macro that only taps and types asks for no flags`() {
         val c = ok(macroOf(MacroStep.Tap(video, "Search"), MacroStep.TypeText(video, "", "x")))
         assertEquals(false, flag(c, "allow_coordinates"))
