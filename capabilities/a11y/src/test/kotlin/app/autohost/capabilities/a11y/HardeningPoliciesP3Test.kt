@@ -145,7 +145,36 @@ class HardeningPoliciesP3Test {
         assertEquals(PopupGuardPolicy.Decision.Clear, decision)
     }
 
-    // --- SetTextChain (P3-12) --------------------------------------------------------------------------------------
+    private val target = app.autohost.core.model.Bounds(100, 900, 500, 1000) // centre 300,950
+
+    private fun app1() = RootResolver.WindowMeta(
+        1, 1, "application", "app.x", active = true, focused = true, hasRoot = true,
+        bounds = app.autohost.core.model.Bounds(0, 0, 1080, 2400),
+    )
+
+    private fun above(type: String, l: Int, t: Int, r: Int, b: Int, focused: Boolean = false) = RootResolver.WindowMeta(
+        2, 9, type, "other.pkg", active = focused, focused = focused, hasRoot = true,
+        bounds = app.autohost.core.model.Bounds(l, t, r, b),
+    )
+
+    private fun guard(other: RootResolver.WindowMeta) =
+        PopupGuard.evaluate(1, listOf(app1(), other), { Pair(emptySet(), emptySet()) }, PopupGuardPolicy.Mode.STOP, target)
+
+    @Test fun `popup guard lets a tap through under the status and navigation bars`() {
+        assertEquals(PopupGuardPolicy.Decision.Clear, guard(above("system", 0, 0, 1080, 80)))
+        assertEquals(PopupGuardPolicy.Decision.Clear, guard(above("system", 0, 2300, 1080, 2400)))
+        assertEquals(PopupGuardPolicy.Decision.Clear, guard(above("accessibility_overlay", 900, 1200, 1080, 1400)))
+    }
+
+    @Test fun `popup guard still refuses a window over the target`() {
+        assertTrue(guard(above("system", 0, 800, 1080, 1200)) is PopupGuardPolicy.Decision.Obscured)
+    }
+
+    @Test fun `popup guard still refuses a focused dialog that sits elsewhere`() {
+        assertTrue(guard(above("application", 100, 100, 900, 400, focused = true)) is PopupGuardPolicy.Decision.Obscured)
+    }
+
+    // --- SetTextChain (P3-12)--------------------------------------------------------------------------------------
 
     @Test fun `chain tries set text then ime then paste`() {
         val first = SetTextChain.next(emptyList(), secret = false, imeAvailable = true)

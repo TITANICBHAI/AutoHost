@@ -413,6 +413,10 @@ class A11yUiProvider(
                     Pair(nodes.mapNotNull { it.id }.toSet(), nodes.map { it.text + it.desc }.filter { it.isNotBlank() }.toSet())
                 },
                 mode = mode,
+                targetBounds = info?.let { node ->
+                    val r = UiTreeBuilder.safeBounds(node)
+                    app.autohost.core.model.Bounds(r.left, r.top, r.right, r.bottom)
+                },
             )
             when (decision) {
                 is PopupGuardPolicy.Decision.Obscured -> return AhResult.err(

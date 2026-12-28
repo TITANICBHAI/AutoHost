@@ -159,6 +159,13 @@ class SimpleA11yReader(
                 active = UiTreeBuilder.safeBool { w.isActive },
                 focused = UiTreeBuilder.safeBool { w.isFocused },
                 hasRoot = root != null,
+                bounds = try {
+                    val rect = android.graphics.Rect()
+                    w.getBoundsInScreen(rect)
+                    app.autohost.core.model.Bounds(rect.left, rect.top, rect.right, rect.bottom)
+                } catch (e: RuntimeException) {
+                    null
+                },
             )
         }
         return metas.sortedByDescending { it.layer }

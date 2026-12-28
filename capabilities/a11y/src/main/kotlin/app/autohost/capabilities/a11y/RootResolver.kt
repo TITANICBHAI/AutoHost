@@ -24,6 +24,7 @@ object RootResolver {
         val active: Boolean,
         val focused: Boolean,
         val hasRoot: Boolean,
+        val bounds: app.autohost.core.model.Bounds? = null, // on screen; null = could not be read
     )
 
     data class Input(
