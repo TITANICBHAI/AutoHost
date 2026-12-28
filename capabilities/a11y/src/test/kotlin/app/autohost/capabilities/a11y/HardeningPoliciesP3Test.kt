@@ -174,7 +174,14 @@ class HardeningPoliciesP3Test {
         assertTrue(guard(above("application", 100, 100, 900, 400, focused = true)) is PopupGuardPolicy.Decision.Obscured)
     }
 
-    // --- SetTextChain (P3-12)--------------------------------------------------------------------------------------
+    @Test fun `the visible match wins over an off-screen one listed first`() {
+        val flags = mapOf("hidden" to setOf("clickable"), "shown" to setOf("clickable", "visible"))
+        assertEquals("shown", preferVisible(listOf("hidden", "shown")) { flags[it] })
+        assertEquals("hidden", preferVisible(listOf("hidden")) { flags[it] })
+        assertNull(preferVisible(emptyList<String>()) { flags[it] })
+    }
+
+    // --- SetTextChain (P3-12) --------------------------------------------------------------------------------------
 
     @Test fun `chain tries set text then ime then paste`() {
         val first = SetTextChain.next(emptyList(), secret = false, imeAvailable = true)
