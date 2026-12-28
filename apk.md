@@ -1,5 +1,5 @@
-# APK build - run 337 - branch work/s05-macro-steps - commit 62f17eb
+# APK build - run 338 - branch work/s05-macro-steps - commit 65ef82a
 
 ## Verdict: BUILT - app-core-py-debug.apk is 103M
 
-sha256 1979dfc042dd014d33254326cd7b239b445eec29b9a82369dfcebc5c0f3a93c8
+sha256 202a263bd704208e1599ba4f027f368b64f650efeea2386d117ed396addb8e66
