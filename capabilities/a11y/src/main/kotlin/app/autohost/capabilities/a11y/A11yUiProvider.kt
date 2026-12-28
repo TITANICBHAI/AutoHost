@@ -124,8 +124,8 @@ class A11yUiProvider(
             )
             "dump" -> dump(args, observePackages)
             "keyboard_visible" -> Envelope.ok(buildJsonObject { put("visible", keyboardState(observePackages).visible) })
-            "click" -> click(ctx, args, actPackages, observePackages, longClick = false)
-            "long_click" -> click(ctx, args, actPackages, observePackages, longClick = true)
+            "click" -> click(ctx, args, actPackages, observePackages, longClick = false, allowCoordinates)
+            "long_click" -> click(ctx, args, actPackages, observePackages, longClick = true, allowCoordinates)
             "set_text" -> setText(ctx, args, actPackages, observePackages)
             "scroll_until" -> scrollUntil(ctx, args, actPackages, observePackages)
             "swipe" -> swipe(args, allowCoordinates)
@@ -334,11 +334,18 @@ class A11yUiProvider(
         actPackages: Set<String>?,
         observePackages: Set<String>?,
         longClick: Boolean,
+        allowCoordinates: Boolean?,
     ): Envelope {
         val guardResult = guardAndResolve(args, actPackages, observePackages, ctx.runId)
         val info = when (guardResult) {
             is AhResult.Ok -> guardResult.value
-            is AhResult.Err -> return mapResolveError(guardResult.error, "click target not found")
+            is AhResult.Err -> {
+                val spot = args["fallback"] as? JsonObject
+                if (spot != null && guardResult.error.code == ErrorCode.NOT_FOUND.name && appInFront(actPackages)) {
+                    return tapBackupSpot(args, spot, longClick, allowCoordinates, observePackages)
+                }
+                return mapResolveError(guardResult.error, "click target not found")
+            }
         }
         // P12-03 (A2/RM-A4): the nodes are captured BEFORE the click so the effect is computed
         // by the state-aware ChangeDetector (checked/selected/encluded included, focused excluded).
@@ -444,6 +451,49 @@ class A11yUiProvider(
             }
         }
         return resolved
+    }
+
+    /** Whether the window in use belongs to an app this run may act on. Unknown counts as no (fail closed). */
+    private fun appInFront(actPackages: Set<String>?): Boolean {
+        if (actPackages == null) return true // unrestricted, as for the other coordinate tools
+        val front = reader.windows().firstOrNull { it.active } ?: return false
+        return front.type == "application" && front.pkg in actPackages
+    }
+
+    /**
+     * The saved spot, for a step whose element never showed up: apps move or rename buttons, and some draw them without
+     * anything accessibility can name. Never used when the element was found but refused.
+     */
+    private suspend fun tapBackupSpot(
+        args: JsonObject,
+        spot: JsonObject,
+        longClick: Boolean,
+        allowCoordinates: Boolean?,
+        observePackages: Set<String>?,
+    ): Envelope {
+        val x = floatArg(spot, "x") ?: return Envelope.err(ErrorCode.INVALID_ARGS, "fallback needs numeric 'x' and 'y'")
+        val y = floatArg(spot, "y") ?: return Envelope.err(ErrorCode.INVALID_ARGS, "fallback needs numeric 'x' and 'y'")
+        coordinateGate(allowCoordinates)?.let { return it }
+        val holdMs = if (longClick) BACKUP_HOLD_MS else TAP_DURATION_MS
+        val dispatched = if (longClick) actions.swipe(x, y, x, y, holdMs) else actions.tap(x, y)
+        if (!dispatched) {
+            return Envelope.err(
+                ErrorCode.CAPABILITY_UNAVAILABLE,
+                "the tap gesture was refused by the OS",
+                reason = "NOT_DISPATCHED",
+            )
+        }
+        playOut(holdMs)
+        verifyExpect(args, observePackages)?.let { return it }
+        return Envelope.ok(
+            buildJsonObject {
+                put("method", "COORDINATE")
+                put("verified", true)
+                put("effect", "unverifiable")
+                put("fallback_used", true)
+                put("warnings", JsonArray(listOf(JsonPrimitive("element not found; the saved spot was tapped"))))
+            },
+        )
     }
 
     /** Clicks the affirmative control of a known dialog found in the last snapshot (scope-honouring). */
@@ -784,6 +834,7 @@ class A11yUiProvider(
         private const val SCROLL_SETTLE_MS = 150L
         private const val SWIPE_DURATION_MS = 300L
         private const val TAP_DURATION_MS = 60L // the length Gestures.tap draws
+        private const val BACKUP_HOLD_MS = 1_000L // a long press at the saved spot, as long as the macro's "press and hold"
         private const val GESTURE_MARGIN_MS = 50L
         private const val MAX_GESTURE_MS = 60_000L // GestureDescription.getMaxGestureDuration()
         private const val MAX_BACKOFF_MS = 200L

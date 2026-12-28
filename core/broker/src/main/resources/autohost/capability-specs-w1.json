@@ -168,9 +168,10 @@
             "strategy": "'auto|node|ancestor|coordinate'?",
             "expect": "Selector?",
             "retry_if_no_change": "bool?",
-            "timeout_ms": "int?"
+            "timeout_ms": "int?",
+            "fallback": "{x:int, y:int}?"
           },
-          "returns": "{method:'NODE_ACTION|ANCESTOR_ACTION|COORDINATE', verified:bool, effect?:'changed|unchanged|unverifiable', warnings?:[string]}",
+          "returns": "{method:'NODE_ACTION|ANCESTOR_ACTION|COORDINATE', verified:bool, effect?:'changed|unchanged|unverifiable', warnings?:[string], fallback_used?:bool}",
           "errors": [
             "PERMISSION_DENIED",
             "SCOPE_VIOLATION",
@@ -192,9 +193,10 @@
           "params": {
             "retry_if_no_change": "bool?",
             "target": "NodeRef|Selector",
-            "timeout_ms": "int?"
+            "timeout_ms": "int?",
+            "fallback": "{x:int, y:int}?"
           },
-          "returns": "{method:string, verified?:bool, effect?:'changed|unchanged|unverifiable', warnings?:[string]}",
+          "returns": "{method:string, verified?:bool, effect?:'changed|unchanged|unverifiable', warnings?:[string], fallback_used?:bool}",
           "errors": [
             "PERMISSION_DENIED",
             "SCOPE_VIOLATION",

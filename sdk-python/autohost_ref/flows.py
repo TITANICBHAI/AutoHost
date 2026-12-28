@@ -319,6 +319,24 @@ def _validate_selector_command(allowed: frozenset) -> Any:
     return check
 
 
+def _with_or_at(check: Any) -> Any:
+    """``orAt: {x, y}``: where to tap if the element is never found. Pixels or shares, as for ``swipe``."""
+    def checked(body: dict, step: dict, where: str) -> None:
+        check(body, step, where)
+        spot = body.get("orAt")
+        if spot is None:
+            return
+        if not isinstance(spot, dict):
+            _die(f"{where}: orAt must be an object with x and y")
+        _reject(spot, {"x", "y"}, f"{where}: orAt")
+        for key in ("x", "y"):
+            value = spot.get(key)
+            pixels = isinstance(value, int) and not isinstance(value, bool) and value >= 0
+            if not pixels and _screen_share(value) is None:
+                _die(f'{where}: orAt: {key} must be an integer >= 0 or a share of the screen from "0%" to "100%"')
+    return checked
+
+
 def _v_launch_app(body: dict, step: dict, where: str) -> None:
     _require_str(body, "package", where)
     if not isinstance(body.get("clearState", False), bool):
@@ -602,8 +620,10 @@ _VALIDATORS = {
     "launchApp": _v_launch_app,
     "stopApp": _v_stop_app,
     "openLink": _v_open_link,
-    "tapOn": _validate_selector_command(SELECTOR_KEYS | {"waitToSettle", "retryTapIfNoChange"} | MODIFIER_KEYS),
-    "longPressOn": _validate_selector_command(SELECTOR_KEYS | {"waitToSettle"} | MODIFIER_KEYS),
+    "tapOn": _with_or_at(_validate_selector_command(
+        SELECTOR_KEYS | {"waitToSettle", "retryTapIfNoChange", "orAt"} | MODIFIER_KEYS)),
+    "longPressOn": _with_or_at(_validate_selector_command(
+        SELECTOR_KEYS | {"waitToSettle", "orAt"} | MODIFIER_KEYS)),
     "inputText": _v_input_text,
     "eraseText": _v_erase_text,
     "pressKey": _v_press_key,
@@ -1298,7 +1318,11 @@ def _x_tap_on(step: dict, scope: Scope, ex: Exec, state: dict, label: str) -> No
     args: dict[str, Any] = {"target": {"selector": wire}, "timeout_ms": _timeout_ms(step)}
     if _arg_bool(step, "retryTapIfNoChange", label):
         args["retry_if_no_change"] = True
+    spot = _or_at_spot(step, ex)
+    if spot is not None:
+        args["fallback"] = spot
     out = _call(ex, "device.ui", "click", args, label, selector=wire)
+    _note_backup_spot(out, ex)
     if out.get("verified") is not True:
         raise StepFailure("TIMEOUT", "tap could not be verified", retryable=True, selector=wire,
                           label=label)
@@ -1307,8 +1331,32 @@ def _x_tap_on(step: dict, scope: Scope, ex: Exec, state: dict, label: str) -> No
 def _x_long_press_on(step: dict, scope: Scope, ex: Exec, state: dict, label: str) -> None:
     wire = _selector_wire(step, scope, label)
     _settle_if_asked(step, ex, label)
-    _call(ex, "device.ui", "long_click",
-          {"target": {"selector": wire}, "timeout_ms": _timeout_ms(step)}, label, selector=wire)
+    args: dict[str, Any] = {"target": {"selector": wire}, "timeout_ms": _timeout_ms(step)}
+    spot = _or_at_spot(step, ex)
+    if spot is not None:
+        args["fallback"] = spot
+    out = _call(ex, "device.ui", "long_click", args, label, selector=wire)
+    _note_backup_spot(out, ex)
+
+
+def _or_at_spot(step: dict, ex: Exec) -> dict | None:
+    """``orAt`` as pixels on the screen as it is now, or None when the step has none."""
+    spot = step["body"].get("orAt")
+    if spot is None:
+        return None
+    width, height = ex.viewport
+    pixels = {}
+    for key, extent in (("x", width), ("y", height)):
+        share = _screen_share(spot[key])
+        pixels[key] = spot[key] if share is None else _share_pixel(share, extent)
+    return pixels
+
+
+def _note_backup_spot(out: dict, ex: Exec) -> None:
+    """A run that had to fall back to the saved spot says so."""
+    if out.get("fallback_used") is True:
+        ex.emit({"type": "log", "level": "warn",
+                 "message": "The button was not found, so the saved spot was tapped"})
 
 
 def _x_input_text(step: dict, scope: Scope, ex: Exec, state: dict, label: str) -> None:

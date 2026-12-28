@@ -186,21 +186,48 @@ internal object CommandExecutors {
             put("target", buildJsonObject { put("selector", wire) })
             put("timeout_ms", FlowInterpreter.timeoutMs(step))
             if (argBool(step, "retryTapIfNoChange", label)) put("retry_if_no_change", true)
+            orAtSpot(step, ex)?.let { put("fallback", it) }
         }
         val out = FlowInterpreter.call(ex, "device.ui", "click", args, label, wire)
+        noteBackupSpot(out, ex)
         if (out["verified"]?.let { JsonValues.bool(it) } != true) {
             throw FlowFailure("TIMEOUT", "tap could not be verified", retryable = true, selector = wire, label = label)
         }
+    }
+
+    /** `orAt` as pixels on the screen as it is now, or null when the step has none. */
+    private fun orAtSpot(step: app.autohost.core.model.FlowStep, ex: FlowExec): JsonObject? {
+        val spot = body(step)["orAt"] as? JsonObject ?: return null
+        val (width, height) = ex.viewport()
+        return buildJsonObject {
+            for ((key, extent) in listOf("x" to width, "y" to height)) {
+                val value = spot.getValue(key)
+                val share = ScreenShare.of(value)
+                put(key, if (share == null) JsonValues.int(value) else ScreenShare.pixel(share, extent))
+            }
+        }
+    }
+
+    /** A run that had to fall back to the saved spot says so, or a changed app would go unnoticed. */
+    private fun noteBackupSpot(out: JsonObject, ex: FlowExec) {
+        if (out["fallback_used"]?.let { JsonValues.bool(it) } != true) return
+        ex.emit(buildJsonObject {
+            put("type", "log")
+            put("level", "warn")
+            put("message", "The button was not found, so the saved spot was tapped")
+        })
     }
 
     private suspend fun longPressOn(step: app.autohost.core.model.FlowStep, scope: FlowScope, ex: FlowExec, state: RunState, label: String) {
         val wire = selectorWire(step, scope, label)
         settleIfAsked(step, ex, label)
         // INT-M1g: the phone keeps looking for the element this long, the same as for a tap.
-        FlowInterpreter.call(ex, "device.ui", "long_click", buildJsonObject {
+        val out = FlowInterpreter.call(ex, "device.ui", "long_click", buildJsonObject {
             put("target", buildJsonObject { put("selector", wire) })
             put("timeout_ms", FlowInterpreter.timeoutMs(step))
+            orAtSpot(step, ex)?.let { put("fallback", it) }
         }, label, wire)
+        noteBackupSpot(out, ex)
     }
 
     private suspend fun inputText(step: app.autohost.core.model.FlowStep, scope: FlowScope, ex: FlowExec, state: RunState, label: String) {
