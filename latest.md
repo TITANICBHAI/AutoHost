@@ -1,7 +1,7 @@
-# CI digest - run 183 - branch work/s05-macro-steps - commit a83178b
+# CI digest - run 185 - branch work/s05-macro-steps - commit f91c59b
 tests step outcome: success
 
-## Verdict: GREEN - 2702 tests ran, 0 failed, 0 Kotlin compile errors, 0 failed Gradle tasks, 4 modules with no results
+## Verdict: GREEN - 2703 tests ran, 0 failed, 0 Kotlin compile errors, 0 failed Gradle tasks, 4 modules with no results
 
 ## Modules that produced no test results (compile error, timeout, or no tests)
 - runtime/api
@@ -11,7 +11,7 @@ tests step outcome: success
 
 ## Per module (tests / failed / skipped)
 - app: 1124 / 0 / 0
-- capabilities/a11y: 135 / 0 / 0
+- capabilities/a11y: 136 / 0 / 0
 - capabilities/app: 35 / 0 / 0
 - capabilities/audio: 11 / 0 / 0
 - capabilities/browser: 30 / 0 / 0
@@ -40,24 +40,24 @@ tests step outcome: success
 - runtime/js: 41 / 0 / 0
 
 ## Where the time went (finished tasks only; a task stopped by the timeout leaves no timings)
-- app: 151 s of test time
+- app: 92 s of test time
 - core/llm: 32 s of test time
 - capabilities/browser: 21 s of test time
 - capabilities/shell: 4 s of test time
 - core/engine: 3 s of test time
 - slowest: 30.0 s HttpUrlConnectionEngineTest.given a hung server when the call is cancelled then it returns within about a second [core/llm]
-- slowest: 23.9 s AddTaskDialogJourneyTest.Add a task opens a pop-up with three ways to add one and Close shuts it [app]
-- slowest: 19.7 s ScreenshotsTest.the key screens on a small screen with large system text are photographed [app]
-- slowest: 16.0 s ScreenshotsTest.the key screens of a returning person on a phone sized screen are photographed [app]
-- slowest: 16.0 s ScreenSizeTest.turned on its side the two swap [app]
+- slowest: 18.8 s ScreenshotsTest.the key screens on a small screen with large system text are photographed [app]
+- slowest: 11.6 s AddTaskDialogJourneyTest.Add a task opens a pop-up with three ways to add one and Close shuts it [app]
+- slowest: 10.5 s ScreenshotsTest.the key screens of a returning person on a phone sized screen are photographed [app]
 - slowest: 10.3 s CdpBrowserProviderTest.navigate forwards through the shell then evaluates the page [capabilities/browser]
 - slowest: 10.0 s CdpBrowserProviderTest.close removes the forward [capabilities/browser]
-- slowest: 3.4 s ScreenshotsTest.the main screens in dark mode are photographed [app]
+- slowest: 8.0 s ScreenSizeTest.turned on its side the two swap [app]
+- slowest: 3.0 s ScreenshotsTest.the main screens in dark mode are photographed [app]
 
 ## Calls an older phone's Android does not have (lint NewApi)
 - No issues found.
 
-## Style baseline (report only): 27548 ktlint/detekt findings
+## Style baseline (report only): 27556 ktlint/detekt findings
 - capabilities/a11y/src/androidTest/kotlin/app/autohost/capabilities/a11y/A11yUiProviderTestHarness.kt:3:1 Imports must be ordered in lexicographic order without any empty lines in-between with "java", 
 - capabilities/a11y/src/androidTest/kotlin/app/autohost/capabilities/a11y/A11yUiProviderTestHarness.kt:21:1 Class body should not start with blank line
 - capabilities/a11y/src/androidTest/kotlin/app/autohost/capabilities/a11y/A11yUiProviderTestHarness.kt:22:25 A multiline expression should start on a new line
