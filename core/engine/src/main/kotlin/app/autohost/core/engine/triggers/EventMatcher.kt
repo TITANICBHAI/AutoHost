@@ -24,7 +24,13 @@ object EventMatcher {
                 val level = event.payload["level"]?.intOrNull() ?: return false
                 val op = param(rule, "op") ?: return false
                 val percent = param(rule, "percent")?.toIntOrNull() ?: return false
-                compareLevel(level, op, percent)
+                // With "crossing" the rule fires once, on the step that makes the comparison true, not on every level after it.
+                if (param(rule, "crossing") == "true") {
+                    val previous = event.payload["previous"]?.intOrNull() ?: return false
+                    compareLevel(level, op, percent) && !compareLevel(previous, op, percent)
+                } else {
+                    compareLevel(level, op, percent)
+                }
             }
             "network.connected" -> typeFilter(rule, event)
             "network.type_changed" -> typeFilter(rule, event)

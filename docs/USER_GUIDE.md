@@ -48,6 +48,8 @@ looks once). **Type text** fills the field you name; leave the name blank to fil
 When you pick the button of a tap or press-and-hold step from the screen, its position is saved too: if the button is not
 found in time and its app is in front, that position is tapped (the step shows this and lets you turn it off; steps set to
 be skipped when missing never do it). Something with no name at all can be picked by its position alone.
+A macro can also start on chosen weekdays at a time, when the battery charges up to or drops to a level (once, as it gets
+there), when the screen turns off, when the phone switches to mobile data, or when the internet goes away.
 A **Wait** step rests for the time you type (0.5 is half a second), and **Pause between steps** rests between all the others
 (1 second in a new macro; 0 for none). During a long wait the screen can switch off, and then screen steps fail.
 

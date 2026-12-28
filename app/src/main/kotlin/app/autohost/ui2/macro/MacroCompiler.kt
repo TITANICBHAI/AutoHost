@@ -361,6 +361,13 @@ object MacroCompiler {
                 ParamKind.NUMBER -> if (v.toIntOrNull()?.let { it >= 1 } != true) out += "${p.label} must be a whole number of 1 or more."
                 ParamKind.PACKAGE -> if (!PACKAGE.matches(v)) out += "${p.label}: choose an app from the list."
                 ParamKind.TIMES -> out += timesProblems(p.label, v)
+                ParamKind.DAYS -> {
+                    val days = Weekdays.parse(v)
+                    if (days.isEmpty() || days.any { it !in 1..7 }) out += "Pick at least one day."
+                }
+                ParamKind.PERCENT -> if (v.toIntOrNull()?.let { it in 1..100 } != true) {
+                    out += "${p.label} must be a number from 1 to 100."
+                }
                 ParamKind.TEXT -> Unit
             }
         }
@@ -420,8 +427,13 @@ object MacroCompiler {
         for (p in kind.params) {
             val v = values[p.key]?.trim().orEmpty()
             if (v.isEmpty()) continue
-            if (p.kind == ParamKind.NUMBER) put(p.key, v.toInt()) else put(p.key, v)
+            when (p.kind) {
+                ParamKind.NUMBER, ParamKind.PERCENT -> put(p.key, v.toInt())
+                ParamKind.DAYS -> putJsonArray(p.key) { Weekdays.parse(v).distinct().sorted().forEach { add(JsonPrimitive(it)) } }
+                else -> put(p.key, v)
+            }
         }
+        kind.fixed.forEach { (key, value) -> put(key, value) }
     }
 
     /** The inputs go into the flow's own `env` block: that block is what a script or another macro is allowed to override. */

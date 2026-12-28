@@ -14,6 +14,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -156,6 +157,8 @@ fun MacroEditorScreen(graph: AppGraph, devRoot: File?, onDone: (taskId: String?)
                     label = p.label, pkg = whenValues[p.key].orEmpty(), apps = apps, hide = ownPackage,
                     noneLabel = if (p.required) null else "Any app",
                 ) { whenValues[p.key] = it }
+            } else if (p.kind == ParamKind.DAYS) {
+                DayPicker(whenValues[p.key].orEmpty()) { whenValues[p.key] = it }
             } else {
                 OutlinedTextField(
                     value = whenValues[p.key].orEmpty(), onValueChange = { whenValues[p.key] = it },
@@ -320,6 +323,23 @@ fun MacroEditorScreen(graph: AppGraph, devRoot: File?, onDone: (taskId: String?)
                 }
             }) { Text("Save") }
             TextButton(onClick = { onDone(null) }) { Text("Cancel") }
+        }
+    }
+}
+
+/** The seven days as chips, in two rows so that they fit a narrow phone. */
+@Composable
+private fun DayPicker(written: String, onChange: (String) -> Unit) {
+    val chosen = Weekdays.parse(written)
+    (1..7).chunked(4).forEach { row ->
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            row.forEach { day ->
+                FilterChip(
+                    selected = day in chosen,
+                    onClick = { onChange(Weekdays.toggled(written, day)) },
+                    label = { Text(Weekdays.names[day - 1]) },
+                )
+            }
         }
     }
 }
