@@ -1,20 +1,20 @@
 # STATUS — rewrite this file at the end of every session (do not append). Keep it under 150 lines.
 
-Updated: 2026-12-28 · by: Session 4 (timed macros that never ran, S04-01 to S04-11; Termux:API research review) · branch: `work/s04-timed-runs` (from `main` eee76c0) · newest code with full CI evidence: 1c168b4 (CI run 181: GREEN, 2699 tests, 0 failed, 0 Kotlin compile errors; APK run 332 BUILT, `app-core-py-debug.apk`, 103M, read from `apk.md` on `ci-results`). **Nothing from Session 3 or 4 has run on a phone.**
+Updated: 2026-12-29 · by: Session 5 (macro steps that failed, backup spot, first vFlow ideas, S05-01 to S05-07) · branch: `work/s05-macro-steps` (stacked on the unmerged `work/s04-timed-runs`; merging s05 brings both) · newest code with full CI evidence: 49a538e (CI run 189: GREEN, 2723 tests, 0 failed, 0 Kotlin compile errors; APK run 340 BUILT, `app-core-py-debug.apk`, 103M, read from `apk.md` on `ci-results`). Later commits are docs only. **Nothing from Sessions 3, 4 or 5 has run on a phone.**
 
 ## Done this session (CI-green; evidence is JVM and Robolectric tests only)
-- **S04-01/02 the reason timed macros never ran:** the alarm broadcast named no receiver, so nobody got it. Failing test first (`AlarmDeliveryTest`), then fixed.
-- **S04-03** the CPU is kept awake from the alarm until an unattended run ends. **S04-04** the reconciler no longer marks live runs as interrupted.
-- **S04-05** a notification says when a timed run finished, failed or did not start.
-- **S04-06** the screen is turned on for a timed run that acts on the screen.
-- **S04-07** opt-in *Unlock for timed runs* (Settings): the saved PIN is typed once on the lock screen. A wrong PIN is not retried.
-- **AH-D3** one Python run per worker process (`WorkerSlots`); a used worker refuses a second run.
-- **S04-08** a dropped notification listener asks to reconnect (no test). **S04-09** a blocked notification returns -1, not success.
-- **S04-10** the health check's battery, exact alarm and notification *Fix* buttons did nothing; they open their pages now.
-- **S04-11** `docs/research/termux-api-review.md`; `SECURITY.md` no longer claims a rate limit, a recorder or a saved audit trail.
+- **S05-01** status and navigation bars counted as popups covering the app, so taps were refused (likely the main reason macro steps failed; found from code).
+- **S05-02** a hidden duplicate no longer wins over the visible match. **S05-03** a password box no longer always looks changed (`STALE_NODE`).
+- **S05-04/05 backup spot:** picking an element saves where it was; it is tapped only if the element is not found and its app is in front, never for *skip if missing* steps. A nameless element can be used by its spot.
+- **S05-06** macros can start: on chosen weekdays, at a battery level (charging up or dropping), on screen off, on switching to mobile data, when the internet goes away.
+- **S05-07** `docs/research/vflow-review.md`: what was taken from vFlow (ideas only, no code; it is GPL) and what is left.
+
+## Last session (S04, on the same branch line)
+- Timed macros never ran because the alarm named no receiver; fixed, plus keep-awake, screen-on, opt-in *Unlock for timed runs*, run notifications, health-check *Fix* buttons. `docs/research/termux-api-review.md`.
 
 ## Broken or unverified
-- **Everything above on a phone**, above all: the alarm with the screen off, waking, and the lock screen keypad (realme's button ids are a guess; use *Lock the phone now and try it*).
+- **All of it on a phone**, above all: macro steps after S05-01, the backup spot, the alarm with the screen off, waking, the lock screen keypad (realme's button ids are a guess).
+- `THIRD_PARTY_NOTICES.md`, `docs/VERSIONS.md` and ADR-072 call ML Kit Apache-2.0; it is believed to be under Google's own ML Kit terms. Not checked, not changed.
 - After a reboot nothing runs until the phone has been unlocked by hand once.
 - A Python task runs as the app, so a hostile script could read the saved PIN (`SECURITY.md` 2.1).
 - Schedules armed by an older build may show *Healthy* until they are missed.
@@ -30,20 +30,20 @@ Updated: 2026-12-28 · by: Session 4 (timed macros that never ran, S04-01 to S04
 - Carried over from Session 2, **not re-checked:** `FlowInterpreterGoldenTest` is `@Ignore`d; `System.currentTimeMillis()` in AI settings and macro Save; `AgentChatHost` blocking `load()`; chat gaps; UI findings F4, F6 to F12.
 
 ## Needs you
-1. Uninstall the old app, install the new APK, then: set a macro 3 minutes ahead and lock the phone; turn on *Unlock for timed runs* and use the try button; press the battery *Fix* in Health check. Report what happens, with screenshots.
+1. Uninstall the old app and install the new APK. Then: run a macro that taps buttons by name; set a macro 3 minutes ahead and lock the phone; try *Unlock for timed runs*. Report what happens, with screenshots.
 2. **MacroDroid:** no APK arrived. Send screenshots of the screens you like.
-3. **Next feature?** *Only if* conditions for macros (battery, charging, time window, Wi-Fi). Needs your yes.
-4. **Write Python inside the app?** A script editor under *Add a task*. It overlaps the frozen Task Studio, so it needs your yes.
-5. Open the pull request `work/s04-timed-runs` → `main` when you are happy.
+3. **Write Python inside the app?** A script editor under *Add a task*. It overlaps the frozen Task Studio, so it needs your yes.
+4. Merge `work/s05-macro-steps` → `main` when you are happy.
 
 ## Next (ranked; each step ends CI-green and pushed)
 1. Fix what the phone test shows.
-2. *Only if* conditions, if the answer to *Needs you* 3 is yes.
-3. UI pass against `docs/UI_SPEC.md` (Tasks, the macro editor, Schedules).
-4. ADR-112 items not built: INT-M2 held keys, the rest of INT-M3, INT-M4, INT-M5, INT-K3 (needs the owner's yes).
+2. From the vFlow review: per-step *try again* and *carry on if it fails*; then *Only if* and *Repeat* (ADR-113 INT-M4); toast, speak, vibrate, Do Not Disturb steps.
+3. The other reference projects as the owner sends them: keymapper, smart-autoclicker, closepaw, easer.
+4. UI pass against `docs/UI_SPEC.md` (Tasks, the macro editor, Schedules).
 
 ## Lessons
 - A green parser and a passing fake do not show the phone path works: read both sides of each hand-off (the alarm was armed and tested, but never delivered).
+- A guard that refuses actions needs a test with the windows a real phone always has (system bars).
 - A name passed between two files (a fix action, a route) needs a test on the receiving side.
 - `app/src/test` runs in two app flavours, so a new test there counts twice; `app/src/testCoreLite` counts once.
 - Robolectric app tests: `@Config(sdk = [35], application = Application::class)`.
