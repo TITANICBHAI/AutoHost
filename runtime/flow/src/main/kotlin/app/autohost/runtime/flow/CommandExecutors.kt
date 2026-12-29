@@ -483,7 +483,9 @@ internal object CommandExecutors {
     /** S06-06: reads the text aloud. The phone answers that it queued it, not that anyone heard it. */
     private suspend fun speak(step: app.autohost.core.model.FlowStep, scope: FlowScope, ex: FlowExec, state: RunState, label: String) {
         val text = argString(step, "text", scope, label)
-        FlowInterpreter.call(ex, "device.audio", "speak", buildJsonObject { put("text", text) }, label)
+        // Queued, so a second speak step waits for the first instead of cutting it off.
+        val args = buildJsonObject { put("text", text); put("queue", true) }
+        FlowInterpreter.call(ex, "device.audio", "speak", args, label)
     }
 
     private suspend fun vibrate(step: app.autohost.core.model.FlowStep, scope: FlowScope, ex: FlowExec, state: RunState, label: String) {

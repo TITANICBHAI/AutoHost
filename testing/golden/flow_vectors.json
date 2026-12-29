@@ -5944,7 +5944,8 @@
             "device.audio",
             "speak",
             {
-              "text": "Done"
+              "text": "Done",
+              "queue": true
             }
           ],
           [
@@ -6025,7 +6026,8 @@
             "device.audio",
             "speak",
             {
-              "text": "Done"
+              "text": "Done",
+              "queue": true
             }
           ]
         ],

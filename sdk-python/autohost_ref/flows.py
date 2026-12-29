@@ -1588,7 +1588,8 @@ def _x_lock_screen(step: dict, scope: Scope, ex: Exec, state: dict, label: str) 
 
 def _x_speak(step: dict, scope: Scope, ex: Exec, state: dict, label: str) -> None:
     """S06-06: the phone answers that it queued the words, not that anyone heard them."""
-    _call(ex, "device.audio", "speak", {"text": _arg_str(step, "text", scope, label)}, label)
+    # Queued, so a second speak step waits for the first instead of cutting it off.
+    _call(ex, "device.audio", "speak", {"text": _arg_str(step, "text", scope, label), "queue": True}, label)
 
 
 def _x_vibrate(step: dict, scope: Scope, ex: Exec, state: dict, label: str) -> None:
