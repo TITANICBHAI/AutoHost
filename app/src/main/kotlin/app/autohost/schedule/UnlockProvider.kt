@@ -23,6 +23,7 @@ import kotlinx.serialization.json.put
 class UnlockProvider(
     private val screen: ScreenReady,
     private val serviceOn: () -> Boolean,
+    private val mayAsk: (runId: String) -> Boolean,
     private val scope: CoroutineScope,
     private val awaitRunEnd: suspend (runId: String) -> Unit,
 ) : CapabilityProvider {
@@ -37,6 +38,13 @@ class UnlockProvider(
 
     override suspend fun invoke(ctx: CallContext, method: String, args: JsonObject): Envelope {
         if (method != "open") return Envelope.err(ErrorCode.INVALID_ARGS, "unknown device.unlock method '$method'")
+        if (!mayAsk(ctx.runId)) {
+            return Envelope.err(
+                ErrorCode.PERMISSION_DENIED,
+                "Only a run you start by hand, or one set for a time, may unlock the phone.",
+                reason = "UNLOCK_START_REFUSED",
+            )
+        }
         if (!serviceOn()) {
             return Envelope.err(
                 ErrorCode.CAPABILITY_UNAVAILABLE,

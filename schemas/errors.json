@@ -362,6 +362,13 @@
       "fixAction": "NONE"
     },
     {
+      "code": "UNLOCK_START_REFUSED",
+      "kind": "run",
+      "params": [],
+      "userMessage": "Only a run you start by hand, or one set for a time, may unlock the phone.",
+      "fixAction": "NONE"
+    },
+    {
       "code": "SECURITY_CHALLENGE",
       "kind": "wait",
       "params": [],

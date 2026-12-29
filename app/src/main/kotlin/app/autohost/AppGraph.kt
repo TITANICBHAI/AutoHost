@@ -797,6 +797,9 @@ class AppGraph(val application: Application) {
                 runDir = runDir,
                 triggerType = triggerType,
                 triggerPayload = triggerPayload,
+                mayUnlock = app.autohost.schedule.UnattendedRuns.mayUnlock(triggerType, triggerPayload) { parent ->
+                    runStore.get(parent)?.mayUnlock == true
+                },
             ),
         )
         val record = (result as? AhResult.Ok)?.value
@@ -1690,7 +1693,12 @@ class AppGraph(val application: Application) {
         registry.register(screenProvider)
         // S06-01: opening the lock for a macro step, with the same saved PIN and rules as a timed run.
         registry.register(
-            app.autohost.schedule.UnlockProvider(screenReady, { A11yBridge.service.value != null }, appScope) { runId ->
+            app.autohost.schedule.UnlockProvider(
+                screenReady,
+                { A11yBridge.service.value != null },
+                { runId -> runStore.get(runId)?.mayUnlock == true },
+                appScope,
+            ) { runId ->
                 withTimeoutOrNull(app.autohost.schedule.DeviceScreenPort.LIMIT_MS) {
                     runStore.runs.first { runs -> runs.none { it.runId == runId && it.active } }
                 }

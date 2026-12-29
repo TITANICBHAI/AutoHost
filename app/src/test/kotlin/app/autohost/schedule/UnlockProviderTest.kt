@@ -12,6 +12,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -53,11 +54,43 @@ class UnlockProviderTest {
     private var waitedFor: String? = null
 
     // Unconfined: the code after the run's end happens inside complete(), so the test needs no waiting.
-    private fun provider(screen: SwipeLock, serviceOn: Boolean = true) =
-        UnlockProvider(ScreenReady(screen, NoPin), { serviceOn }, CoroutineScope(Dispatchers.Unconfined)) { runId ->
+    private fun provider(screen: SwipeLock, serviceOn: Boolean = true, mayAsk: Boolean = true) =
+        UnlockProvider(ScreenReady(screen, NoPin), { serviceOn }, { mayAsk }, CoroutineScope(Dispatchers.Unconfined)) { runId ->
             waitedFor = runId
             runEnd.await()
         }
+
+    @Test
+    fun `a run that was not started by hand or by a time is refused and the phone stays locked`() = runBlocking {
+        val screen = SwipeLock()
+
+        val result = provider(screen, mayAsk = false).invoke(context, "open", JsonObject(emptyMap()))
+
+        assertEquals("UNLOCK_START_REFUSED", result.error?.reason)
+        assertTrue(screen.isLocked)
+        assertNull(waitedFor)
+    }
+
+    @Test
+    fun `only a hand start, a time, or a run started by one of those may unlock`() {
+        val none = JsonObject(emptyMap())
+        fun source(kind: String) = buildJsonObject { put("source", kind) }
+        fun childOf(id: String) = buildJsonObject { put("parent_run", id) }
+        val parentMay = { id: String -> id == "timed" }
+
+        assertTrue(UnattendedRuns.mayUnlock("manual", none, parentMay))
+        assertTrue(UnattendedRuns.mayUnlock("schedule", none, parentMay))
+        assertTrue(UnattendedRuns.mayUnlock("event", source("time.daily"), parentMay))
+        assertTrue(UnattendedRuns.mayUnlock("chain", childOf("timed"), parentMay))
+        listOf("notification.posted", "screen.on", "power.connected", "external").forEach { kind ->
+            assertFalse(kind, UnattendedRuns.mayUnlock("event", source(kind), parentMay))
+        }
+        listOf("surface", "external", "dev_api").forEach { type ->
+            assertFalse(type, UnattendedRuns.mayUnlock(type, none, parentMay))
+        }
+        assertFalse(UnattendedRuns.mayUnlock("chain", childOf("by-notification"), parentMay))
+        assertFalse(UnattendedRuns.mayUnlock("chain", none, parentMay))
+    }
 
     private val context = CallContext("run-1", "app.autohost.macro.x", null, emptyMap(), 0L)
 

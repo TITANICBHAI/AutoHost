@@ -18,4 +18,15 @@ object UnattendedRuns {
         triggerType == ScheduleController.TRIGGER_SCHEDULE ||
             (triggerType == TriggerController.TRIGGER_EVENT &&
                 (payload["source"] as? JsonPrimitive)?.content?.startsWith("time.") == true)
+
+    /**
+     * S06-03: whether a run started like this may ask for the lock to be opened with the saved PIN. Only a start by hand in
+     * AutoHost or by a time may; a run another run started may only if that one could ([parentMay]), so a notification
+     * cannot reach the PIN through a second macro. Anything not listed here is refused, including widgets and tiles.
+     */
+    fun mayUnlock(triggerType: String, payload: JsonObject, parentMay: (runId: String) -> Boolean): Boolean = when (triggerType) {
+        "manual" -> true
+        "chain" -> (payload["parent_run"] as? JsonPrimitive)?.content?.let(parentMay) == true
+        else -> isTimed(triggerType, payload)
+    }
 }

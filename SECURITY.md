@@ -95,8 +95,10 @@ with a Keystore key that belongs to the app's UID, so a hostile script could dec
 
 A run can ask for the phone to be opened with that PIN (`device.unlock`, the "Unlock the phone" macro
 step) without ever seeing it. Whoever can start such a run can open the phone. It has its own permission,
-so a task that does not declare it cannot do this, and the macro editor refuses it for starts that
-someone else can cause (a notification, a webhook, the screen turning on).
+so a task that does not declare it cannot do this. The host also checks how the run began, at the time of
+the call: only a Run button inside AutoHost, a time (a schedule or a `time.` trigger), or a run started by
+one of those is allowed. A notification, the screen or charger, a widget, a tile, another app and the Dev
+API are refused, also when they reach the PIN through a second macro.
 
 ### 2.2 Label hints are not a boundary
 The agent's risky-word detection (pay/send/delete/…) is best-effort, English-first, and **never

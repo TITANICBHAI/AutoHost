@@ -42,6 +42,7 @@ class DevTaskStarter(
             profileId = null,
             taskPath = taskDir,
             runDir = java.io.File(runsRoot(), Ids.ulid(clock.nowMs())).absolutePath,
+            mayUnlock = true, // S06-03: only the Run buttons call this
         )
         return start(request)
     }

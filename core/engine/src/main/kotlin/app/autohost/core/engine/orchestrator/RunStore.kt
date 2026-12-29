@@ -27,6 +27,8 @@ data class RunRecord(
     val result: JsonObject? = null,
     val reason: String? = null,
     val message: String? = null,
+    /** S06-03: whether this run may ask for the lock to be opened; false unless the host said so when it started it. */
+    val mayUnlock: Boolean = false,
 ) {
     val active: Boolean get() = status.active
 }
