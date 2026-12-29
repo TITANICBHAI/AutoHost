@@ -52,6 +52,11 @@ A macro can also start on chosen weekdays at a time, when the battery charges up
 there), when the screen turns off, when the phone switches to mobile data, or when the internet goes away.
 A **Wait** step rests for the time you type (0.5 is half a second), and **Pause between steps** rests between all the others
 (1 second in a new macro; 0 for none). During a long wait the screen can switch off, and then screen steps fail.
+**Wake the screen**, **Unlock the phone** and **Lock the phone** handle the lock. Unlocking uses the PIN you saved under
+Settings, Unlock for timed runs (a PIN only, not a pattern, password or fingerprint), tries it once, and by default locks
+the phone again when the macro ends. It works for a macro that runs at a time or after a delay, or when you press Run;
+a notification, the charger or the screen turning on cannot use your PIN. Anyone who can change or run such a macro can
+open your phone with it.
 
 ## 4. Profiles, schedules and triggers
 

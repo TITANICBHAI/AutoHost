@@ -513,6 +513,27 @@ private fun StepFields(
             app(step.pkg) { onChange(step.copy(pkg = it)) }
             Text("Does nothing when the keyboard is already hidden.", style = MaterialTheme.typography.bodySmall)
         }
+        // S06-04: the lock. None of these names an app.
+        is MacroStep.WakeScreen -> Text(
+            "Turns the screen on. The lock stays as it is.",
+            style = MaterialTheme.typography.bodySmall,
+        )
+        is MacroStep.UnlockPhone -> {
+            Text(
+                "Turns the screen on and gets past the lock. If your phone has a PIN, save it first under Settings, " +
+                    "Unlock for timed runs. Works when the macro runs at a time, after a delay, or when you press Run.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Toggle("Lock again when the macro ends", step.lockAgain) { onChange(step.copy(lockAgain = it)) }
+            Text(
+                "A phone that was already open is left open. Anyone who can change or run this macro can open your phone with it.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+        is MacroStep.LockPhone -> Text(
+            "Locks the phone now. Needs AutoHost switched on under Accessibility.",
+            style = MaterialTheme.typography.bodySmall,
+        )
         // INT-G1: the phone controls.
         is MacroStep.CopyToClipboard -> {
             field("Text to copy", step.text) { onChange(step.copy(text = it)) }

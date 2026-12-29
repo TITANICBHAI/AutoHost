@@ -502,9 +502,33 @@ class MacroCompilerTest {
         )
     }
 
+    @Test fun `lock steps compile to their commands, ask for their grants and open the app only after unlocking`() {
+        val steps = listOf(MacroStep.UnlockPhone(lockAgain = false), MacroStep.Tap(video, "Create"), MacroStep.LockPhone)
+        val c = ok(Macro("Night", "daily", mapOf("time" to "07:30"), steps, pauseSeconds = "0"))
+
+        val doc = FlowParser.parse(c.flowJson)
+        assertEquals(listOf("unlockScreen", "launchApp", "tapOn", "lockScreen"), doc.steps.map { it.command })
+        assertEquals("false", flowStep(c, 0, "unlockScreen")["lockAgain"]!!.jsonPrimitive.content)
+        val manifest = AhJson.json.decodeFromString(TaskManifest.serializer(), c.taskJson)
+        assertEquals(
+            listOf("device.app.launch", "device.ui.observe", "device.ui.act", "device.screen.control", "device.unlock"),
+            manifest.needs.capabilities.map { it.id },
+        )
+    }
+
+    @Test fun `an unlock step is refused for a start that is not a time`() {
+        val macro = macroOf(MacroStep.WakeScreen, MacroStep.UnlockPhone())
+
+        val problems = (MacroCompiler.compile(macro, 1) as MacroResult.Invalid).problems
+
+        assertEquals(1, problems.size)
+        assertTrue(problems.single(), problems.single().startsWith("Step 2 (Unlock the phone) only works"))
+        ok(macro.copy(whenId = "delay", whenValues = mapOf("seconds" to "60")))
+    }
+
     @Test fun `the step menu offers every kind of step once and a new step can start with the last app`() {
         val menu = MacroSteps.menu()
-        assertEquals(29, menu.map { it.javaClass }.toSet().size)
+        assertEquals(32, menu.map { it.javaClass }.toSet().size)
         assertEquals(menu.size, menu.map { it.label }.toSet().size)
         listOf(
             MacroStep.LongPress("", ""), MacroStep.ScrollTo("", ""), MacroStep.ClearField("", ""), MacroStep.Check("", ""),

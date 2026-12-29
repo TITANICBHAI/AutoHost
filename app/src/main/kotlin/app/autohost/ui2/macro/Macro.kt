@@ -384,6 +384,18 @@ sealed interface MacroStep {
     /** Hide the on-screen keyboard when it is showing (the phone does it with the Back key; nothing happens when it is hidden). INT-N3b. */
     data class HideKeyboard(val pkg: String) : MacroStep { override val label get() = "Hide the keyboard" }
 
+    /** Turn the screen on; the lock stays as it is. S06-04. */
+    data object WakeScreen : MacroStep { override val label get() = "Wake the screen" }
+
+    /**
+     * Turn the screen on and get past the lock with the PIN saved under "Unlock for timed runs". With [lockAgain] the phone is
+     * locked when the macro ends, if this step is what opened it. Only a start by hand or by a time may (S06-03).
+     */
+    data class UnlockPhone(val lockAgain: Boolean = true) : MacroStep { override val label get() = "Unlock the phone" }
+
+    /** Lock the phone now. S06-04. */
+    data object LockPhone : MacroStep { override val label get() = "Lock the phone" }
+
     /** Put [text] (it can use {name} values) on the phone's clipboard, for a later step or another app to paste. INT-G1. */
     data class CopyToClipboard(val text: String) : MacroStep { override val label get() = "Copy to the clipboard" }
 
@@ -538,6 +550,9 @@ object MacroSteps {
         MacroStep.WaitFor("", "", 10),
         MacroStep.Wait(),
         MacroStep.WaitNotification(""),
+        MacroStep.WakeScreen,
+        MacroStep.UnlockPhone(),
+        MacroStep.LockPhone,
         MacroStep.Check("", ""),
         MacroStep.Tap("", ""),
         MacroStep.LongPress("", ""),
@@ -586,6 +601,7 @@ object MacroSteps {
         is MacroStep.Notify, is MacroStep.Ask, is MacroStep.Log, is MacroStep.RunTask, is MacroStep.Finish -> null
         is MacroStep.CopyToClipboard, is MacroStep.ReadClipboard, is MacroStep.SetVolume, is MacroStep.SetRinger,
         is MacroStep.Flashlight, is MacroStep.MediaKey, is MacroStep.Wait -> null
+        is MacroStep.WakeScreen, is MacroStep.UnlockPhone, is MacroStep.LockPhone -> null
     }
 
     /**
@@ -612,6 +628,7 @@ object MacroSteps {
         is MacroStep.OpenLink, is MacroStep.Notify, is MacroStep.Ask, is MacroStep.Log, is MacroStep.RunTask, is MacroStep.Finish -> step
         is MacroStep.CopyToClipboard, is MacroStep.ReadClipboard, is MacroStep.SetVolume, is MacroStep.SetRinger,
         is MacroStep.Flashlight, is MacroStep.MediaKey, is MacroStep.Wait -> step
+        is MacroStep.WakeScreen, is MacroStep.UnlockPhone, is MacroStep.LockPhone -> step
     }
 
     /** What a step's find options are before anyone changes them: a field label matches part of the words, the others all of them. */
