@@ -1,7 +1,7 @@
-# CI digest - run 200 - branch work/s07-owner-fixes - commit ea766a1
+# CI digest - run 201 - branch work/s07-owner-fixes - commit 938aca6
 tests step outcome: success
 
-## Verdict: GREEN - 2753 tests ran, 0 failed, 0 Kotlin compile errors, 0 failed Gradle tasks, 4 modules with no results
+## Verdict: GREEN - 2756 tests ran, 0 failed, 0 Kotlin compile errors, 0 failed Gradle tasks, 4 modules with no results
 
 ## Modules that produced no test results (compile error, timeout, or no tests)
 - runtime/api
@@ -10,7 +10,7 @@ tests step outcome: success
 - testing/fixture-app
 
 ## Per module (tests / failed / skipped)
-- app: 1160 / 0 / 0
+- app: 1163 / 0 / 0
 - capabilities/a11y: 143 / 0 / 0
 - capabilities/app: 35 / 0 / 0
 - capabilities/audio: 13 / 0 / 0
@@ -40,24 +40,24 @@ tests step outcome: success
 - runtime/js: 41 / 0 / 0
 
 ## Where the time went (finished tasks only; a task stopped by the timeout leaves no timings)
-- app: 119 s of test time
+- app: 127 s of test time
 - core/llm: 32 s of test time
 - capabilities/browser: 20 s of test time
 - capabilities/shell: 4 s of test time
 - core/engine: 3 s of test time
 - slowest: 30.0 s HttpUrlConnectionEngineTest.given a hung server when the call is cancelled then it returns within about a second [core/llm]
-- slowest: 18.9 s ScreenshotsTest.the key screens on a small screen with large system text are photographed [app]
-- slowest: 16.9 s AddTaskDialogJourneyTest.Add a task opens a pop-up with three ways to add one and Close shuts it [app]
-- slowest: 11.6 s ScreenSizeTest.turned on its side the two swap [app]
+- slowest: 19.6 s ScreenshotsTest.the key screens on a small screen with large system text are photographed [app]
+- slowest: 18.1 s ScreenshotsTest.the key screens of a returning person on a phone sized screen are photographed [app]
+- slowest: 15.2 s AddTaskDialogJourneyTest.Add a task opens a pop-up with three ways to add one and Close shuts it [app]
 - slowest: 10.2 s CdpBrowserProviderTest.navigate forwards through the shell then evaluates the page [capabilities/browser]
 - slowest: 10.0 s CdpBrowserProviderTest.close removes the forward [capabilities/browser]
-- slowest: 9.6 s ScreenshotsTest.the key screens of a returning person on a phone sized screen are photographed [app]
-- slowest: 3.3 s ScreenshotsTest.the main screens in dark mode are photographed [app]
+- slowest: 9.9 s ScreenSizeTest.turned on its side the two swap [app]
+- slowest: 3.2 s ScreenshotsTest.the main screens in dark mode are photographed [app]
 
 ## Calls an older phone's Android does not have (lint NewApi)
 - No issues found.
 
-## Style baseline (report only): 28008 ktlint/detekt findings
+## Style baseline (report only): 28019 ktlint/detekt findings
 - plugin-sdk/src/main/java/app/autohost/plugin/PluginCapabilityService.kt:37:1 Class body should not start with blank line
 - plugin-sdk/src/main/java/app/autohost/plugin/PluginCapabilityService.kt:47:27 Newline expected after opening parenthesis
 - plugin-sdk/src/main/java/app/autohost/plugin/PluginCapabilityService.kt:47:47 Parameter should start on a newline
