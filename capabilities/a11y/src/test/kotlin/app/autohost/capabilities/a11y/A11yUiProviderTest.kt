@@ -60,7 +60,10 @@ internal class FakeUiActions : UiActions {
         return clickOutcome
     }
 
+    var clicksBeforeText = -1
+
     override fun setText(info: android.view.accessibility.AccessibilityNodeInfo?, text: String): Boolean {
+        clicksBeforeText = clicks.size
         texts.add(text)
         return setTextOutcome
     }
@@ -391,6 +394,46 @@ class A11yUiProviderTest {
         })
         assertTrue(result.ok)
         assertEquals("hello", actions.texts.single())
+    }
+
+    // S07-01: apps that take no text in a box nobody touched.
+    @Test
+    fun `given set_text then the field is clicked once before the text goes in`() = runTest {
+        setUpProvider(snapshotOf(*tree().toTypedArray()))
+        val result = provider.invoke(ctx, "set_text", buildJsonObject {
+            put("target", buildJsonObject { put("selector", selectorFor(idTerm("fx_text"))) })
+            put("text", "hello")
+        })
+        assertTrue(result.ok)
+        assertEquals(listOf("click"), actions.clicks)
+        assertEquals(1, actions.clicksBeforeText)
+    }
+
+    @Test
+    fun `given a refused click then the text is still tried`() = runTest {
+        setUpProvider(snapshotOf(*tree().toTypedArray()))
+        actions.clickOutcome = NodeActions.ClickOutcome(null, false)
+        val result = provider.invoke(ctx, "set_text", buildJsonObject {
+            put("target", buildJsonObject { put("selector", selectorFor(idTerm("fx_text"))) })
+            put("text", "hello")
+        })
+        assertTrue(result.ok)
+        assertEquals("hello", actions.texts.single())
+    }
+
+    @Test
+    fun `typing goes to the clicked box, or to the one the click brought up, never to an older one`() {
+        fun choose(there: Boolean, editable: Boolean, before: String?, now: String?, usable: Boolean = true) =
+            TypingTarget.choose("clicked", there, editable, before, now, usable)
+        assertEquals("clicked", choose(there = true, editable = true, before = null, now = "other"))
+        // a search bar that is only a button: the focus moved to the real box, or the old screen went away
+        assertEquals("box", choose(there = true, editable = false, before = null, now = "box"))
+        assertEquals("box", choose(there = false, editable = false, before = "box", now = "box"))
+        // the label of a field, while the password box keeps the focus it already had
+        assertEquals("clicked", choose(there = true, editable = false, before = "password", now = "password"))
+        // another app's box, or no box at all
+        assertEquals("clicked", choose(there = false, editable = false, before = null, now = "box", usable = false))
+        assertEquals("clicked", choose(there = true, editable = false, before = null, now = null))
     }
 
     @Test

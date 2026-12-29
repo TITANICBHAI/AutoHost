@@ -577,9 +577,19 @@ class A11yUiProvider(
         val text = args["text"]?.let { it as? JsonPrimitive }?.content
             ?: return Envelope.err(ErrorCode.INVALID_ARGS, "set_text needs a 'text' argument")
         val secret = (args["secret"] as? JsonPrimitive)?.content?.toBooleanStrict() ?: false
-        val info = when (val result = guardAndResolve(args, actPackages, observePackages, ctx.runId)) {
+        val target = when (val result = guardAndResolve(args, actPackages, observePackages, ctx.runId)) {
             is AhResult.Ok -> result.value
             is AhResult.Err -> return mapResolveError(result.error, "set_text target not found")
+        }
+        // S07-01: click the field before typing. Many apps take no text in a box nobody touched, and Enter afterwards goes to
+        // the focused box. Clicking one that already has the focus changes nothing. A refused click does not stop the typing.
+        val focusedBefore = actions.focusedField()
+        val clicked = actions.awaitedClick(target)
+        val info = if (clicked.route == null) {
+            target
+        } else {
+            delay(CLICK_SETTLE_MS)
+            actions.typingTarget(target, focusedBefore, actPackages)
         }
         // Strategy chain (plan §7.6): ACTION_SET_TEXT → IME commit → paste. First VERIFIED wins; unverifiable
         // outcomes are reported, never assumed. Secrets never touch the clipboard (canary rule).
@@ -832,6 +842,7 @@ class A11yUiProvider(
     companion object {
         private const val WINDOW_UPDATING_WINDOW_MS = 1_000L
         private const val SCROLL_SETTLE_MS = 150L
+        private const val CLICK_SETTLE_MS = 400L // S07-01: time for the field, or the screen it opens, to take the focus
         private const val SWIPE_DURATION_MS = 300L
         private const val TAP_DURATION_MS = 60L // the length Gestures.tap draws
         private const val BACKUP_HOLD_MS = 1_000L // a long press at the saved spot, as long as the macro's "press and hold"

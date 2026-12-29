@@ -26,6 +26,41 @@ interface UiActions {
 
     suspend fun awaitedLongClick(info: android.view.accessibility.AccessibilityNodeInfo?): NodeActions.ClickOutcome =
         longClick(info)
+
+    /** The element that has the input focus now, or null. S07-01. */
+    fun focusedField(): android.view.accessibility.AccessibilityNodeInfo? = null
+
+    /**
+     * Where the text goes once [clicked] has been clicked. A search bar that is only a button opens the real box somewhere
+     * else: then it is that box, if it belongs to one of [packages] (null: any app). See [TypingTarget]. S07-01.
+     */
+    fun typingTarget(
+        clicked: android.view.accessibility.AccessibilityNodeInfo?,
+        focusedBefore: android.view.accessibility.AccessibilityNodeInfo?,
+        packages: Set<String>?,
+    ): android.view.accessibility.AccessibilityNodeInfo? = clicked
+}
+
+/** Which element to type into after a click, kept apart from the framework so it can be tested. S07-01. */
+internal object TypingTarget {
+    /**
+     * The clicked element when it is still there and takes text. Otherwise the editable field that now has the focus, but
+     * only when our click is what brought it up (the clicked element went away, or the focus moved): a field that already
+     * had the focus may be a different one, such as the password box under an "Email" label.
+     */
+    fun <T> choose(
+        clicked: T,
+        clickedThere: Boolean,
+        clickedEditable: Boolean,
+        focusedBefore: T?,
+        focusedNow: T?,
+        focusedUsable: Boolean,
+    ): T = when {
+        clickedThere && clickedEditable -> clicked
+        focusedNow == null || !focusedUsable -> clicked
+        !clickedThere || focusedNow != focusedBefore -> focusedNow
+        else -> clicked
+    }
 }
 
 /** Real implementation: everything goes through the connected service. */
@@ -53,6 +88,28 @@ class ServiceUiActions(private val service: () -> AccessibilityService?) : UiAct
         val active = service() ?: return NodeActions.ClickOutcome(null, false)
         info ?: return NodeActions.ClickOutcome(null, false)
         return NodeActions.awaitedLongClick(active, info)
+    }
+
+    override fun focusedField(): android.view.accessibility.AccessibilityNodeInfo? = try {
+        service()?.rootInActiveWindow?.findFocus(android.view.accessibility.AccessibilityNodeInfo.FOCUS_INPUT)
+    } catch (e: RuntimeException) {
+        null
+    }
+
+    override fun typingTarget(
+        clicked: android.view.accessibility.AccessibilityNodeInfo?,
+        focusedBefore: android.view.accessibility.AccessibilityNodeInfo?,
+        packages: Set<String>?,
+    ): android.view.accessibility.AccessibilityNodeInfo? {
+        clicked ?: return null
+        val there = try {
+            clicked.refresh()
+        } catch (e: RuntimeException) {
+            false
+        }
+        val now = focusedField()
+        val usable = now != null && now.isEditable && (packages == null || now.packageName?.toString() in packages)
+        return TypingTarget.choose(clicked, there, there && clicked.isEditable, focusedBefore, now, usable)
     }
 
     override fun setText(info: android.view.accessibility.AccessibilityNodeInfo?, text: String): Boolean {
