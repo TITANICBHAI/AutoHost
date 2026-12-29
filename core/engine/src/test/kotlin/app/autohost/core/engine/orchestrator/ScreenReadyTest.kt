@@ -142,6 +142,18 @@ class ScreenReadyTest {
     }
 
     @Test
+    fun `a phone the person asked to keep open is not locked when the run ends`() = runTest {
+        val screen = FakeScreen(isLocked = true, swipeOpens = true)
+        val ready = ready(screen)
+        ready.open()
+
+        ready.keepUnlocked()
+        ready.close()
+
+        assertEquals(listOf("wake", "swipe", "rest"), screen.done)
+    }
+
+    @Test
     fun `the phone is locked again only when the last run that needed it has ended`() = runTest {
         val screen = FakeScreen(isLocked = true, swipeOpens = true)
         val ready = ready(screen)

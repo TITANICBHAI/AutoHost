@@ -527,6 +527,10 @@
         {
           "id": "device.screen.read",
           "scope": {}
+        },
+        {
+          "id": "device.screen.control",
+          "scope": {}
         }
       ],
       "androidAccess": [],
@@ -554,6 +558,80 @@
           "risk": "low",
           "timeoutMs": 10000,
           "requires": "device.screen.read"
+        },
+        {
+          "name": "wake",
+          "description": "Turns the screen on.",
+          "params": {},
+          "returns": "{on:bool, strategy:string}",
+          "errors": [],
+          "risk": "low",
+          "timeoutMs": 10000,
+          "requires": "device.screen.control"
+        },
+        {
+          "name": "dismiss_keyguard",
+          "description": "Swipes away a lock that has no PIN, pattern or password.",
+          "params": {},
+          "returns": "{dismissed:bool, secure:bool}",
+          "errors": [],
+          "risk": "medium",
+          "timeoutMs": 10000,
+          "requires": "device.screen.control"
+        },
+        {
+          "name": "lock",
+          "description": "Locks the screen.",
+          "params": {},
+          "returns": "{locked:bool}",
+          "errors": [],
+          "risk": "low",
+          "timeoutMs": 10000,
+          "requires": "device.screen.control"
+        },
+        {
+          "name": "brightness",
+          "description": "Reads the screen brightness, or sets it when a level 0-100 is given.",
+          "params": {
+            "level": "int?"
+          },
+          "returns": "{level:int, mode:string}",
+          "errors": [],
+          "risk": "low",
+          "timeoutMs": 10000,
+          "requires": "device.screen.control"
+        }
+      ]
+    },
+    {
+      "id": "device.unlock",
+      "summary": "Opens the lock screen with the PIN the person saved in the app. The PIN itself is never passed to or from a task.",
+      "permissions": [
+        {
+          "id": "device.unlock",
+          "scope": {}
+        }
+      ],
+      "androidAccess": [],
+      "minSdk": 29,
+      "tiers": [
+        "T1"
+      ],
+      "methods": [
+        {
+          "name": "open",
+          "description": "Turns the screen on and unlocks it, held until this run ends; locks it again then unless lock_again is false.",
+          "params": {
+            "lock_again": "bool?"
+          },
+          "returns": "{unlocked:bool}",
+          "errors": [
+            "NEEDS_SETUP",
+            "CAPABILITY_UNAVAILABLE"
+          ],
+          "risk": "high",
+          "timeoutMs": 20000,
+          "requires": "device.unlock"
         }
       ]
     },

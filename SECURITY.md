@@ -93,6 +93,11 @@ future work — `isolatedProcess` feasibility with Chaquopy is unknown.
 This includes the **unlock PIN**, if the user saved one under "Unlock for timed runs". It is encrypted
 with a Keystore key that belongs to the app's UID, so a hostile script could decrypt it.
 
+A run can ask for the phone to be opened with that PIN (`device.unlock`, the "Unlock the phone" macro
+step) without ever seeing it. Whoever can start such a run can open the phone. It has its own permission,
+so a task that does not declare it cannot do this, and the macro editor refuses it for starts that
+someone else can cause (a notification, a webhook, the screen turning on).
+
 ### 2.2 Label hints are not a boundary
 The agent's risky-word detection (pay/send/delete/…) is best-effort, English-first, and **never
 the security boundary** — scope, grants, BLOCKED apps and supervised completion are. A control

@@ -1688,6 +1688,14 @@ class AppGraph(val application: Application) {
         registry.register(appProvider)
         registry.register(imeProvider)
         registry.register(screenProvider)
+        // S06-01: opening the lock for a macro step, with the same saved PIN and rules as a timed run.
+        registry.register(
+            app.autohost.schedule.UnlockProvider(screenReady, { A11yBridge.service.value != null }, appScope) { runId ->
+                withTimeoutOrNull(app.autohost.schedule.DeviceScreenPort.LIMIT_MS) {
+                    runStore.runs.first { runs -> runs.none { it.runId == runId && it.active } }
+                }
+            },
+        )
         registry.register(screenshotProvider)
         registry.register(storeProvider)
         registry.register(stateProvider)

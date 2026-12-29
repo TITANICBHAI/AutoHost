@@ -535,6 +535,48 @@ CATALOG = [
         "returns": "{unlocked:bool, secure:bool}",
         "risk": "low",
         "timeoutMs": 10000
+      },
+      {
+        "description": "Turns the screen on.",
+        "errors": [],
+        "name": "wake",
+        "params": {},
+        "requires": "device.screen.control",
+        "returns": "{on:bool, strategy:string}",
+        "risk": "low",
+        "timeoutMs": 10000
+      },
+      {
+        "description": "Swipes away a lock that has no PIN, pattern or password.",
+        "errors": [],
+        "name": "dismiss_keyguard",
+        "params": {},
+        "requires": "device.screen.control",
+        "returns": "{dismissed:bool, secure:bool}",
+        "risk": "medium",
+        "timeoutMs": 10000
+      },
+      {
+        "description": "Locks the screen.",
+        "errors": [],
+        "name": "lock",
+        "params": {},
+        "requires": "device.screen.control",
+        "returns": "{locked:bool}",
+        "risk": "low",
+        "timeoutMs": 10000
+      },
+      {
+        "description": "Reads the screen brightness, or sets it when a level 0-100 is given.",
+        "errors": [],
+        "name": "brightness",
+        "params": {
+          "level": "int?"
+        },
+        "requires": "device.screen.control",
+        "returns": "{level:int, mode:string}",
+        "risk": "low",
+        "timeoutMs": 10000
       }
     ],
     "minSdk": 29,
@@ -542,11 +584,47 @@ CATALOG = [
       {
         "id": "device.screen.read",
         "scope": {}
+      },
+      {
+        "id": "device.screen.control",
+        "scope": {}
       }
     ],
     "summary": "Screen/keyguard state and control (wake, dismiss, lock, brightness \u2014 shipped in P8-10).",
     "tiers": [
       "T0"
+    ]
+  },
+  {
+    "androidAccess": [],
+    "id": "device.unlock",
+    "methods": [
+      {
+        "description": "Turns the screen on and unlocks it, held until this run ends; locks it again then unless lock_again is false.",
+        "errors": [
+          "NEEDS_SETUP",
+          "CAPABILITY_UNAVAILABLE"
+        ],
+        "name": "open",
+        "params": {
+          "lock_again": "bool?"
+        },
+        "requires": "device.unlock",
+        "returns": "{unlocked:bool}",
+        "risk": "high",
+        "timeoutMs": 20000
+      }
+    ],
+    "minSdk": 29,
+    "permissions": [
+      {
+        "id": "device.unlock",
+        "scope": {}
+      }
+    ],
+    "summary": "Opens the lock screen with the PIN the person saved in the app. The PIN itself is never passed to or from a task.",
+    "tiers": [
+      "T1"
     ]
   },
   {
