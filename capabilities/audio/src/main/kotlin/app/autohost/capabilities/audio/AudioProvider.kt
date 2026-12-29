@@ -28,6 +28,9 @@ class AudioProvider(private val system: System) : CapabilityProvider {
         fun setRingerMode(mode: String): Boolean
         fun dndState(): Pair<Boolean, Int> // (on, interruption filter)
         fun speak(text: String, language: String?, queue: Boolean): Boolean
+
+        /** Returns once the speech engine has finished starting, or after a short wait when it does not. S06-07. */
+        suspend fun awaitSpeechReady() {}
         fun vibrate(ms: Long): Boolean
         fun setTorch(on: Boolean): Boolean
         fun torchAvailable(): Boolean
@@ -100,6 +103,8 @@ class AudioProvider(private val system: System) : CapabilityProvider {
             }
             val language = (args["language"] as? JsonPrimitive)?.content
             val queue = (args["queue"] as? JsonPrimitive)?.content?.toBooleanStrictOrNull() ?: false
+            // A macro started by the clock may be the first thing this process does, while the engine is still starting.
+            system.awaitSpeechReady()
             if (!system.speak(text, language, queue)) {
                 Envelope.err(ErrorCode.CAPABILITY_UNAVAILABLE, "no TTS engine is available on this device")
             } else {

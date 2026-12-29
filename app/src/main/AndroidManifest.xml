@@ -335,5 +335,9 @@
         <intent>
             <action android:name="app.autohost.plugin.CAPABILITY_PROVIDER" />
         </intent>
+        <!-- S06-07: from Android 11 an app must say it uses a speech engine, or it cannot see one and `speak` fails. -->
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
     </queries>
 </manifest>
