@@ -98,7 +98,7 @@ COMMANDS = frozenset({
     "takeScreenshot", "notify", "runFlow", "runTask", "repeat", "retry", "log", "setResult", "nextRun",
     "ask", "defineVariables", "waitForNotification",
     "getClipboard", "setVolume", "setRinger", "flashlight", "clearNotifications",
-    "mediaKey", "wait",
+    "mediaKey", "wait", "wakeScreen", "unlockScreen", "lockScreen",
 })
 
 MAX_WAIT_MS = 3_600_000
@@ -474,6 +474,12 @@ def _v_set_ringer(body: dict, step: dict, where: str) -> None:
     _reject(body, {"mode"} | MODIFIER_KEYS, where)
 
 
+def _v_unlock_screen(body: dict, step: dict, where: str) -> None:
+    if "lockAgain" in body and not isinstance(body["lockAgain"], bool):
+        _die(f"{where}: lockAgain must be a boolean")
+    _reject(body, {"lockAgain"} | MODIFIER_KEYS, where)
+
+
 def _v_flashlight(body: dict, step: dict, where: str) -> None:
     if not isinstance(body.get("on"), bool):
         _die(f"{where}: on must be true or false")
@@ -657,6 +663,9 @@ _VALIDATORS = {
     "clearNotifications": _v_clear_notifications,
     "mediaKey": _v_media_key,
     "wait": _v_wait,
+    "wakeScreen": lambda body, step, where: _reject(body, MODIFIER_KEYS, where),
+    "unlockScreen": _v_unlock_screen,
+    "lockScreen": lambda body, step, where: _reject(body, MODIFIER_KEYS, where),
 }
 
 # Commands whose body IS a selector plus modifiers (the executor splits the two apart).
@@ -1545,6 +1554,19 @@ def _x_flashlight(step: dict, scope: Scope, ex: Exec, state: dict, label: str) -
     _call(ex, "device.audio", "flashlight", {"on": step["body"]["on"]}, label)
 
 
+def _x_wake_screen(step: dict, scope: Scope, ex: Exec, state: dict, label: str) -> None:
+    _call(ex, "device.screen", "wake", {}, label)
+
+
+def _x_unlock_screen(step: dict, scope: Scope, ex: Exec, state: dict, label: str) -> None:
+    _call(ex, "device.unlock", "open", {"lock_again": step["body"].get("lockAgain", True)}, label)
+
+
+def _x_lock_screen(step: dict, scope: Scope, ex: Exec, state: dict, label: str) -> None:
+    if _call(ex, "device.screen", "lock", {}, label).get("locked") is False:
+        raise StepFailure("CAPABILITY_UNAVAILABLE", "the phone did not lock", label=label)
+
+
 def _x_wait(step: dict, scope: Scope, ex: Exec, state: dict, label: str) -> None:
     ex.sleep(step["body"]["duration"] / 1000.0)
 
@@ -1790,4 +1812,7 @@ _EXECUTORS = {
     "clearNotifications": _x_clear_notifications,
     "mediaKey": _x_media_key,
     "wait": _x_wait,
+    "wakeScreen": _x_wake_screen,
+    "unlockScreen": _x_unlock_screen,
+    "lockScreen": _x_lock_screen,
 }

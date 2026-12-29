@@ -29,7 +29,7 @@ object FlowParser {
         "takeScreenshot", "notify", "runFlow", "runTask", "repeat", "retry", "log", "setResult", "nextRun",
         "ask", "defineVariables", "waitForNotification",
         "getClipboard", "setVolume", "setRinger", "flashlight", "clearNotifications",
-        "mediaKey", "wait",
+        "mediaKey", "wait", "wakeScreen", "unlockScreen", "lockScreen",
     )
 
     /** The longest one `wait` step may be: an hour. The run's own time limits still apply. */
@@ -274,6 +274,18 @@ object FlowParser {
         // fell into the selector-shaped `else` below and every `{"hideKeyboard": {}}` was refused as "needs a selector".
         "hideKeyboard" -> {
             reject(body, MODIFIER_KEYS, where)
+            Extras()
+        }
+        // S06-02: the screen itself. Only unlockScreen has an argument: whether to lock again when the run ends.
+        "wakeScreen", "lockScreen" -> {
+            reject(body, MODIFIER_KEYS, where)
+            Extras()
+        }
+        "unlockScreen" -> {
+            if (body["lockAgain"] != null && JsonValues.bool(body.getValue("lockAgain")) == null) {
+                die("$where: lockAgain must be a boolean")
+            }
+            reject(body, setOf("lockAgain") + MODIFIER_KEYS, where)
             Extras()
         }
         "waitUntil" -> {

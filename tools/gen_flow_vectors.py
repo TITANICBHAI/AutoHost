@@ -647,6 +647,29 @@ parse_error_case("parse_error_clear_notifications_needs_an_app", {
     "schema": 1, "steps": [{"clearNotifications": {}}],
 })
 
+# S06-02: the screen itself. unlockScreen never carries a PIN: the app holds it, and locks again unless told not to.
+run_case("screen_wake_unlock_and_lock", {
+    "schema": 1, "steps": [
+        {"wakeScreen": {}},
+        {"unlockScreen": {}},
+        {"unlockScreen": {"lockAgain": False}},
+        {"lockScreen": {}},
+    ],
+}, PRESS_DEVICE)
+
+run_case("unlock_without_a_saved_pin_fails_the_step", {
+    "schema": 1, "steps": [{"unlockScreen": {}}],
+}, {**PRESS_DEVICE,
+    "fail_first": {"device.unlock.open": [{"code": "NEEDS_SETUP", "message": "the phone has a lock and no PIN is saved"}]}})
+
+parse_error_case("parse_error_unlock_lock_again_is_not_a_boolean", {
+    "schema": 1, "steps": [{"unlockScreen": {"lockAgain": "no"}}],
+})
+
+parse_error_case("parse_error_wake_takes_nothing", {
+    "schema": 1, "steps": [{"wakeScreen": {"text": "x"}}],
+})
+
 # ---------------------------------------------------------------------------
 # K. media keys (INT-G2): one media button per step. The phone says the key was sent, not that a player reacted.
 # ---------------------------------------------------------------------------

@@ -71,6 +71,9 @@ internal object CommandExecutors {
         "clearNotifications" to ::clearNotifications,
         "mediaKey" to ::mediaKey,
         "wait" to ::pauseFor,
+        "wakeScreen" to ::wakeScreen,
+        "unlockScreen" to ::unlockScreen,
+        "lockScreen" to ::lockScreen,
     )
 
     suspend fun execute(step: app.autohost.core.model.FlowStep, scope: FlowScope, ex: FlowExec,
@@ -451,6 +454,25 @@ internal object CommandExecutors {
     private suspend fun flashlight(step: app.autohost.core.model.FlowStep, scope: FlowScope, ex: FlowExec, state: RunState, label: String) {
         val on = JsonValues.bool(body(step).getValue("on")) == true
         FlowInterpreter.call(ex, "device.audio", "flashlight", buildJsonObject { put("on", on) }, label)
+    }
+
+    /** S06-02: turns the screen on. It does not unlock. */
+    private suspend fun wakeScreen(step: app.autohost.core.model.FlowStep, scope: FlowScope, ex: FlowExec, state: RunState, label: String) {
+        FlowInterpreter.call(ex, "device.screen", "wake", buildJsonObject {}, label)
+    }
+
+    /** S06-02: asks the app to open the lock with the PIN saved there; the flow never holds the PIN. */
+    private suspend fun unlockScreen(step: app.autohost.core.model.FlowStep, scope: FlowScope, ex: FlowExec, state: RunState, label: String) {
+        val lockAgain = body(step)["lockAgain"]?.let { JsonValues.bool(it) } ?: true
+        FlowInterpreter.call(ex, "device.unlock", "open", buildJsonObject { put("lock_again", lockAgain) }, label)
+    }
+
+    private suspend fun lockScreen(step: app.autohost.core.model.FlowStep, scope: FlowScope, ex: FlowExec, state: RunState, label: String) {
+        val out = FlowInterpreter.call(ex, "device.screen", "lock", buildJsonObject {}, label)
+        // The phone answers that it did not lock (the accessibility service is off): that is a failed step, not a done one.
+        if ((out["locked"] as? JsonPrimitive)?.content == "false") {
+            throw FlowFailure("CAPABILITY_UNAVAILABLE", "the phone did not lock", false, null, label)
+        }
     }
 
     /** INT-G2: one media button (play/pause, next, ...). The phone answers that the key was sent, not that a player reacted. */
