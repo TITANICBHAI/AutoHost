@@ -59,6 +59,10 @@ object MacroCompiler {
     private const val MAX_WAIT_STEP_MS = 3_600_000L
     private const val MAX_PAUSE_MS = 60_000L
 
+    /** The audio capability's own limits for one step (S06-08). */
+    private const val MAX_SPEECH_CHARS = 4_000
+    private const val MAX_VIBRATE_STEP_MS = 10_000L
+
     /** The task manifest allows 1 to 1440 minutes (schemas/task.schema.json). */
     private const val MAX_TIMEOUT_MINUTES = 1440
 
@@ -264,6 +268,15 @@ object MacroCompiler {
                 }
                 is MacroStep.SetRinger -> if (step.mode !in MacroSteps.RINGER_MODES) problems += "$n needs a mode."
                 is MacroStep.Flashlight -> Unit
+                is MacroStep.Speak -> {
+                    if (step.text.isBlank()) problems += "$n needs the words to say."
+                    if (step.text.length > MAX_SPEECH_CHARS) problems += "$n: keep the words to $MAX_SPEECH_CHARS characters or fewer."
+                    checkText(n, step.text, known, problems)
+                }
+                is MacroStep.Vibrate -> {
+                    val ms = MacroSteps.millisOf(step.seconds)
+                    if (ms == null || ms !in 100..MAX_VIBRATE_STEP_MS) problems += "$n: vibrate for between 0.1 and 10 seconds."
+                }
                 is MacroStep.MediaKey -> if (step.key !in MacroSteps.MEDIA_KEYS) problems += "$n needs a button."
                 // INT-M1: the gestures.
                 is MacroStep.Swipe -> {
@@ -650,6 +663,10 @@ object MacroCompiler {
         is MacroStep.SetRinger -> buildJsonObject { putJsonObject("setRinger") { put("mode", s.mode) } }
         is MacroStep.Flashlight -> buildJsonObject { putJsonObject("flashlight") { put("on", s.on) } }
         is MacroStep.MediaKey -> buildJsonObject { putJsonObject("mediaKey") { put("key", s.key) } }
+        is MacroStep.Speak -> buildJsonObject { putJsonObject("speak") { put("text", expand(s.text, known)) } }
+        is MacroStep.Vibrate -> buildJsonObject {
+            putJsonObject("vibrate") { put("ms", requireNotNull(MacroSteps.millisOf(s.seconds))) } // checked by validate
+        }
         is MacroStep.ClearNotifications -> buildJsonObject { putJsonObject("clearNotifications") { put("package", s.pkg.trim()) } }
         // INT-M1. The points are written as shares of the screen, so the macro lands on the same place on any phone and after
         // the phone is turned. A spot is a swipe from a point to itself; a double tap is two of them, one after the other.
@@ -735,6 +752,7 @@ object MacroCompiler {
                 is MacroStep.CopyToClipboard -> clipboardWrite = true
                 is MacroStep.ReadClipboard -> clipboardRead = true
                 is MacroStep.SetVolume, is MacroStep.SetRinger, is MacroStep.Flashlight, is MacroStep.MediaKey -> audio = true
+                is MacroStep.Speak, is MacroStep.Vibrate -> audio = true
                 is MacroStep.ClearNotifications -> watched += it.pkg.trim() // the notifications grant lists the apps it may see
                 is MacroStep.Swipe -> {
                     ui += it.pkg.trim()

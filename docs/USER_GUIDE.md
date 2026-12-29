@@ -57,6 +57,8 @@ Settings, Unlock for timed runs (a PIN only, not a pattern, password or fingerpr
 the phone again when the macro ends. It works for a macro that runs at a time or after a delay, or when you press Run;
 a notification, the charger or the screen turning on cannot use your PIN. Anyone who can change or run such a macro can
 open your phone with it.
+**Say text out loud** reads your words with the phone's speech engine at the media volume, and **Vibrate** buzzes for
+0.1 to 10 seconds. The next step starts while the phone is still speaking.
 
 ## 4. Profiles, schedules and triggers
 

@@ -97,6 +97,8 @@ object MacroFile {
                 put("absent", step.absent)
             }
             is MacroStep.HideKeyboard -> { put("kind", "hide_keyboard"); put("pkg", step.pkg) }
+            is MacroStep.Speak -> { put("kind", "speak"); put("text", step.text) }
+            is MacroStep.Vibrate -> { put("kind", "vibrate"); put("seconds", step.seconds) }
             is MacroStep.WakeScreen -> put("kind", "wake_screen")
             is MacroStep.UnlockPhone -> { put("kind", "unlock_phone"); put("lock_again", step.lockAgain) }
             is MacroStep.LockPhone -> put("kind", "lock_phone")
@@ -146,6 +148,8 @@ object MacroFile {
         "clear_field" -> MacroStep.ClearField(o.text("pkg"), o.text("field"), readFind(o), o.number("find_seconds"))
         "check" -> MacroStep.Check(o.text("pkg"), o.text("text"), readFind(o), o.flag("absent"))
         "hide_keyboard" -> MacroStep.HideKeyboard(o.text("pkg"))
+        "speak" -> MacroStep.Speak(o.text("text"))
+        "vibrate" -> MacroStep.Vibrate(o.text("seconds"))
         "wake_screen" -> MacroStep.WakeScreen
         "unlock_phone" -> MacroStep.UnlockPhone(o.flag("lock_again"))
         "lock_phone" -> MacroStep.LockPhone

@@ -167,6 +167,7 @@ class MacroEditorJourneyTest {
     private val music = listOf("Play, pause or skip")
     private val gestures = listOf("Swipe", "Tap a spot on the screen")
     private val theLock = listOf("Wake the screen", "Unlock the phone", "Lock the phone")
+    private val soundAndBuzz = listOf("Say text out loud", "Vibrate")
 
     /** The text field whose label is [label] holds [value]. */
     private fun fieldShows(label: String, value: String) = at("field [$label] shows [$value]") {
@@ -177,7 +178,7 @@ class MacroEditorJourneyTest {
 
     @Test fun `every kind of step the menu offers is added by one of the tests of this block`() {
         val covered = firstSix + readRunFinish + speaking + byTheScreen + moreScreen + links + waiting + phoneControls + music +
-            gestures + theLock
+            gestures + theLock + soundAndBuzz
         assertEquals(covered.size, covered.toSet().size)
         assertEquals(MacroSteps.menu().map { it.label }.toSet(), covered.toSet())
     }
@@ -272,6 +273,13 @@ class MacroEditorJourneyTest {
         waitForText("Lock again when the macro ends")
         waitForText("Locks the phone now.", substring = true)
         assertFalse("no package names for ordinary people", shown("package", substring = true))
+    }
+
+    @Test fun `the say and vibrate steps can be added and draw their fields`() = withEditor {
+        for (label in soundAndBuzz) addStep(label)
+        waitForText("What to say")
+        waitForText("still speaking", substring = true)
+        waitForText("Vibrate for (seconds)")
     }
 
     @Test fun `the swipe and tap a spot steps can be added and draw their fields`() = withEditor {

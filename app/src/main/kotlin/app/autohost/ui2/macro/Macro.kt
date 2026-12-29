@@ -384,6 +384,12 @@ sealed interface MacroStep {
     /** Hide the on-screen keyboard when it is showing (the phone does it with the Back key; nothing happens when it is hidden). INT-N3b. */
     data class HideKeyboard(val pkg: String) : MacroStep { override val label get() = "Hide the keyboard" }
 
+    /** Read [text] aloud (it can use {name} values) with the phone's speech engine. S06-08. */
+    data class Speak(val text: String) : MacroStep { override val label get() = "Say text out loud" }
+
+    /** Buzz for [seconds], 0.1 to 10, kept the way the person typed it. S06-08. */
+    data class Vibrate(val seconds: String = "0.5") : MacroStep { override val label get() = "Vibrate" }
+
     /** Turn the screen on; the lock stays as it is. S06-04. */
     data object WakeScreen : MacroStep { override val label get() = "Wake the screen" }
 
@@ -569,8 +575,9 @@ object MacroSteps {
             MacroStep.SetRinger(),
             MacroStep.Flashlight(),
             MacroStep.MediaKey(),
+            MacroStep.Vibrate(),
         ),
-        "Messages and log" to listOf(MacroStep.Notify("", ""), MacroStep.Ask("", ""), MacroStep.Log("")),
+        "Messages and log" to listOf(MacroStep.Notify("", ""), MacroStep.Ask("", ""), MacroStep.Speak(""), MacroStep.Log("")),
         "Other tasks and results" to listOf(MacroStep.RunTask("", emptyList(), 60, ""), MacroStep.Finish("DONE", emptyList())),
     )
 
@@ -600,6 +607,7 @@ object MacroSteps {
         is MacroStep.CopyToClipboard, is MacroStep.ReadClipboard, is MacroStep.SetVolume, is MacroStep.SetRinger,
         is MacroStep.Flashlight, is MacroStep.MediaKey, is MacroStep.Wait -> null
         is MacroStep.WakeScreen, is MacroStep.UnlockPhone, is MacroStep.LockPhone -> null
+        is MacroStep.Speak, is MacroStep.Vibrate -> null
     }
 
     /**
@@ -627,6 +635,7 @@ object MacroSteps {
         is MacroStep.CopyToClipboard, is MacroStep.ReadClipboard, is MacroStep.SetVolume, is MacroStep.SetRinger,
         is MacroStep.Flashlight, is MacroStep.MediaKey, is MacroStep.Wait -> step
         is MacroStep.WakeScreen, is MacroStep.UnlockPhone, is MacroStep.LockPhone -> step
+        is MacroStep.Speak, is MacroStep.Vibrate -> step
     }
 
     /** What a step's find options are before anyone changes them: a field label matches part of the words, the others all of them. */

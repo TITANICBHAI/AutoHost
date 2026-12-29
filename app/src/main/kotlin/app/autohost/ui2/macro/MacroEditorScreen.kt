@@ -521,6 +521,18 @@ private fun StepFields(
             app(step.pkg) { onChange(step.copy(pkg = it)) }
             Text("Does nothing when the keyboard is already hidden.", style = MaterialTheme.typography.bodySmall)
         }
+        is MacroStep.Speak -> {
+            field("What to say", step.text) { onChange(step.copy(text = it)) }
+            Text(
+                "Your phone's speech engine says it, at the media volume. Use {name} to say a value an earlier step kept. " +
+                    "The next step starts while it is still speaking.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+        is MacroStep.Vibrate -> {
+            field("Vibrate for (seconds)", step.seconds) { onChange(step.copy(seconds = it)) }
+            Text("From 0.1 to 10 seconds.", style = MaterialTheme.typography.bodySmall)
+        }
         // S06-04: the lock. None of these names an app.
         is MacroStep.WakeScreen -> Text(
             "Turns the screen on. The lock stays as it is.",
