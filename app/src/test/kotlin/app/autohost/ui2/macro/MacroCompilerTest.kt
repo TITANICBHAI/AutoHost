@@ -504,7 +504,7 @@ class MacroCompilerTest {
 
     @Test fun `lock steps compile to their commands, ask for their grants and open the app only after unlocking`() {
         val steps = listOf(MacroStep.UnlockPhone(lockAgain = false), MacroStep.Tap(video, "Create"), MacroStep.LockPhone)
-        val c = ok(Macro("Night", "daily", mapOf("time" to "07:30"), steps, pauseSeconds = "0"))
+        val c = ok(Macro("Night", "daily", mapOf("time" to "07:30"), steps, pauseSeconds = "0", openFirst = true))
 
         val doc = FlowParser.parse(c.flowJson)
         assertEquals(listOf("unlockScreen", "launchApp", "tapOn", "lockScreen"), doc.steps.map { it.command })

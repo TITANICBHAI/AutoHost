@@ -166,6 +166,7 @@ class MacroEditorJourneyTest {
     )
     private val music = listOf("Play, pause or skip")
     private val gestures = listOf("Swipe", "Tap a spot on the screen")
+    private val theLock = listOf("Wake the screen", "Unlock the phone", "Lock the phone")
 
     /** The text field whose label is [label] holds [value]. */
     private fun fieldShows(label: String, value: String) = at("field [$label] shows [$value]") {
@@ -175,7 +176,8 @@ class MacroEditorJourneyTest {
     }
 
     @Test fun `every kind of step the menu offers is added by one of the tests of this block`() {
-        val covered = (firstSix + readRunFinish + speaking + byTheScreen + moreScreen + links + waiting + phoneControls + music + gestures)
+        val covered = firstSix + readRunFinish + speaking + byTheScreen + moreScreen + links + waiting + phoneControls + music +
+            gestures + theLock
         assertEquals(covered.size, covered.toSet().size)
         assertEquals(MacroSteps.menu().map { it.label }.toSet(), covered.toSet())
     }
@@ -260,6 +262,15 @@ class MacroEditorJourneyTest {
         waitForText("Mode: Vibrate only")
         waitForText("Do not disturb access", substring = true)
         waitForText("Flashlight: Turn it on")
+        assertFalse("no package names for ordinary people", shown("package", substring = true))
+    }
+
+    @Test fun `the wake, unlock and lock steps can be added and say what they need`() = withEditor {
+        for (label in theLock) addStep(label)
+        waitForText("The lock stays as it is.", substring = true)
+        waitForText("Unlock for timed runs", substring = true)
+        waitForText("Lock again when the macro ends")
+        waitForText("Locks the phone now.", substring = true)
         assertFalse("no package names for ordinary people", shown("package", substring = true))
     }
 
