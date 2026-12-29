@@ -1,4 +1,4 @@
-# CI digest - run 192 - branch work/s06-wake-unlock - commit 8234e45
+# CI digest - run 193 - branch work/s06-wake-unlock - commit 71bbe58
 tests step outcome: success
 
 ## Verdict: GREEN - 2734 tests ran, 0 failed, 0 Kotlin compile errors, 0 failed Gradle tasks, 4 modules with no results
@@ -40,24 +40,24 @@ tests step outcome: success
 - runtime/js: 41 / 0 / 0
 
 ## Where the time went (finished tasks only; a task stopped by the timeout leaves no timings)
-- app: 110 s of test time
+- app: 105 s of test time
 - core/llm: 32 s of test time
 - capabilities/browser: 20 s of test time
 - capabilities/shell: 4 s of test time
 - capabilities/notifications: 3 s of test time
 - slowest: 30.0 s HttpUrlConnectionEngineTest.given a hung server when the call is cancelled then it returns within about a second [core/llm]
-- slowest: 18.8 s ScreenshotsTest.the key screens on a small screen with large system text are photographed [app]
-- slowest: 15.1 s AddTaskDialogJourneyTest.Add a task opens a pop-up with three ways to add one and Close shuts it [app]
+- slowest: 23.3 s ScreenshotsTest.the key screens on a small screen with large system text are photographed [app]
+- slowest: 12.4 s AddTaskDialogJourneyTest.Add a task opens a pop-up with three ways to add one and Close shuts it [app]
 - slowest: 10.1 s CdpBrowserProviderTest.navigate forwards through the shell then evaluates the page [capabilities/browser]
 - slowest: 10.0 s CdpBrowserProviderTest.close removes the forward [capabilities/browser]
-- slowest: 9.7 s ScreenSizeTest.turned on its side the two swap [app]
 - slowest: 9.3 s ScreenshotsTest.the key screens of a returning person on a phone sized screen are photographed [app]
+- slowest: 8.3 s ScreenSizeTest.turned on its side the two swap [app]
 - slowest: 3.0 s UnlockProviderTest.a lock that does not open says why [app]
 
 ## Calls an older phone's Android does not have (lint NewApi)
 - No issues found.
 
-## Style baseline (report only): 27774 ktlint/detekt findings
+## Style baseline (report only): 27818 ktlint/detekt findings
 - plugin-sdk/src/main/java/app/autohost/plugin/PluginCapabilityService.kt:37:1 Class body should not start with blank line
 - plugin-sdk/src/main/java/app/autohost/plugin/PluginCapabilityService.kt:47:27 Newline expected after opening parenthesis
 - plugin-sdk/src/main/java/app/autohost/plugin/PluginCapabilityService.kt:47:47 Parameter should start on a newline
