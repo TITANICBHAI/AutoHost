@@ -1,5 +1,5 @@
-# APK build - run 350 - branch work/s06-wake-unlock - commit 50a78e6
+# APK build - run 351 - branch work/s07-owner-fixes - commit ea766a1
 
 ## Verdict: BUILT - app-core-py-debug.apk is 103M
 
-sha256 c3bc6bb40f06aedfca359b35fd8781ec0687144e19359388f7bc5c83008d257e
+sha256 20ccdf643e671b6512f85409c99abf88c0270d26320e6979778929ea9247865c
