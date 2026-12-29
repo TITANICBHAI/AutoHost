@@ -1,16 +1,7 @@
-# CI digest - run 195 - branch work/s06-wake-unlock - commit f59c3e9
-tests step outcome: failure
+# CI digest - run 196 - branch work/s06-wake-unlock - commit 528560c
+tests step outcome: success
 
-## Verdict: RED - 2742 tests ran, 3 failed, 0 Kotlin compile errors, 2 failed Gradle tasks, 4 modules with no results
-
-## Failed Gradle tasks
-- :app:testCorePyDebugUnitTest
-- :app:testCoreLiteDebugUnitTest
-
-## Failing tests (first 40 of 3)
-- [app] MacroEditorJourneyTest.every kind of step the menu offers is added by one of the tests of this block - java.lang.AssertionError: expected:<[Open app, Open a web link, Wait for text, Wait, Wait for a notification, Wake the screen, Unlock the phone, Lock the phone, Check the screen, Tap a button, Press and hold, Tap a spot…
-- [app] MacroCompilerTest.lock steps compile to their commands, ask for their grants and open the app only after unlocking - java.lang.AssertionError: expected:<[unlockScreen, launchApp, tapOn, lockScreen]> but was:<[unlockScreen, tapOn, lockScreen]>
-- [app] MacroCompilerTest.lock steps compile to their commands, ask for their grants and open the app only after unlocking - java.lang.AssertionError: expected:<[unlockScreen, launchApp, tapOn, lockScreen]> but was:<[unlockScreen, tapOn, lockScreen]>
+## Verdict: GREEN - 2743 tests ran, 0 failed, 0 Kotlin compile errors, 0 failed Gradle tasks, 4 modules with no results
 
 ## Modules that produced no test results (compile error, timeout, or no tests)
 - runtime/api
@@ -19,7 +10,7 @@ tests step outcome: failure
 - testing/fixture-app
 
 ## Per module (tests / failed / skipped)
-- app: 1154 / 3 / 0
+- app: 1155 / 0 / 0
 - capabilities/a11y: 140 / 0 / 0
 - capabilities/app: 35 / 0 / 0
 - capabilities/audio: 11 / 0 / 0
@@ -49,41 +40,41 @@ tests step outcome: failure
 - runtime/js: 41 / 0 / 0
 
 ## Where the time went (finished tasks only; a task stopped by the timeout leaves no timings)
-- app: 144 s of test time
+- app: 103 s of test time
 - core/llm: 32 s of test time
 - capabilities/browser: 20 s of test time
 - capabilities/notifications: 3 s of test time
 - core/model: 2 s of test time
 - slowest: 30.0 s HttpUrlConnectionEngineTest.given a hung server when the call is cancelled then it returns within about a second [core/llm]
-- slowest: 21.5 s ScreenshotsTest.the key screens on a small screen with large system text are photographed [app]
-- slowest: 21.4 s ScreenshotsTest.the key screens of a returning person on a phone sized screen are photographed [app]
-- slowest: 18.8 s AddTaskDialogJourneyTest.Add a task opens a pop-up with three ways to add one and Close shuts it [app]
-- slowest: 10.5 s ScreenSizeTest.turned on its side the two swap [app]
+- slowest: 18.8 s ScreenshotsTest.the key screens on a small screen with large system text are photographed [app]
+- slowest: 13.0 s AddTaskDialogJourneyTest.Add a task opens a pop-up with three ways to add one and Close shuts it [app]
 - slowest: 10.1 s CdpBrowserProviderTest.navigate forwards through the shell then evaluates the page [capabilities/browser]
 - slowest: 10.0 s CdpBrowserProviderTest.close removes the forward [capabilities/browser]
-- slowest: 3.5 s ScreenshotsTest.the main screens in dark mode are photographed [app]
+- slowest: 9.3 s ScreenshotsTest.the key screens of a returning person on a phone sized screen are photographed [app]
+- slowest: 8.0 s ScreenSizeTest.turned on its side the two swap [app]
+- slowest: 3.1 s ScreenshotsTest.the app walked on a phone sized screen is photographed [app]
 
 ## Calls an older phone's Android does not have (lint NewApi)
 - No issues found.
 
-## Style baseline (report only): 27895 ktlint/detekt findings
-- app/src/androidTest/kotlin/app/autohost/PythonRunEndToEndTest.kt:6:1 Unused import
-- app/src/androidTest/kotlin/app/autohost/PythonRunEndToEndTest.kt:11:1 Unused import
-- app/src/androidTest/kotlin/app/autohost/PythonRunEndToEndTest.kt:12:1 Unused import
-- app/src/androidTest/kotlin/app/autohost/PythonRunEndToEndTest.kt:32:1 Class body should not start with blank line
-- app/src/androidTest/kotlin/app/autohost/PythonRunEndToEndTest.kt:35:32 Newline expected after opening parenthesis
-- app/src/androidTest/kotlin/app/autohost/PythonRunEndToEndTest.kt:35:48 Parameter should start on a newline
-- app/src/androidTest/kotlin/app/autohost/PythonRunEndToEndTest.kt:35:62 Newline expected before closing parenthesis
-- app/src/androidTest/kotlin/app/autohost/PythonRunEndToEndTest.kt:54:61 A multiline expression should start on a new line
-- app/src/androidTest/kotlin/app/autohost/PythonRunEndToEndTest.kt:54:61 Newline expected before expression body
-- app/src/androidTest/kotlin/app/autohost/PythonRunEndToEndTest.kt:56:24 A multiline expression should start on a new line
-- app/src/androidTest/kotlin/app/autohost/PythonRunEndToEndTest.kt:66:1 Exceeded max line length (120) (cannot be auto-corrected)
-- app/src/androidTest/kotlin/app/autohost/PythonRunEndToEndTest.kt:68:22 A multiline expression should start on a new line
-- app/src/androidTest/kotlin/app/autohost/PythonRunEndToEndTest.kt:91:65 A multiline expression should start on a new line
-- app/src/androidTest/kotlin/app/autohost/PythonRunEndToEndTest.kt:91:65 Newline expected before expression body
-- app/src/androidTest/kotlin/app/autohost/PythonRunEndToEndTest.kt:93:24 A multiline expression should start on a new line
-- app/src/androidTest/kotlin/app/autohost/PythonRunEndToEndTest.kt:100:1 Exceeded max line length (120) (cannot be auto-corrected)
-- app/src/androidTest/kotlin/app/autohost/PythonRunEndToEndTest.kt:102:22 A multiline expression should start on a new line
-- app/src/androidTest/kotlin/app/autohost/PythonRunEndToEndTest.kt:123:39 Newline expected after opening parenthesis
-- app/src/androidTest/kotlin/app/autohost/PythonRunEndToEndTest.kt:123:56 Parameter should start on a newline
-- app/src/androidTest/kotlin/app/autohost/PythonRunEndToEndTest.kt:123:71 Parameter should start on a newline
+## Style baseline (report only): 27898 ktlint/detekt findings
+- capabilities/app/src/main/kotlin/app/autohost/capabilities/app/AppManagePolicy.kt:9:1 Class body should not start with blank line
+- capabilities/app/src/main/kotlin/app/autohost/capabilities/app/AppManagePolicy.kt:13:58 A multiline expression should start on a new line
+- capabilities/app/src/main/kotlin/app/autohost/capabilities/app/AppManagePolicy.kt:13:58 Newline expected before expression body
+- capabilities/app/src/main/kotlin/app/autohost/capabilities/app/AppManagePolicy.kt:20:48 A multiline expression should start on a new line
+- capabilities/app/src/main/kotlin/app/autohost/capabilities/app/AppManagePolicy.kt:20:48 Newline expected before expression body
+- capabilities/app/src/main/kotlin/app/autohost/capabilities/app/AppManagePolicy.kt:27:49 A multiline expression should start on a new line
+- capabilities/app/src/main/kotlin/app/autohost/capabilities/app/AppManagePolicy.kt:27:49 Newline expected before expression body
+- capabilities/app/src/main/kotlin/app/autohost/capabilities/app/AppManageProvider.kt:3:1 Imports must be ordered in lexicographic order without any empty lines in-between with "java", "javax", "kotlin"
+- capabilities/app/src/main/kotlin/app/autohost/capabilities/app/AppManageProvider.kt:43:1 Class body should not start with blank line
+- capabilities/app/src/main/kotlin/app/autohost/capabilities/app/AppManageProvider.kt:54:1 Exceeded max line length (120) (cannot be auto-corrected)
+- capabilities/app/src/main/kotlin/app/autohost/capabilities/app/AppManageProvider.kt:54:80 Unnecessary long whitespace
+- capabilities/app/src/main/kotlin/app/autohost/capabilities/app/AppManageProvider.kt:61:32 Newline expected after opening parenthesis
+- capabilities/app/src/main/kotlin/app/autohost/capabilities/app/AppManageProvider.kt:61:48 Parameter should start on a newline
+- capabilities/app/src/main/kotlin/app/autohost/capabilities/app/AppManageProvider.kt:61:64 Newline expected before closing parenthesis
+- capabilities/app/src/main/kotlin/app/autohost/capabilities/app/AppManageProvider.kt:61:76 First line of body expression fits on same line as function signature
+- capabilities/app/src/main/kotlin/app/autohost/capabilities/app/AppManageProvider.kt:64:33 Newline expected after opening parenthesis
+- capabilities/app/src/main/kotlin/app/autohost/capabilities/app/AppManageProvider.kt:64:51 Parameter should start on a newline
+- capabilities/app/src/main/kotlin/app/autohost/capabilities/app/AppManageProvider.kt:64:67 Parameter should start on a newline
+- capabilities/app/src/main/kotlin/app/autohost/capabilities/app/AppManageProvider.kt:64:83 Newline expected before closing parenthesis
+- capabilities/app/src/main/kotlin/app/autohost/capabilities/app/AppManageProvider.kt:84:1 Exceeded max line length (120) (cannot be auto-corrected)
