@@ -246,16 +246,24 @@ fun MacroEditorScreen(graph: AppGraph, devRoot: File?, onDone: (taskId: String?)
         Box {
             OutlinedButton(onClick = { stepMenu = true }) { Text("+ Add step") }
             DropdownMenu(expanded = stepMenu, onDismissRequest = { stepMenu = false }) {
-                MacroSteps.menu().forEach { s ->
-                    DropdownMenuItem(
-                        text = { Text(s.label) },
-                        onClick = {
-                            // A new step starts with the app the last step used, so the person types it once.
-                            val pkg = MacroSteps.lastPackage(steps)
-                            steps.add(if (pkg.isNotBlank()) MacroSteps.withPackage(s, pkg) else s)
-                            stepMenu = false
-                        },
+                MacroSteps.menuGroups().forEach { (heading, offered) ->
+                    Text(
+                        heading,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.primary,
                     )
+                    offered.forEach { s ->
+                        DropdownMenuItem(
+                            text = { Text(s.label) },
+                            onClick = {
+                                // A new step starts with the app the last step used, so the person types it once.
+                                val pkg = MacroSteps.lastPackage(steps)
+                                steps.add(if (pkg.isNotBlank()) MacroSteps.withPackage(s, pkg) else s)
+                                stepMenu = false
+                            },
+                        )
+                    }
                 }
             }
         }

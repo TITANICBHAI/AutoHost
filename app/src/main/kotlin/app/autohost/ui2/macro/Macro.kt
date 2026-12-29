@@ -543,41 +543,39 @@ object MacroSteps {
         else -> key
     }
 
-    /** The steps the editor offers, in menu order, each with its starting values. */
-    fun menu(): List<MacroStep> = listOf(
-        MacroStep.OpenApp(""),
-        MacroStep.OpenLink(""),
-        MacroStep.WaitFor("", "", 10),
-        MacroStep.Wait(),
-        MacroStep.WaitNotification(""),
-        MacroStep.WakeScreen,
-        MacroStep.UnlockPhone(),
-        MacroStep.LockPhone,
-        MacroStep.Check("", ""),
-        MacroStep.Tap("", ""),
-        MacroStep.LongPress("", ""),
-        MacroStep.TapSpot(""),
-        MacroStep.TypeText("", "", ""),
-        MacroStep.ClearField("", ""),
-        MacroStep.Scroll("", "down"),
-        MacroStep.Swipe(""),
-        MacroStep.ScrollTo("", ""),
-        MacroStep.PressKey("", "back"),
-        MacroStep.HideKeyboard(""),
-        MacroStep.ReadText("", "", ""),
-        MacroStep.CopyToClipboard(""),
-        MacroStep.ReadClipboard(""),
-        MacroStep.ClearNotifications(""),
-        MacroStep.SetVolume(),
-        MacroStep.SetRinger(),
-        MacroStep.Flashlight(),
-        MacroStep.MediaKey(),
-        MacroStep.RunTask("", emptyList(), 60, ""),
-        MacroStep.Finish("DONE", emptyList()),
-        MacroStep.Notify("", ""),
-        MacroStep.Ask("", ""),
-        MacroStep.Log(""),
+    /** The steps the editor offers, under the headings it shows them by, each with its starting values. */
+    fun menuGroups(): List<Pair<String, List<MacroStep>>> = listOf(
+        "Apps and links" to listOf(MacroStep.OpenApp(""), MacroStep.OpenLink("")),
+        "Waiting" to listOf(MacroStep.WaitFor("", "", 10), MacroStep.Wait(), MacroStep.WaitNotification("")),
+        "Touching the screen" to listOf(
+            MacroStep.Tap("", ""),
+            MacroStep.LongPress("", ""),
+            MacroStep.TapSpot(""),
+            MacroStep.TypeText("", "", ""),
+            MacroStep.ClearField("", ""),
+            MacroStep.Scroll("", "down"),
+            MacroStep.Swipe(""),
+            MacroStep.ScrollTo("", ""),
+            MacroStep.PressKey("", "back"),
+            MacroStep.HideKeyboard(""),
+        ),
+        "Reading the screen" to listOf(MacroStep.Check("", ""), MacroStep.ReadText("", "", "")),
+        "Screen lock" to listOf(MacroStep.WakeScreen, MacroStep.UnlockPhone(), MacroStep.LockPhone),
+        "Phone controls" to listOf(
+            MacroStep.CopyToClipboard(""),
+            MacroStep.ReadClipboard(""),
+            MacroStep.ClearNotifications(""),
+            MacroStep.SetVolume(),
+            MacroStep.SetRinger(),
+            MacroStep.Flashlight(),
+            MacroStep.MediaKey(),
+        ),
+        "Messages and log" to listOf(MacroStep.Notify("", ""), MacroStep.Ask("", ""), MacroStep.Log("")),
+        "Other tasks and results" to listOf(MacroStep.RunTask("", emptyList(), 60, ""), MacroStep.Finish("DONE", emptyList())),
     )
+
+    /** Every step the editor offers, in menu order. */
+    fun menu(): List<MacroStep> = menuGroups().flatMap { it.second }
 
     /** The app a step names, or null when the step does not name one. */
     fun packageOf(step: MacroStep): String? = when (step) {

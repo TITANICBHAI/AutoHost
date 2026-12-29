@@ -530,6 +530,10 @@ class MacroCompilerTest {
         val menu = MacroSteps.menu()
         assertEquals(32, menu.map { it.javaClass }.toSet().size)
         assertEquals(menu.size, menu.map { it.label }.toSet().size)
+        // a heading that reads like a step would be two things to tap with one name
+        val headings = MacroSteps.menuGroups().map { it.first }
+        assertEquals(headings.size, headings.toSet().size)
+        assertTrue(headings.none { heading -> menu.any { it.label == heading } })
         listOf(
             MacroStep.LongPress("", ""), MacroStep.ScrollTo("", ""), MacroStep.ClearField("", ""), MacroStep.Check("", ""),
             MacroStep.HideKeyboard(""), MacroStep.WaitNotification(""), MacroStep.ClearNotifications(""),
