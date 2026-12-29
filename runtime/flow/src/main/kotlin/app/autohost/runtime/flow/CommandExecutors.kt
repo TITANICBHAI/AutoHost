@@ -32,6 +32,9 @@ internal object CommandExecutors {
     /** INT-G1: one clearNotifications step dismisses at most this many, so a phone with a flooded shade cannot keep a run busy. */
     private const val MAX_CLEARED = 100
 
+    /** S06-06: how long `vibrate` buzzes when the step does not say. */
+    private const val DEFAULT_VIBRATE_MS = 500
+
     private val registry: Map<String, CommandExecutor> = mapOf(
         "launchApp" to ::launchApp,
         "stopApp" to ::stopApp,
@@ -74,6 +77,8 @@ internal object CommandExecutors {
         "wakeScreen" to ::wakeScreen,
         "unlockScreen" to ::unlockScreen,
         "lockScreen" to ::lockScreen,
+        "speak" to ::speak,
+        "vibrate" to ::vibrate,
     )
 
     suspend fun execute(step: app.autohost.core.model.FlowStep, scope: FlowScope, ex: FlowExec,
@@ -472,6 +477,20 @@ internal object CommandExecutors {
         // The phone answers that it did not lock (the accessibility service is off): that is a failed step, not a done one.
         if ((out["locked"] as? JsonPrimitive)?.content == "false") {
             throw FlowFailure("CAPABILITY_UNAVAILABLE", "the phone did not lock", false, null, label)
+        }
+    }
+
+    /** S06-06: reads the text aloud. The phone answers that it queued it, not that anyone heard it. */
+    private suspend fun speak(step: app.autohost.core.model.FlowStep, scope: FlowScope, ex: FlowExec, state: RunState, label: String) {
+        val text = argString(step, "text", scope, label)
+        FlowInterpreter.call(ex, "device.audio", "speak", buildJsonObject { put("text", text) }, label)
+    }
+
+    private suspend fun vibrate(step: app.autohost.core.model.FlowStep, scope: FlowScope, ex: FlowExec, state: RunState, label: String) {
+        val ms = body(step)["ms"]?.let { JsonValues.int(it) } ?: DEFAULT_VIBRATE_MS
+        val out = FlowInterpreter.call(ex, "device.audio", "vibrate", buildJsonObject { put("ms", ms) }, label)
+        if ((out["vibrated"] as? JsonPrimitive)?.content == "false") {
+            throw FlowFailure("CAPABILITY_UNAVAILABLE", "the phone did not vibrate", false, null, label)
         }
     }
 
