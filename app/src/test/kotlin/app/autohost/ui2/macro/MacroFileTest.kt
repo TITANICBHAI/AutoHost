@@ -38,6 +38,7 @@ class MacroFileTest {
         MacroStep.LockPhone,
         MacroStep.Speak("Done {total}"),
         MacroStep.Vibrate("1.5"),
+        MacroStep.PressEnter("p"),
         MacroStep.CopyToClipboard("x"),
         MacroStep.ReadClipboard("clip"),
         MacroStep.SetVolume("ring", 30),
@@ -64,7 +65,7 @@ class MacroFileTest {
 
     @Test
     fun `given every kind of step when written and read then nothing changes`() {
-        assertEquals(34, everyStep.map { it::class }.toSet().size)
+        assertEquals(35, everyStep.map { it::class }.toSet().size)
         assertEquals(macro, MacroFile.read(MacroFile.write(macro)))
     }
 

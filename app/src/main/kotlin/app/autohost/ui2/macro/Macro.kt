@@ -455,6 +455,12 @@ sealed interface MacroStep {
     data class PressKey(val pkg: String, val key: String) : MacroStep { override val label get() = "Press a key" }
 
     /**
+     * The keyboard's Enter (search, send, go, done) in the box that has the focus. "Press a key" can do it too, but people
+     * did not find it there. S07-02.
+     */
+    data class PressEnter(val pkg: String) : MacroStep { override val label get() = "Press Enter on the keyboard" }
+
+    /**
      * Start another task (a macro or a script) and wait up to [waitSeconds] for it. [inputs] are handed to it; its answer
      * is kept under [into] when that is not blank, and can be used in later steps as {into.code} or {into.data.name}.
      */
@@ -558,6 +564,7 @@ object MacroSteps {
             MacroStep.LongPress("", ""),
             MacroStep.TapSpot(""),
             MacroStep.TypeText("", "", ""),
+            MacroStep.PressEnter(""),
             MacroStep.ClearField("", ""),
             MacroStep.Scroll("", "down"),
             MacroStep.Swipe(""),
@@ -593,6 +600,7 @@ object MacroSteps {
         is MacroStep.TypeText -> step.pkg
         is MacroStep.Scroll -> step.pkg
         is MacroStep.PressKey -> step.pkg
+        is MacroStep.PressEnter -> step.pkg
         is MacroStep.ReadText -> step.pkg
         is MacroStep.LongPress -> step.pkg
         is MacroStep.ScrollTo -> step.pkg
@@ -621,6 +629,7 @@ object MacroSteps {
         is MacroStep.TypeText -> step.copy(pkg = pkg)
         is MacroStep.Scroll -> step.copy(pkg = pkg)
         is MacroStep.PressKey -> step.copy(pkg = pkg)
+        is MacroStep.PressEnter -> step.copy(pkg = pkg)
         is MacroStep.ReadText -> step.copy(pkg = pkg)
         is MacroStep.LongPress -> step.copy(pkg = pkg, backup = step.backup.takeIf { pkg == step.pkg })
         is MacroStep.ScrollTo -> step.copy(pkg = pkg)

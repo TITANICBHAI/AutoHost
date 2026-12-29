@@ -215,6 +215,7 @@ object MacroCompiler {
                     if (!PACKAGE.matches(step.pkg)) problems += "$n needs an app: choose one from the list."
                     if (step.key !in MacroSteps.KEYS) problems += "$n needs a key."
                 }
+                is MacroStep.PressEnter -> if (!PACKAGE.matches(step.pkg)) problems += "$n needs an app: choose one from the list."
                 is MacroStep.LongPress -> {
                     if (!PACKAGE.matches(step.pkg)) problems += "$n needs an app: choose one from the list."
                     checkFind(n, step, step.text, step.find, problems)
@@ -616,6 +617,7 @@ object MacroCompiler {
         }
         is MacroStep.Scroll -> buildJsonObject { putJsonObject("scroll") { put("direction", s.direction) } }
         is MacroStep.PressKey -> buildJsonObject { putJsonObject("pressKey") { put("key", s.key) } }
+        is MacroStep.PressEnter -> buildJsonObject { putJsonObject("pressKey") { put("key", "enter") } }
         // INT-N3b. The phone side runs these through the accessibility nodes: long_click, scroll_until (its own swipes need no
         // allow_coordinates), set_text with an empty text, a look at the screen for assertVisible / assertNotVisible, and
         // hide_keyboard (the Back key, only while the keyboard shows).
@@ -787,6 +789,10 @@ object MacroCompiler {
                 is MacroStep.PressKey -> {
                     ui += it.pkg.trim()
                     if (it.key != "back") systemKeys = true
+                }
+                is MacroStep.PressEnter -> {
+                    ui += it.pkg.trim()
+                    systemKeys = true
                 }
                 is MacroStep.RunTask -> {
                     tasks += it.task.trim()

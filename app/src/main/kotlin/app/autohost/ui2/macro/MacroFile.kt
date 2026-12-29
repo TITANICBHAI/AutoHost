@@ -119,6 +119,7 @@ object MacroFile {
                 put("hold_millis", step.holdMillis)
             }
             is MacroStep.PressKey -> { put("kind", "press_key"); put("pkg", step.pkg); put("key", step.key) }
+            is MacroStep.PressEnter -> { put("kind", "press_enter"); put("pkg", step.pkg) }
             is MacroStep.RunTask -> {
                 put("kind", "run_task"); put("task", step.task); put("inputs", named(step.inputs))
                 put("wait_seconds", step.waitSeconds); put("into", step.into)
@@ -164,6 +165,7 @@ object MacroFile {
         "swipe" -> MacroStep.Swipe(o.text("pkg"), readSpot(o, "from"), readSpot(o, "to"), o.number("millis"))
         "tap_spot" -> MacroStep.TapSpot(o.text("pkg"), readSpot(o, "at"), o.text("how"), o.number("hold_millis"))
         "press_key" -> MacroStep.PressKey(o.text("pkg"), o.text("key"))
+        "press_enter" -> MacroStep.PressEnter(o.text("pkg"))
         "run_task" -> MacroStep.RunTask(
             o.text("task"), readNamed(o.getValue("inputs").jsonArray), o.number("wait_seconds"), o.text("into"),
         )

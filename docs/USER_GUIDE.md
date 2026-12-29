@@ -45,7 +45,8 @@ dev folder (`/sdcard/Android/data/app.autohost/files/dev/<task>/`), and the **re
 taps, holds or double taps one place. Both use shares of the screen, so they land in the same place when the phone is turned.
 Steps that tap, press and hold, type or clear wait for their button or field: 10 seconds, unless you change it on the step (0
 looks once). **Type text** fills the field you name; leave the name blank to fill the box you just tapped. It clicks
-the box first, so you do not need a tap step before it.
+the box first, so you do not need a tap step before it. **Press Enter on the keyboard** then searches or sends (Android 11
+or newer).
 When you pick the button of a tap or press-and-hold step from the screen, its position is saved too: if the button is not
 found in time and its app is in front, that position is tapped (the step shows this and lets you turn it off; steps set to
 be skipped when missing never do it). Something with no name at all can be picked by its position alone.

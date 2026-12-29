@@ -528,6 +528,14 @@ class MacroCompilerTest {
         assertEquals(listOf("device.audio"), grants(c).map { it.id })
     }
 
+    @Test fun `press Enter compiles to the enter key and asks for the right to press keys`() {
+        val c = ok(macroOf(MacroStep.PressEnter(video)).copy(pauseSeconds = "0"))
+
+        assertEquals("enter", flowStep(c, 0, "pressKey")["key"]!!.jsonPrimitive.content)
+        val act = grants(c).single { it.id == "device.ui.act" }
+        assertEquals("true", act.scope!!["allow_global"]!!.jsonPrimitive.content)
+    }
+
     @Test fun `say needs words and vibrate a sensible time`() {
         val macro = macroOf(MacroStep.Speak("  "), MacroStep.Vibrate("11"))
 
@@ -550,7 +558,7 @@ class MacroCompilerTest {
 
     @Test fun `the step menu offers every kind of step once and a new step can start with the last app`() {
         val menu = MacroSteps.menu()
-        assertEquals(34, menu.map { it.javaClass }.toSet().size)
+        assertEquals(35, menu.map { it.javaClass }.toSet().size)
         assertEquals(menu.size, menu.map { it.label }.toSet().size)
         // a heading that reads like a step would be two things to tap with one name
         val headings = MacroSteps.menuGroups().map { it.first }

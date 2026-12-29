@@ -461,6 +461,14 @@ private fun StepFields(
             app(step.pkg) { onChange(step.copy(pkg = it)) }
             Choice("Key", step.key, MacroSteps.KEYS.map { it to MacroSteps.keyLabel(it) }) { onChange(step.copy(key = it)) }
         }
+        is MacroStep.PressEnter -> {
+            app(step.pkg) { onChange(step.copy(pkg = it)) }
+            Text(
+                "Presses Enter (search, send, go or done) in the box you are typing in. Put it after Type text. " +
+                    "Needs Android 11 or newer.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
         is MacroStep.ReadText -> {
             app(step.pkg) { onChange(step.copy(pkg = it)) }
             field(FindLabels.target(step, step.find.by), step.target) { onChange(step.copy(target = it)) }
