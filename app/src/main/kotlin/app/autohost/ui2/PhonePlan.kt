@@ -54,12 +54,16 @@ data class PhonePlan(
                     Readiness.Toggle.KEYBOARD -> {
                         // INT-K2: switched on first (Android's keyboard list), then chosen (its switcher).
                         val on = live.keyboardEnabled || live.keyboardSelected
+                        val choose = on && !live.keyboardBorrowable
                         SetupStep(
-                            t, if (on) "Choose the AutoHost keyboard" else "Turn on the AutoHost keyboard",
-                            if (on) {
-                                "Lets tasks type text reliably and use the clipboard in the background. It has no keys of its own; its bar has a button back to your keyboard."
-                            } else {
-                                "Lets tasks type text reliably and use the clipboard in the background. Switch it on in Android's keyboard list first, then come back and choose it."
+                            t, if (choose) "Choose the AutoHost keyboard" else "Turn on the AutoHost keyboard",
+                            when {
+                                live.keyboardBorrowable ->
+                                    "Lets tasks use the clipboard in the background. Switch it on in Android's keyboard list and keep your own keyboard: AutoHost borrows it for a moment."
+                                on ->
+                                    "Lets tasks type text reliably and use the clipboard in the background. It has no keys of its own; its bar has a button back to your keyboard."
+                                else ->
+                                    "Lets tasks type text reliably and use the clipboard in the background. Switch it on in Android's keyboard list first, then come back and choose it."
                             },
                             "SELECT_IME", n,
                         )

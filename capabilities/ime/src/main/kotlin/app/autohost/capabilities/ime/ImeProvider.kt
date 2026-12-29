@@ -18,14 +18,15 @@ import kotlinx.serialization.json.put
  *
  * Secret rule: committed secret text is never logged and never echoed in results (AGENTS.md §3.6).
  */
-class ImeProvider : CapabilityProvider {
+class ImeProvider(private val loan: KeyboardLoan? = null) : CapabilityProvider {
 
     override val capabilityId: String = "device.ime"
     override val providerId: String = "ime.autohost"
     override val tier: String = "T0"
 
     override fun availability(env: DeviceEnv): Availability =
-        if (ImeBridge.connected && ImeBridge.isSelected()) {
+        // S07-03: the loan knows which keyboard is in use; a keyboard service that is still alive is not proof of that.
+        if (loan?.available() ?: (ImeBridge.connected && ImeBridge.isSelected())) {
             Availability.Available
         } else {
             Availability.NeedsSetup(reason = ImeSelector.SETUP_REASON, fixAction = ImeSelector.FIX_ACTION)
@@ -34,11 +35,14 @@ class ImeProvider : CapabilityProvider {
     override fun permissionFor(method: String, args: JsonObject): String? = "device.ime"
 
     override suspend fun invoke(ctx: CallContext, method: String, args: JsonObject): Envelope = when (method) {
-        "commit_text" -> commitText(args)
-        "clipboard_get" -> clipboardGet()
-        "clipboard_set" -> clipboardSet(args)
+        "commit_text" -> withKeyboard { commitText(args) }
+        "clipboard_get" -> withKeyboard { clipboardGet() }
+        "clipboard_set" -> withKeyboard { clipboardSet(args) }
         else -> Envelope.err(ErrorCode.INVALID_ARGS, "unknown device.ime method '$method'")
     }
+
+    /** S07-03: borrows the keyboard when the person uses their own; without a loan the call runs as it is. */
+    private fun withKeyboard(job: () -> Envelope): Envelope = if (loan == null) job() else loan.use(job) ?: needsSetup()
 
     private fun commitText(args: JsonObject): Envelope {
         val text = args["text"]?.let { it as? JsonPrimitive }?.content

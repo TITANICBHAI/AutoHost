@@ -65,6 +65,15 @@ class GetStartedTest {
         assertEquals("SELECT_IME", on.action)
     }
 
+    @Test fun `where AutoHost can borrow the keyboard, switching it on finishes the step`() {
+        val off = GetStarted.steps(LiveAccess(keyboardBorrowable = true), SetupFacts()).single { it.id == StepId.KEYBOARD }
+        assertEquals("Turn on", off.button)
+        assertFalse(off.done)
+        val on = GetStarted.steps(LiveAccess(keyboardEnabled = true, keyboardBorrowable = true), SetupFacts()).single { it.id == StepId.KEYBOARD }
+        assertTrue(on.title.startsWith("Turn on"))
+        assertTrue(on.done)
+    }
+
     @Test fun `choosing the keyboard finishes its step`() {
         val chosen = GetStarted.steps(LiveAccess(keyboardSelected = true), SetupFacts()).single { it.id == StepId.KEYBOARD }
         assertTrue(chosen.done)

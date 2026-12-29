@@ -900,6 +900,11 @@ class AppGraph(val application: Application) {
     private val a11yReader = SimpleA11yReader({ A11yBridge.service.value }, clock)
     private val a11yRegistry = NodeRegistry(clock)
     private val a11yReadGate = ReadGate(clock, ReadGatePolicy())
+    /** S07-03: AutoHost's keyboard is borrowed for typing and clipboard jobs and given back (Android 11 and newer). */
+    private val keyboardLoan = app.autohost.capabilities.ime.KeyboardLoan(
+        PhoneKeyboards(application, app.autohost.capabilities.a11y.KeyboardSwitch({ A11yBridge.service.value })),
+        ready = { ImeBridge.connected },
+    )
     private val a11yProvider = A11yUiProvider(
         reader = a11yReader,
         registry = a11yRegistry,
@@ -908,12 +913,14 @@ class AppGraph(val application: Application) {
         clock = clock,
         readGate = a11yReadGate,
         imeBackend = object : app.autohost.capabilities.a11y.TextEntryBackend {
-            override fun available(): Boolean = ImeBridge.isSelected()
-            override fun commit(text: String, clearFirst: Boolean): String = ImeBridge.commitText(text, clearFirst, secret = false).outcome
+            override fun available(): Boolean = keyboardLoan.available()
+            override fun commit(text: String, clearFirst: Boolean): String =
+                keyboardLoan.use { ImeBridge.commitText(text, clearFirst, secret = false).outcome }
+                    ?: app.autohost.capabilities.ime.TextInputResult.COMMIT_OUTCOME_UNKNOWN
         },
         clipboard = object : app.autohost.capabilities.a11y.ClipboardAccess {
-            override fun set(text: String): Boolean = ImeBridge.clipboardSet(text)
-            override fun clear(): Boolean = ImeBridge.clipboardSet("")
+            override fun set(text: String): Boolean = keyboardLoan.use { ImeBridge.clipboardSet(text) } == true
+            override fun clear(): Boolean = keyboardLoan.use { ImeBridge.clipboardSet("") } == true
         },
         changeEvents = A11yBridge.windowChanges,
     )
@@ -933,7 +940,7 @@ class AppGraph(val application: Application) {
         },
         stopUi = A11yAppStopUi(),
     )
-    private val imeProvider = ImeProvider()
+    private val imeProvider = ImeProvider(keyboardLoan)
     private val screenProvider = ScreenProvider()
     /** INT-V3: where every screenshot provider writes its files. The agent's picture reader reads (and deletes) only from here. */
     private val screenshotFolder = File(File(application.filesDir, "runs"), "pending")

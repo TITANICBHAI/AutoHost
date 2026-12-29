@@ -36,6 +36,7 @@ object LiveAccessReader {
             notificationAccessOn = env.notificationListenerConnected,
             keyboardSelected = keyboard == ImeSetup.State.CHOSEN,
             keyboardEnabled = ImeSetup.isOn(keyboard),
+            keyboardBorrowable = android.os.Build.VERSION.SDK_INT >= 30,
             advancedLive = graph.shellTransportStatuses().any { it.second == "live" },
             secureSettingsGranted = env.writeSecureSettings,
             unsafeSwitchesOn = switchesOn,

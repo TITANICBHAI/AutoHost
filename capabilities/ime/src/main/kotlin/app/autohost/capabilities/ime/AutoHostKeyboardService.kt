@@ -27,6 +27,12 @@ class AutoHostKeyboardService : InputMethodService() {
     private var sessionToken: String? = null
     private var editorInfo: EditorInfo? = null
 
+    override fun onCreate() {
+        super.onCreate()
+        // S07-03: a borrowed keyboard must answer for the clipboard even when no box is focused to start an input.
+        ImeBridge.connect(this)
+    }
+
     override fun onCreateInputView(): View {
         val density = resources.displayMetrics.density
         fun px(dp: Int): Int = (dp * density).toInt()

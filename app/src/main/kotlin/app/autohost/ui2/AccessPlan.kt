@@ -79,7 +79,12 @@ data class LiveAccess(
     val batteryExempt: Boolean = false,
     /** INT-K2: the AutoHost keyboard is switched on in the system's keyboard list (it may or may not be the one in use). */
     val keyboardEnabled: Boolean = false,
-)
+    /** S07-03: on Android 11 and newer AutoHost borrows its keyboard itself, so switching it on is enough. */
+    val keyboardBorrowable: Boolean = false,
+) {
+    /** A task that needs AutoHost's keyboard can have it. */
+    val keyboardReady: Boolean get() = keyboardSelected || (keyboardBorrowable && keyboardEnabled)
+}
 
 /** The answer shown next to a feature: ready, will ask, needs one setup step, or needs the optional advanced access. */
 enum class Verdict { READY, ASKS_ON_USE, NEEDS_SETUP, NEEDS_SWITCH, NEEDS_ADVANCED }
@@ -102,7 +107,7 @@ object Readiness {
             val on = when (toggleFor(cap.capabilityId)) {
                 Toggle.ACCESSIBILITY -> live.accessibilityOn
                 Toggle.NOTIFICATION_ACCESS -> live.notificationAccessOn
-                Toggle.KEYBOARD -> live.keyboardSelected
+                Toggle.KEYBOARD -> live.keyboardReady
             }
             if (on) Verdict.READY else Verdict.NEEDS_SETUP
         }

@@ -47,6 +47,9 @@ Steps that tap, press and hold, type or clear wait for their button or field: 10
 looks once). **Type text** fills the field you name; leave the name blank to fill the box you just tapped. It clicks
 the box first, so you do not need a tap step before it. **Press Enter on the keyboard** then searches or sends (Android 11
 or newer).
+You can keep your own keyboard. AutoHost types into most boxes without one, and needs its keyboard only for boxes that
+refuse that and for the clipboard: switch **AutoHost Keyboard** on once in Android's keyboard list. On Android 11 or newer
+(with accessibility on) AutoHost borrows it for a moment and switches back; on Android 10 choose it before such a task runs.
 When you pick the button of a tap or press-and-hold step from the screen, its position is saved too: if the button is not
 found in time and its app is in front, that position is tapped (the step shows this and lets you turn it off; steps set to
 be skipped when missing never do it). Something with no name at all can be picked by its position alone.

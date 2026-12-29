@@ -44,13 +44,16 @@ object GetStarted {
         // first asks for that and then for the choice. The action is the same; the fix button picks the right screen.
         GetStartedStep(
             StepId.KEYBOARD,
-            if (keyboardOn(live)) "Choose the AutoHost keyboard" else "Turn on the AutoHost keyboard",
-            if (keyboardOn(live)) {
-                "Only needed for tasks that type text or use the clipboard in the background. It has no keys of its own: to type yourself, tap Switch keyboard on its bar."
-            } else {
-                "Only needed for tasks that type text or use the clipboard in the background. Android needs it switched on in its keyboard list first: switch AutoHost Keyboard on, come back, then choose it."
+            if (mustChoose(live)) "Choose the AutoHost keyboard" else "Turn on the AutoHost keyboard",
+            when {
+                live.keyboardBorrowable ->
+                    "Only needed for tasks that read the clipboard, or type into boxes that refuse the usual way. Switch AutoHost Keyboard on in Android's list and keep using your own keyboard: AutoHost borrows it for a moment and gives yours back."
+                keyboardOn(live) ->
+                    "Only needed for tasks that type text or use the clipboard in the background. It has no keys of its own: to type yourself, tap Switch keyboard on its bar."
+                else ->
+                    "Only needed for tasks that type text or use the clipboard in the background. Android needs it switched on in its keyboard list first: switch AutoHost Keyboard on, come back, then choose it."
             },
-            Level.OPTIONAL, live.keyboardSelected, "SELECT_IME", if (keyboardOn(live)) "Choose" else "Turn on",
+            Level.OPTIONAL, live.keyboardReady, "SELECT_IME", if (mustChoose(live)) "Choose" else "Turn on",
         ),
         GetStartedStep(
             StepId.AI_MODEL, "Add an AI model (your own key)",
@@ -66,6 +69,9 @@ object GetStarted {
 
     /** True once the keyboard is switched on in Android's keyboard list, whether or not it is the one in use. */
     private fun keyboardOn(live: LiveAccess): Boolean = live.keyboardEnabled || live.keyboardSelected
+
+    /** Before Android 11 the person has to choose the keyboard too (S07-03). */
+    private fun mustChoose(live: LiveAccess): Boolean = keyboardOn(live) && !live.keyboardBorrowable
 
     fun requiredLeft(steps: List<GetStartedStep>): Int = steps.count { it.level == Level.REQUIRED && !it.done }
 
