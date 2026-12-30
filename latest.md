@@ -1,4 +1,4 @@
-# CI digest - run 203 - branch work/s07-owner-fixes - commit da72381
+# CI digest - run 204 - branch work/s07-owner-fixes - commit bc9a522
 tests step outcome: success
 
 ## Verdict: GREEN - 2777 tests ran, 0 failed, 0 Kotlin compile errors, 0 failed Gradle tasks, 4 modules with no results
@@ -51,7 +51,7 @@ tests step outcome: success
 - slowest: 11.5 s AddTaskDialogJourneyTest.Add a task opens a pop-up with three ways to add one and Close shuts it [app]
 - slowest: 10.2 s CdpBrowserProviderTest.navigate forwards through the shell then evaluates the page [capabilities/browser]
 - slowest: 10.0 s CdpBrowserProviderTest.close removes the forward [capabilities/browser]
-- slowest: 6.7 s ScreenSizeTest.turned on its side the two swap [app]
+- slowest: 7.2 s ScreenSizeTest.turned on its side the two swap [app]
 - slowest: 3.0 s UnlockProviderTest.a lock that does not open says why [app]
 
 ## Calls an older phone's Android does not have (lint NewApi)
