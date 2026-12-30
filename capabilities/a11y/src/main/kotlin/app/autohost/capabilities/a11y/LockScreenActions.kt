@@ -24,12 +24,14 @@ object LockScreenActions {
 
     /**
      * Types [pin] on the lock screen's keypad and confirms it. Keys are pressed only in the system's own window, never another
-     * app's, and only when all ten digit keys are there. False, with nothing pressed, when there is no such keypad.
+     * app's, and only when all ten digit keys are there. False, with nothing pressed, when there is no such keypad or the SIM
+     * card is the one asking.
      */
     fun typePin(pin: String): Boolean {
         val service = A11yBridge.service.value ?: return false
         val roots = (listOfNotNull(service.rootInActiveWindow) + service.windows.mapNotNull { it.root })
             .filter { it.packageName?.toString() == SYSTEM_UI }
+        if (roots.any { root -> LockScreenPolicy.asksForTheSim { byId(root, it) != null } }) return false
         for (root in roots) {
             val keys = ('0'..'9').associateWith { digitKey(root, it) }
             if (keys.values.any { it == null }) continue
