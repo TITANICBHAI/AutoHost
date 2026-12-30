@@ -61,7 +61,9 @@ fun MacroEditorScreen(graph: AppGraph, devRoot: File?, onDone: (taskId: String?)
     var name by remember { mutableStateOf(start?.name.orEmpty()) }
     var whenId by remember { mutableStateOf(start?.whenId ?: WhenKinds.all.first().id) }
     val whenValues = remember { mutableStateMapOf<String, String>().apply { start?.let { putAll(it.whenValues) } } }
-    val steps = remember { mutableStateListOf<MacroStep>().apply { start?.let { addAll(it.steps) } } }
+    // each row is a step with what to do if it fails, so Up and Remove move both
+    val rows = remember { mutableStateListOf<StepRow>().apply { start?.let { addAll(StepRows.of(it)) } } }
+    val steps = StepRows.steps(rows)
     val inputs = remember { mutableStateListOf<NamedValue>().apply { start?.let { addAll(it.inputs) } } }
     // INT-M1i: steps run back to back get ahead of the app, so rest a second
     var pause by remember { mutableStateOf(start?.pauseSeconds ?: "1") }
@@ -93,9 +95,9 @@ fun MacroEditorScreen(graph: AppGraph, devRoot: File?, onDone: (taskId: String?)
     DisposableEffect(Unit) { onDispose { markers.cancel() } }
     LaunchedEffect(placed) {
         val spots = placed ?: return@LaunchedEffect
-        val updated = TapMethods.placed(steps.toList(), placingFor, spots)
-        steps.clear()
-        steps.addAll(updated)
+        val updated = StepRows.placed(rows.toList(), placingFor, spots)
+        rows.clear()
+        rows.addAll(updated)
         placingFor = -1
         markers.consume()
     }
@@ -118,11 +120,11 @@ fun MacroEditorScreen(graph: AppGraph, devRoot: File?, onDone: (taskId: String?)
                 val found = chosen.picked
                 if (found != null) {
                     val named = MacroSteps.withTarget(current, found.value, found.find)
-                    steps[step] = MacroSteps.withBackup(named, chosen.spot)
+                    rows[step] = rows[step].copy(step = MacroSteps.withBackup(named, chosen.spot))
                 } else if (chosen.spot != null) {
                     // nothing names it: the step becomes a spot step, which has no place for the note, so say it here
                     val how = if (current is MacroStep.LongPress) "hold" else "tap"
-                    steps[step] = MacroStep.TapSpot(MacroSteps.packageOf(current).orEmpty(), at = chosen.spot, how = how)
+                    rows[step] = rows[step].copy(step = MacroStep.TapSpot(MacroSteps.packageOf(current).orEmpty(), at = chosen.spot, how = how))
                     android.widget.Toast.makeText(context, chosen.state.note, android.widget.Toast.LENGTH_LONG).show()
                 }
             },
@@ -232,13 +234,16 @@ fun MacroEditorScreen(graph: AppGraph, devRoot: File?, onDone: (taskId: String?)
                         },
                     ) { changed ->
                         pick = PickFlow.edited(peek, pick, i, MacroSteps.packageOf(changed) != MacroSteps.packageOf(step))
-                        steps[i] = changed
+                        rows[i] = rows[i].copy(step = changed)
+                    }
+                    if (StepRows.canHandleFailure(step)) {
+                        OnFailFields(step, rows[i].onFail) { rows[i] = rows[i].copy(onFail = it) }
                     }
                     Row {
                         if (i > 0) {
-                            TextButton(onClick = { pick = PickFlow.cancel(peek); stopPlacing(); val s = steps.removeAt(i); steps.add(i - 1, s) }) { Text("Up") }
+                            TextButton(onClick = { pick = PickFlow.cancel(peek); stopPlacing(); val row = rows.removeAt(i); rows.add(i - 1, row) }) { Text("Up") }
                         }
-                        TextButton(onClick = { pick = PickFlow.cancel(peek); stopPlacing(); steps.removeAt(i) }) { Text("Remove") }
+                        TextButton(onClick = { pick = PickFlow.cancel(peek); stopPlacing(); rows.removeAt(i) }) { Text("Remove") }
                     }
                 }
             }
@@ -259,7 +264,7 @@ fun MacroEditorScreen(graph: AppGraph, devRoot: File?, onDone: (taskId: String?)
                             onClick = {
                                 // A new step starts with the app the last step used, so the person types it once.
                                 val pkg = MacroSteps.lastPackage(steps)
-                                steps.add(if (pkg.isNotBlank()) MacroSteps.withPackage(s, pkg) else s)
+                                rows.add(StepRow(if (pkg.isNotBlank()) MacroSteps.withPackage(s, pkg) else s))
                                 stepMenu = false
                             },
                         )
@@ -277,7 +282,7 @@ fun MacroEditorScreen(graph: AppGraph, devRoot: File?, onDone: (taskId: String?)
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(enabled = !saving, onClick = {
-                val macro = Macro(name, whenId, whenValues.toMap(), steps.toList(), inputs.toList(), pause, openFirst)
+                val macro = Macro(name, whenId, whenValues.toMap(), steps, inputs.toList(), pause, openFirst, StepRows.onFail(rows))
                 val now = System.currentTimeMillis()
                 when (val result = MacroCompiler.compile(macro, now, editing?.taskId)) {
                     is MacroResult.Invalid -> problems = result.problems
@@ -729,6 +734,29 @@ private fun FindMore(
             modifier = Modifier.fillMaxWidth(),
         )
         extra()
+    }
+}
+
+/** How often the step is tried, and whether the macro goes on when it still fails. */
+@Composable
+private fun OnFailFields(step: MacroStep, onFail: OnFail, onChange: (OnFail) -> Unit) {
+    var menu by remember { mutableStateOf(false) }
+    Box {
+        TextButton(onClick = { menu = true }) {
+            Text(if (onFail.tries <= 1) "If it fails: try once" else "If it fails: try up to ${onFail.tries} times")
+        }
+        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            StepRows.TRY_CHOICES.forEach { tries ->
+                DropdownMenuItem(
+                    text = { Text(if (tries == 1) "Try once" else "Try up to $tries times") },
+                    onClick = { onChange(onFail.copy(tries = tries)); menu = false },
+                )
+            }
+        }
+    }
+    // some steps already have a switch of their own for this, under More ways to find it
+    if (!StepRows.hasOwnSkipSwitch(step)) {
+        Toggle("Carry on if it still fails", onFail.carryOn) { onChange(onFail.copy(carryOn = it)) }
     }
 }
 

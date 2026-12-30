@@ -6,6 +6,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
@@ -69,6 +70,9 @@ object MacroCompiler {
     /** How long an app that was just opened gets before a step that cannot look for anything first. */
     private const val OPEN_SETTLE_MS = 2_000L
 
+    /** The rest between two tries of one step. */
+    private const val RETRY_PAUSE_MS = 1_000L
+
     private fun openedFirst(macro: Macro): String? = if (macro.openFirst) MacroSteps.appToOpenFirst(macro.steps) else null
 
     /** True when the app opened first needs [OPEN_SETTLE_MS] because the first screen step acts blind. */
@@ -131,6 +135,7 @@ object MacroCompiler {
         val kind = WhenKinds.byId(macro.whenId)
         if (kind == null) problems += "Pick when it should run." else problems += validateWhen(kind, macro.whenValues)
         if (macro.steps.isEmpty()) problems += "Add at least one step."
+        if (macro.onFail.any { it.tries !in 1..StepRows.MAX_TRIES }) problems += "A step can be tried 1 to ${StepRows.MAX_TRIES} times."
         if (macro.pauseSeconds.isNotBlank()) {
             val ms = MacroSteps.millisOf(macro.pauseSeconds)
             if (ms == null || ms > MAX_PAUSE_MS) problems += "The pause between steps is 0 to 60 seconds."
@@ -475,7 +480,7 @@ object MacroCompiler {
                     add(step(MacroStep.OpenApp(first), known))
                     if (needsSettle(macro)) add(waitStep(OPEN_SETTLE_MS))
                 }
-                add(step(s, known))
+                add(withFailure(step(s, known), StepRows.onFailOf(macro, i)))
                 if (s is MacroStep.RunTask && s.into.isNotBlank()) known += s.into.trim()
                 if (s is MacroStep.ReadText) known += s.into.trim()
                 if (s is MacroStep.ReadClipboard) known += s.into.trim()
@@ -488,6 +493,40 @@ object MacroCompiler {
         i > 0 && steps[i] !is MacroStep.Wait && steps[i - 1] !is MacroStep.Wait
 
     private fun pauseMs(macro: Macro): Long = MacroSteps.millisOf(macro.pauseSeconds) ?: 0L
+
+    /**
+     * The compiled step with its failure setting. Carrying on marks the step `optional`. Several tries wrap it in `retry`, and
+     * then the wrapper is what may be skipped: a skipped first try inside it would look like success and end the tries.
+     */
+    private fun withFailure(compiled: JsonElement, onFail: OnFail): JsonElement {
+        if (onFail == OnFail()) return compiled
+        val (command, body) = compiled.jsonObject.entries.single()
+        val fields = body.jsonObject
+        if (onFail.tries <= 1) {
+            return buildJsonObject { put(command, JsonObject(fields + ("optional" to JsonPrimitive(true)))) }
+        }
+        val skip = onFail.carryOn || fields["optional"] == JsonPrimitive(true)
+        return buildJsonObject {
+            putJsonObject("retry") {
+                put("times", onFail.tries - 1)
+                put("backoff_ms", RETRY_PAUSE_MS)
+                put("anyFailure", true)
+                putJsonArray("steps") { add(buildJsonObject { put(command, JsonObject(fields - "optional")) }) }
+                if (skip) put("optional", true)
+            }
+        }
+    }
+
+    /** How long one try of [step] can wait inside a broker call, in seconds (notification waits are counted apart). */
+    private fun waitOf(step: MacroStep): Int = when (step) {
+        is MacroStep.Tap -> step.findSeconds
+        is MacroStep.LongPress -> step.findSeconds
+        is MacroStep.TypeText -> step.findSeconds
+        is MacroStep.ClearField -> step.findSeconds
+        is MacroStep.WaitFor -> step.seconds
+        is MacroStep.RunTask -> step.waitSeconds
+        else -> 0
+    }
 
     // S06-04: an app cannot be brought up over the lock, so "open the app first" comes after the last step that wakes or
     // unlocks the phone before anything touches the screen.
@@ -801,6 +840,18 @@ object MacroCompiler {
                 is MacroStep.Finish -> Unit
                 is MacroStep.WakeScreen, is MacroStep.LockPhone -> screenControl = true
                 is MacroStep.UnlockPhone -> unlock = true
+            }
+        }
+        // every extra try waits again, after the pause between tries
+        macro.steps.forEachIndexed { i, s ->
+            val extra = StepRows.onFailOf(macro, i).tries - 1
+            if (extra > 0) {
+                val pause = (RETRY_PAUSE_MS / 1000).toInt()
+                if (s is MacroStep.WaitNotification) {
+                    notificationWait += extra * (s.seconds + pause)
+                } else {
+                    waitTotal += extra * (waitOf(s) + pause)
+                }
             }
         }
         openedFirst(macro)?.let { launch += it.trim() }

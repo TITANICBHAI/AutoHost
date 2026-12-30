@@ -27,7 +27,7 @@ object MacroFile {
         put("name", macro.name)
         put("when", macro.whenId)
         put("when_values", buildJsonObject { macro.whenValues.forEach { (key, value) -> put(key, value) } })
-        put("steps", buildJsonArray { macro.steps.forEach { add(step(it)) } })
+        put("steps", buildJsonArray { macro.steps.forEachIndexed { i, s -> add(withFailure(step(s), macro.onFail.getOrNull(i))) } })
         put("inputs", named(macro.inputs))
         put("pause", macro.pauseSeconds)
         put("open_first", macro.openFirst)
@@ -39,11 +39,14 @@ object MacroFile {
         require(root.number("version") == VERSION)
         val whenId = root.text("when")
         requireNotNull(WhenKinds.byId(whenId))
+        val steps = root.getValue("steps").jsonArray.map { it.jsonObject }
+        val onFail = steps.map { readFailure(it) }
         Macro(
             name = root.text("name"),
             whenId = whenId,
             whenValues = root.getValue("when_values").jsonObject.mapValues { it.value.jsonPrimitive.content },
-            steps = root.getValue("steps").jsonArray.map { readStep(it.jsonObject) },
+            steps = steps.map { readStep(it) },
+            onFail = onFail.takeIf { list -> list.any { it != OnFail() } }.orEmpty(),
             inputs = readNamed(root.getValue("inputs").jsonArray),
             pauseSeconds = root.text("pause"),
             // a macro saved before this choice existed opens its app first, like a new one
@@ -172,6 +175,17 @@ object MacroFile {
         "finish" -> MacroStep.Finish(o.text("code"), readNamed(o.getValue("values").jsonArray))
         else -> throw IllegalArgumentException("unknown step")
     }
+
+    /** The step's failure setting, written only when it is not the default. */
+    private fun withFailure(step: JsonObject, onFail: OnFail?): JsonObject {
+        if (onFail == null || onFail == OnFail()) return step
+        return JsonObject(step + mapOf("tries" to JsonPrimitive(onFail.tries), "carry_on" to JsonPrimitive(onFail.carryOn)))
+    }
+
+    private fun readFailure(o: JsonObject): OnFail = OnFail(
+        tries = if (o.containsKey("tries")) o.number("tries") else 1,
+        carryOn = o.containsKey("carry_on") && o.flag("carry_on"),
+    )
 
     private fun find(find: FindOptions): JsonObject = buildJsonObject {
         put("by", find.by.name)

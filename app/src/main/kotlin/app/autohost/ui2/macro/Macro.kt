@@ -711,7 +711,7 @@ object MacroSteps {
  * [inputs] are values something else can pass when it starts the macro (each with a default); steps use them as {name}.
  * [pauseSeconds] is how long to rest between two steps (blank or 0 for no rest; a Wait step sets its own time). INT-M1i.
  * With [openFirst] the app the first screen step acts on is opened before the steps (see [MacroSteps.appToOpenFirst]); the
- * editor has it on unless the person turns it off.
+ * editor has it on unless the person turns it off. [onFail] is empty, or holds one setting for each step in [steps].
  */
 data class Macro(
     val name: String,
@@ -721,4 +721,5 @@ data class Macro(
     val inputs: List<NamedValue> = emptyList(),
     val pauseSeconds: String = "",
     val openFirst: Boolean = false,
+    val onFail: List<OnFail> = emptyList(),
 )

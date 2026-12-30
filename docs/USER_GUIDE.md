@@ -62,6 +62,9 @@ A macro can also start on chosen weekdays at a time, when the battery charges up
 there), when the screen turns off, when the phone switches to mobile data, or when the internet goes away.
 A **Wait** step rests for the time you type (0.5 is half a second), and **Pause between steps** rests between all the others
 (1 second in a new macro; 0 for none). During a long wait the screen can switch off, and then screen steps fail.
+Each step can say what happens when it fails: **try up to** 2, 3, 5 or 10 times, and **carry on if it still fails** (otherwise
+the macro stops). Trying again waits a second and repeats the step, so think twice before using it on a step that sends
+something. Unlocking is never tried again.
 **Wake the screen**, **Unlock the phone** and **Lock the phone** handle the lock. Unlocking uses the PIN or password you saved under
 Settings, Unlock for timed runs (not a pattern or a fingerprint; a password needs Android 11 or newer on most phones),
 tries it once, and by default locks the phone again when the macro ends. It works for a macro that runs at a time or after a delay, or when you press Run;
