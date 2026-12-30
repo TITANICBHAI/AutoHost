@@ -500,9 +500,12 @@ object FlowParser {
                 requireInt(body, "backoff_ms", where, minimum = 0)
                 backoff = JsonValues.int(body.getValue("backoff_ms")).toLong()
             }
+            if (body["anyFailure"] != null && JsonValues.bool(body.getValue("anyFailure")) == null) {
+                die("$where: anyFailure must be a boolean")
+            }
             val nested = body["steps"] as? JsonArray
             if (nested == null || nested.isEmpty()) die("$where: retry needs a non-empty steps list")
-            reject(body, setOf("times", "backoff_ms", "steps") + MODIFIER_KEYS, where)
+            reject(body, setOf("times", "backoff_ms", "anyFailure", "steps") + MODIFIER_KEYS, where)
             Extras(nestedSteps = parseSteps(nested, "$where: retry steps"), times = JsonValues.int(body.getValue("times")), backoffMs = backoff)
         }
         else -> { // selector-shaped commands: waitFor, assertVisible, assertNotVisible, scrollUntilVisible

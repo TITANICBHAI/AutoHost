@@ -213,6 +213,41 @@ class FlowInterpreterTest {
         assertEquals(0, broker.sleeps.size)
     }
 
+    @Test fun `retry with anyFailure tries a terminal failure again`() = kotlinx.coroutines.runBlocking {
+        val broker = StubBroker(
+            handlers = mapOf(("device.app" to "launch") to { _ -> buildJsonObject { } }),
+            failFirst = mapOf(
+                ("device.app" to "launch") to mutableListOf(BrokerCallException("NOT_FOUND", "not yet", retryable = false)),
+            ),
+        )
+        val recorder = Recorder(broker)
+        val outcome = recorder.run(
+            flow("""{"retry": {"times": 2, "anyFailure": true, "steps": [{"launchApp": {"package": "p"}}]}}"""),
+        )
+        assertEquals("SUCCEEDED", outcome.status)
+        assertEquals(2, broker.calls.size)
+    }
+
+    @Test fun `retry with anyFailure leaves alone what another try cannot change`() = kotlinx.coroutines.runBlocking {
+        val codes = listOf(
+            "CANCELLED", "PERMISSION_DENIED", "SCOPE_VIOLATION", "INVALID_ARGS", "NEEDS_SETUP",
+            "INSECURE_FEATURE_DISABLED",
+        )
+        for (code in codes) {
+            val broker = StubBroker(
+                failFirst = mapOf(
+                    ("device.app" to "launch") to mutableListOf(BrokerCallException(code, "no", retryable = false)),
+                ),
+            )
+            val recorder = Recorder(broker)
+            val outcome = recorder.run(
+                flow("""{"retry": {"times": 3, "anyFailure": true, "steps": [{"launchApp": {"package": "p"}}]}}"""),
+            )
+            assertEquals(code, "FAILED", outcome.status)
+            assertEquals(code, 1, broker.calls.size)
+        }
+    }
+
     @Test fun `retry exhaustion fails with the last code`() = kotlinx.coroutines.runBlocking {
         val broker = StubBroker(
             failFirst = mapOf(

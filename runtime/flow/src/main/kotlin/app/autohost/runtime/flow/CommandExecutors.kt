@@ -26,6 +26,12 @@ internal object CommandExecutors {
     private const val TASK_WAIT_MS = 60_000L
     private const val SETTLE_BEFORE_TAP_MS = 2_000L
 
+    // What `retry` with `anyFailure` still gives up on at once: another try cannot change these, and a locked or refused
+    // thing must not be hammered. The same set is in the Python reference.
+    private val NEVER_TRY_AGAIN = setOf(
+        "CANCELLED", "PERMISSION_DENIED", "SCOPE_VIOLATION", "INVALID_ARGS", "NEEDS_SETUP", "INSECURE_FEATURE_DISABLED",
+    )
+
     /** INT-N6b: one broker wait for a notification is at most this long, so a pause or a cancel is noticed between slices. */
     private const val NOTIFICATION_WAIT_SLICE_MS = 60_000L
 
@@ -714,6 +720,7 @@ internal object CommandExecutors {
     private suspend fun retry(step: app.autohost.core.model.FlowStep, scope: FlowScope, ex: FlowExec, state: RunState, label: String) {
         val steps = step.steps
         val times = step.times ?: 0
+        val anyFailure = argBool(step, "anyFailure", label)
         var attempt = 0
         while (true) {
             ex.checkCancel()
@@ -721,7 +728,8 @@ internal object CommandExecutors {
                 for (inner in steps) FlowInterpreter.runStep(inner, scope, ex, state)
                 return
             } catch (failure: FlowFailure) {
-                if (!failure.retryable || attempt >= times) throw failure
+                val again = failure.retryable || (anyFailure && failure.code !in NEVER_TRY_AGAIN)
+                if (!again || attempt >= times) throw failure
                 ex.sleep(step.backoffMs)
                 attempt += 1
             }

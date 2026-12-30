@@ -37,9 +37,10 @@ Semantics the vectors pin down:
   do not consume the run's step counter.
 - optional: a typed failure in an optional step is recorded (evidence event, then a warn log)
   and swallowed. Cancellation and unanswered prompts are never swallowed.
-- retry: {times, steps, backoff_ms?} — `times` is the number of RETRIES after the first attempt
+- retry: {times, steps, backoff_ms?, anyFailure?} — `times` is the number of RETRIES after the first attempt
   (total attempts = times + 1, matching the SDK's flow.retry convention). Only retryable
-  failures (broker TIMEOUT / STALE_NODE / ... class) retry; the backoff is fixed.
+  failures (broker TIMEOUT / STALE_NODE / ... class) retry, unless anyFailure is true: then every
+  failure retries except NEVER_TRY_AGAIN. The backoff is fixed.
 - repeat: {times | while, steps} — times >= 1; `while` is re-evaluated before every iteration
   and capped at 10000 iterations (fail closed).
 - runFlow: {file, env?} — the subflow document is looked up in Exec.subflows; the child gets a
@@ -137,6 +138,10 @@ NOTIFICATION_WAIT_SLICE_MS = 60_000  # INT-N6b: one broker wait for a notificati
 MAX_WHILE_ITERATIONS = 10_000
 MAX_FLOW_DEPTH = 8
 RETRY_BACKOFF_MS_DEFAULT = 500
+# What `retry: {anyFailure: true}` still gives up on at once: another try cannot change these, and a locked or
+# refused thing must not be hammered.
+NEVER_TRY_AGAIN = frozenset({"CANCELLED", "PERMISSION_DENIED", "SCOPE_VIOLATION", "INVALID_ARGS",
+                             "NEEDS_SETUP", "INSECURE_FEATURE_DISABLED"})
 DEFAULT_VIEWPORT = (1080, 2400)
 
 
@@ -627,10 +632,13 @@ def _v_retry(body: dict, step: dict, where: str) -> None:
     if body.get("backoff_ms") is not None:
         _require_int(body, "backoff_ms", where, minimum=0)
         step["backoff_ms"] = body["backoff_ms"]
+    if "anyFailure" in body and not isinstance(body["anyFailure"], bool):
+        _die(f"{where}: anyFailure must be a boolean")
+    step["any_failure"] = body.get("anyFailure", False)
     if not isinstance(body.get("steps"), list) or not body["steps"]:
         _die(f"{where}: retry needs a non-empty steps list")
     step["steps"] = _parse_steps(body["steps"], f"{where}: retry steps")
-    _reject(body, {"times", "backoff_ms", "steps"} | MODIFIER_KEYS, where)
+    _reject(body, {"times", "backoff_ms", "anyFailure", "steps"} | MODIFIER_KEYS, where)
 
 
 def _reject(body: dict, allowed: Any, where: str) -> None:
@@ -1798,7 +1806,8 @@ def _x_retry(step: dict, scope: Scope, ex: Exec, state: dict, label: str) -> Non
                 _run_step(inner, scope, ex, state)
             return
         except StepFailure as exc:
-            if not exc.retryable or attempt >= times:
+            again = exc.retryable or (step["any_failure"] and exc.code not in NEVER_TRY_AGAIN)
+            if not again or attempt >= times:
                 raise
             ex.sleep(backoff_ms / 1000.0)
             attempt += 1

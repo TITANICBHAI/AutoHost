@@ -3354,6 +3354,156 @@
     },
     {
       "kind": "run",
+      "name": "retry_any_failure_tries_a_missing_element_again",
+      "flow": {
+        "schema": 1,
+        "steps": [
+          {
+            "retry": {
+              "times": 1,
+              "anyFailure": true,
+              "steps": [
+                {
+                  "tapOn": {
+                    "text": "Continue"
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expected": {
+        "outcome": {
+          "status": "SUCCEEDED",
+          "result": {
+            "code": "OK",
+            "data": {}
+          }
+        },
+        "calls": [
+          [
+            "device.ui",
+            "click",
+            {
+              "target": {
+                "selector": {
+                  "op": "and",
+                  "terms": [
+                    {
+                      "text": {
+                        "labels": [
+                          "Continue"
+                        ],
+                        "mode": "eq",
+                        "case_sensitive": false
+                      }
+                    }
+                  ]
+                }
+              },
+              "timeout_ms": 10000
+            }
+          ],
+          [
+            "device.ui",
+            "click",
+            {
+              "target": {
+                "selector": {
+                  "op": "and",
+                  "terms": [
+                    {
+                      "text": {
+                        "labels": [
+                          "Continue"
+                        ],
+                        "mode": "eq",
+                        "case_sensitive": false
+                      }
+                    }
+                  ]
+                }
+              },
+              "timeout_ms": 10000
+            }
+          ]
+        ],
+        "events": [
+          {
+            "type": "evidence",
+            "data": {
+              "step": "tapOn",
+              "command": "tapOn",
+              "code": "NOT_FOUND",
+              "retryable": false,
+              "message": "not there yet",
+              "selector": {
+                "op": "and",
+                "terms": [
+                  {
+                    "text": {
+                      "labels": [
+                        "Continue"
+                      ],
+                      "mode": "eq",
+                      "case_sensitive": false
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "device": {
+        "screens": {
+          "home": {
+            "package": "com.example.app",
+            "nodes": [
+              {
+                "cls": "android.widget.TextView",
+                "id": "fx_title",
+                "text": "Example app"
+              },
+              {
+                "cls": "android.widget.Button",
+                "clickable": true,
+                "id": "fx_btn_continue",
+                "text": "Continue"
+              }
+            ],
+            "on_click": {
+              "fx_btn_continue": "done"
+            }
+          },
+          "done": {
+            "package": "com.example.app",
+            "nodes": [
+              {
+                "cls": "android.widget.TextView",
+                "id": "fx_done",
+                "text": "Done"
+              }
+            ]
+          }
+        },
+        "launch_map": {
+          "com.example.app": "home"
+        },
+        "start": "home",
+        "fail_first": {
+          "device.ui.click": [
+            {
+              "code": "NOT_FOUND",
+              "message": "not there yet"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "kind": "run",
       "name": "repeat_times_three_logs",
       "flow": {
         "schema": 1,

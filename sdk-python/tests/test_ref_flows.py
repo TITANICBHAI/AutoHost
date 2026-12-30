@@ -402,6 +402,34 @@ class RunTests(unittest.TestCase):
         self.assertEqual(len(broker.calls), 1)
         self.assertEqual(runner.broker.sleeps, [])
 
+    def test_retry_any_failure_tries_a_terminal_failure_again(self):
+        broker = StubBroker(
+            handlers={("device.app", "launch"): lambda a: {}},
+            fail_first={("device.app", "launch"): [BrokerError("NOT_FOUND", "not on screen yet")]},
+        )
+        runner = Runner(broker)
+        flow = {"schema": 1, "steps": [
+            {"retry": {"times": 2, "anyFailure": True, "steps": [{"launchApp": {"package": "p"}}]}}]}
+        outcome = runner.run(flow)
+        self.assertEqual(outcome["status"], "SUCCEEDED")
+        self.assertEqual(len(broker.calls), 2)
+
+    def test_retry_any_failure_leaves_alone_what_another_try_cannot_change(self):
+        for code in ("CANCELLED", "PERMISSION_DENIED", "SCOPE_VIOLATION", "INVALID_ARGS", "NEEDS_SETUP",
+                     "INSECURE_FEATURE_DISABLED"):
+            broker = StubBroker(fail_first={("device.app", "launch"): [BrokerError(code, "no")]})
+            runner = Runner(broker)
+            flow = {"schema": 1, "steps": [
+                {"retry": {"times": 3, "anyFailure": True, "steps": [{"launchApp": {"package": "p"}}]}}]}
+            outcome = runner.run(flow)
+            self.assertEqual(outcome["status"], "FAILED", code)
+            self.assertEqual(len(broker.calls), 1, code)
+
+    def test_retry_any_failure_must_be_a_boolean(self):
+        with self.assertRaises(FlowError):
+            parse_flow({"schema": 1, "steps": [
+                {"retry": {"times": 1, "anyFailure": "yes", "steps": [{"wait": {"duration": 0}}]}}]})
+
     def test_wait_sleeps_between_steps_and_calls_nothing(self):
         runner = Runner()
         outcome = runner.run({"schema": 1, "steps": [{"wait": {"duration": 1500}}, {"wait": {"duration": 0}}]})

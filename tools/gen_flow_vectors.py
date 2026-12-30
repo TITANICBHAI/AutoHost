@@ -403,6 +403,13 @@ run_case("retry_exhaustion_fails", {
         {"code": "TIMEOUT", "message": "busy", "retryable": True},
         {"code": "TIMEOUT", "message": "busy again", "retryable": True}]}})
 
+run_case("retry_any_failure_tries_a_missing_element_again", {
+    "schema": 1, "steps": [
+        {"retry": {"times": 1, "anyFailure": True, "steps": [{"tapOn": {"text": "Continue"}}]}},
+    ],
+}, {**PRESS_DEVICE, "start": "home",
+    "fail_first": {"device.ui.click": [{"code": "NOT_FOUND", "message": "not there yet"}]}})
+
 run_case("repeat_times_three_logs", {
     "schema": 1, "steps": [
         {"repeat": {"times": 3, "steps": [{"log": {"message": "tick"}}]}},
