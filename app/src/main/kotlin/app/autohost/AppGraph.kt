@@ -1078,11 +1078,27 @@ class AppGraph(val application: Application) {
         transportFactory = { app.autohost.browser.CdpTransportFactory() },
     )
 
+    /**
+     * The screen as the accessibility service sees it (Android 11+), or null. Android allows about one a second, so a
+     * refusal for asking too soon is worth one more try. Runs on the broker's worker thread, never the main one.
+     */
+    private fun accessibilityShot(): android.graphics.Bitmap? {
+        val service = A11yBridge.service.value ?: return null
+        if (ApiGate.sdkInt < 30) return null
+        var outcome = ScreenshotA11yApi30.take(service)
+        if (outcome is ScreenshotA11yApi30.Outcome.Failed && outcome.errorCode == ScreenshotA11yApi30.ERROR_TOO_SOON) {
+            Thread.sleep(SCREENSHOT_GAP_MS)
+            outcome = ScreenshotA11yApi30.take(service)
+        }
+        return (outcome as? ScreenshotA11yApi30.Outcome.Ok)?.bitmap
+    }
+
     /** P10-05: vision — OCR (ML Kit), QR (ZXing), template match (pure NCC). */
     private val visionImages = app.autohost.browser.VisionImages(
         captureScreen = { target ->
             runCatching { app.autohost.capabilities.projection.Screenshotter.capture(target) }.getOrNull()
         },
+        accessibilityScreen = { accessibilityShot() },
         cacheDir = application.cacheDir,
         runDirs = { runId ->
             buildList {
@@ -2131,6 +2147,9 @@ class AppGraph(val application: Application) {
 
         /** S04-07: the gap between the steps of "try it" on the unlock screen. */
         const val UNLOCK_TRY_PAUSE_MS = 3_000L
+
+        /** Just over the gap Android asks for between two accessibility screenshots. */
+        const val SCREENSHOT_GAP_MS = 1_100L
     }
 }
 

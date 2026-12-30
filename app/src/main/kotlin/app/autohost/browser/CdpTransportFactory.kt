@@ -128,14 +128,15 @@ class CdpTransportFactory : CdpClient.Transport {
 }
 
 /**
- * P10-05 (ADR-072): the vision image source — the current screen through the existing
- * projection screenshotter, and file reads confined to the active run's directories plus the
- * cache dir (needles live in task bundles; the AppGraph adds the active task's bundle root).
+ * P10-05 (ADR-072): the vision image source — the current screen (an accessibility screenshot where the phone allows one,
+ * else the projection screenshotter, whose permission Android keeps taking back), and file reads confined to the active
+ * run's directories plus the cache dir (needles live in task bundles; the AppGraph adds the active task's bundle root).
  */
 class VisionImages(
     private val captureScreen: (File) -> app.autohost.capabilities.projection.Screenshotter.Captured?,
     private val cacheDir: File,
     private val runDirs: (runId: String) -> List<File>,
+    private val accessibilityScreen: () -> Bitmap? = { null },
 ) : VisionProvider.Images {
 
     /** The AppGraph collector keeps this on the newest active run; empty between runs. */
@@ -145,6 +146,7 @@ class VisionImages(
     private val seq = AtomicInteger(0)
 
     override fun screenshotArgb(): VisionProvider.Images.Screenshot? {
+        accessibilityScreen()?.let { return VisionProvider.Images.Screenshot(pixelsOf(it), "a11y") }
         val target = File(cacheDir, "vision-screen-${seq.incrementAndGet()}.png")
         val captured = captureScreen(target) ?: return null
         val pixels = decode(File(captured.path)) ?: return null
@@ -169,8 +171,11 @@ class VisionImages(
             ?.let { if (canonical.isFile) canonical else null }
     }
 
-    private fun decode(file: File): VisionProvider.Images.Pixels? {
-        val bitmap = BitmapFactory.decodeFile(file.absolutePath) ?: return null
+    private fun decode(file: File): VisionProvider.Images.Pixels? =
+        BitmapFactory.decodeFile(file.absolutePath)?.let(::pixelsOf)
+
+    /** The pixels of [bitmap], which is let go of. */
+    private fun pixelsOf(bitmap: Bitmap): VisionProvider.Images.Pixels {
         val argb = IntArray(bitmap.width * bitmap.height)
         bitmap.getPixels(argb, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
         val w = bitmap.width
