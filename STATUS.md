@@ -1,6 +1,6 @@
 # STATUS — rewrite this file at the end of every session (do not append). Keep it under 150 lines.
 
-Updated: 2026-12-30 · by: Sessions 6 and 7 (screen lock steps, MacroDroid study, the owner's phone complaints) · branch: `work/s07-owner-fixes` (holds s04, s05, s06 and s07; **nothing of them is on `main`**, merging this one branch brings all) · newest code with full CI evidence: da72381 (CI run 203: GREEN, 2777 tests, 0 failed, 0 Kotlin compile errors; APK run 354 BUILT, `app-core-py-debug.apk`, 103M; later commits are docs only) · **Nothing from Sessions 3 to 7 has run on a phone**, as far as this file knows.
+Updated: 2026-12-30 · by: Sessions 6 and 7 (screen lock steps, MacroDroid study, the owner's phone complaints) · branch: `work/s07-owner-fixes` (holds s04, s05, s06 and s07; **nothing of them is on `main`**, merging this one branch brings all) · newest code with full CI evidence: 809e56e (CI run 206: GREEN, 2783 tests, 0 failed, 0 Kotlin compile errors; APK run 357 BUILT, `app-core-py-debug.apk`, 103M; later commits are docs only) · **Nothing from Sessions 3 to 7 has run on a phone**, as far as this file knows.
 
 ## Done this session (evidence is CI: JVM and Robolectric tests only)
 - **S06-01..04** *Wake the screen*, *Unlock the phone* (saved PIN), *Lock the phone* as macro steps (group *Screen lock*). Unlocking works only for a run started by hand or by a time.
@@ -11,9 +11,13 @@ Updated: 2026-12-30 · by: Sessions 6 and 7 (screen lock steps, MacroDroid study
 - **S07-03** the person keeps their own keyboard: AutoHost borrows its keyboard for a job and switches back (Android 11+, accessibility on, AutoHost Keyboard switched on once).
 - **S07-04** the status notification is always up (ready / running with Stop / accessibility off), returns after boot, and is posted again if swiped away (Android 14+). Notification permission is asked on Android 13+.
 - **S07-05** *Write or pick a script* (Build, Add a task, Settings): type, paste or pick `.py`/`.js`, tick apps, notifications, websites. A macro starts it with *Run another task*.
+- **S08-01** the saved PIN is never typed on a SIM PIN or PUK screen (their key ids match the phone's keypad in AOSP).
+- **S08-02** unlocking takes a password too (4 to 64 plain characters): digits go on the keypad when there is one, else into the password box; letters only into the box.
 
 ## Broken or unverified
-- **All of it on a phone**, above all: the keyboard borrow, typing after a click, the status notification (swipe and reboot), a pasted script running, the lock keypad (realme button ids are a guess), and the Session 4/5 items (alarms with the screen off, macro taps, backup spot).
+- **All of it on a phone**, above all: the keyboard borrow, typing after a click, the status notification (swipe and reboot), a pasted script running, the lock keypad (realme button ids are a guess), the password box and its confirm (read from AOSP 11 source; on Android 10 it needs an Enter button on screen), and the Session 4/5 items (alarms with the screen off, macro taps, backup spot).
+- The SIM screen guard knows AOSP's view ids only; another maker's SIM screen may not be recognised.
+- The old setup screen (`ui/SetupScreen.kt`) still says a PIN or pattern lock always waits for you.
 - The event-trigger service still shows its own second, minimal notification.
 - A Python task runs as the app, so a hostile script could read the saved PIN (`SECURITY.md` 2.1). The script screen says so.
 - A timed macro that only runs a script does not wake the screen for it: add *Wake the screen* (inferred from code).
@@ -31,7 +35,7 @@ Updated: 2026-12-30 · by: Sessions 6 and 7 (screen lock steps, MacroDroid study
 
 ## Needs you
 1. Uninstall the old app and install the APK from `work/s07-owner-fixes`. Then try: type into an app with your own keyboard selected; *Press Enter*; swipe the AutoHost notification; paste a two-line script and run it; *Wake* + *Unlock* in a macro set 3 minutes ahead. Report what happens, with screenshots.
-2. Is your lock a PIN or a password? Only PIN unlocking exists.
+2. Send the next reference project when you like (keymapper is next in the list).
 3. Merge `work/s07-owner-fixes` → `main` when you are happy.
 
 ## Next (ranked; each step ends CI-green and pushed)
