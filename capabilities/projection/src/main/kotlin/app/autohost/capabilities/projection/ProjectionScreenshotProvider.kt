@@ -82,12 +82,15 @@ class ProjectionScreenshotProvider(
             val viaA11y: Envelope? = when (val outcome = a11yCapture()) {
                 is A11yShot.Ok -> save(ctx, outcome.bitmap, region, scale, provider = "a11y")
                 is A11yShot.Blocked ->
-                    if (outcome.errorCode.endsWith("SECURE_SCREEN") || outcome.errorCode.endsWith("NO_ACCESSIBILITY_ACCESS")) {
+                    if (outcome.errorCode.endsWith("SECURE_WINDOW") || outcome.errorCode.endsWith("NO_ACCESSIBILITY_ACCESS")) {
                         Envelope.err(
                             ErrorCode.SCREENSHOT_BLOCKED,
                             "the screen refuses capture (${outcome.errorCode})",
                             reason = "SECURE_SCREEN",
                         )
+                    } else if (outcome.errorCode.endsWith("INTERVAL_TIME_SHORT")) {
+                        // Android allows about one accessibility screenshot a second: asking again shortly works
+                        Envelope.err(ErrorCode.RATE_LIMITED, "screenshots are throttled by Android; retry in a second")
                     } else {
                         Envelope.err(
                             ErrorCode.SCREENSHOT_BLOCKED,

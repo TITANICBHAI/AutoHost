@@ -27,22 +27,26 @@ object ScreenshotA11yApi30 {
         data class Failed(val errorCode: String, val detail: String) : Outcome()
     }
 
-    const val ERROR_SECURE_SCREEN = "ERROR_TAKE_SCREENSHOT_SECURE_SCREEN"
     const val ERROR_INTERNAL = "ERROR_TAKE_SCREENSHOT_INTERNAL_ERROR"
     const val ERROR_NO_ACCESS = "ERROR_TAKE_SCREENSHOT_NO_ACCESSIBILITY_ACCESS"
+    const val ERROR_TOO_SOON = "ERROR_TAKE_SCREENSHOT_INTERVAL_TIME_SHORT"
     const val ERROR_INVALID_DISPLAY = "ERROR_TAKE_SCREENSHOT_INVALID_DISPLAY"
+    const val ERROR_INVALID_WINDOW = "ERROR_TAKE_SCREENSHOT_INVALID_WINDOW"
+    const val ERROR_SECURE_WINDOW = "ERROR_TAKE_SCREENSHOT_SECURE_WINDOW"
 
     fun errorCodeName(code: Int): String = when (code) {
         1 -> ERROR_INTERNAL
         2 -> ERROR_NO_ACCESS
-        3 -> ERROR_INVALID_DISPLAY
-        4 -> ERROR_SECURE_SCREEN
+        3 -> ERROR_TOO_SOON
+        4 -> ERROR_INVALID_DISPLAY
+        5 -> ERROR_INVALID_WINDOW
+        6 -> ERROR_SECURE_WINDOW
         else -> "ERROR_TAKE_SCREENSHOT_UNKNOWN_$code"
     }
 
     /** True when the error means "the screen refuses to be captured" (not a transient failure). */
     fun isBlockedError(errorCodeName: String): Boolean =
-        errorCodeName == ERROR_SECURE_SCREEN || errorCodeName == ERROR_NO_ACCESS
+        errorCodeName == ERROR_SECURE_WINDOW || errorCodeName == ERROR_NO_ACCESS
 
     @TargetApi(30)
     fun take(service: AccessibilityService, timeoutMs: Long = 5_000): Outcome {
