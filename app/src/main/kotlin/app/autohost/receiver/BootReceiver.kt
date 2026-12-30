@@ -37,5 +37,7 @@ class BootReceiver : BroadcastReceiver() {
         // P9-12: the shell-tier re-arm reminder (ADB-over-TCP resets at boot on the Android 10
         // phone) — transport probes are bounded but not instant, so this runs in the app scope.
         graph.appScope.launch { graph.shellRearmReminder.onBoot(why) }
+        // S07-04: the status notification is back after a restart or an update, while Android still allows the start.
+        if (why == "boot" || why == "package_replaced") app.autohost.service.RunForegroundService.refresh(context)
     }
 }

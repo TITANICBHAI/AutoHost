@@ -73,6 +73,7 @@ class MainActivity : ComponentActivity() {
                 "surfaces" -> stack = stack.navigate(Routes.SURFACES.name)
                 ROUTE_AGENT -> requestedTab = AGENT_TAB
             }
+            askToShowNotifications()
         }
         setContent {
             AutoHostTheme {
@@ -102,6 +103,20 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    /** S07-04: Android 13 and newer hide every notification, the status one too, until the person allows them. */
+    private fun askToShowNotifications() {
+        if (android.os.Build.VERSION.SDK_INT < 33) return
+        val permission = android.Manifest.permission.POST_NOTIFICATIONS
+        if (checkSelfPermission(permission) == android.content.pm.PackageManager.PERMISSION_GRANTED) return
+        requestPermissions(arrayOf(permission), 0)
+    }
+
+    /** S07-04: redraws the status notification, also right after notifications were allowed. */
+    override fun onResume() {
+        super.onResume()
+        if ((application as AutoHostApp).startupFailure == null) app.autohost.service.RunForegroundService.refresh(this)
     }
 
     /** INT-B4: the floating ball hides its way back while AutoHost's own screen is showing (started means showing). */

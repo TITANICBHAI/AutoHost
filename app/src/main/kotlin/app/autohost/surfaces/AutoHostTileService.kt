@@ -23,7 +23,7 @@ import kotlinx.coroutines.launch
  *
  * FGS note: a tile click is a user interaction, so starting the run foreground service from
  * `onClick` is allowed on API 31+; if an OEM refuses anyway the run still starts and only the
- * notification is missing (RunForegroundService.start fails honest, logs).
+ * notification is missing (RunForegroundService.refresh fails honest, logs).
  */
 abstract class AutoHostTileService : TileService() {
 

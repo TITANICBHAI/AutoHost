@@ -1827,20 +1827,27 @@ class AppGraph(val application: Application) {
             }.getOrNull()?.also { idleBudgetCache[runId] = it }
         }
 
-        // The run foreground service lives exactly as long as some run is active (plan §5.2);
-        // the same stream releases scheduled runs' UI locks on terminal transitions (P4-08),
-        // closes open prompts (P5-06) and closes remaining incidents (P5-07).
+        // S07-04: the status notification is always up and also says when accessibility is off.
+        appScope.launch {
+            var could: Boolean? = null
+            app.autohost.capabilities.a11y.A11yBridge.service.collect { service ->
+                if ((service != null) != could) {
+                    could = service != null
+                    RunForegroundService.refresh(application)
+                }
+            }
+        }
+
+        // The status notification shows whether a run is active (plan §5.2); the same stream releases
+        // scheduled runs' UI locks on terminal transitions (P4-08), closes open prompts (P5-06) and
+        // closes remaining incidents (P5-07).
         var previousStatuses = emptyMap<String, String>()
         val runAwake = app.autohost.schedule.RunAwake(application)
         appScope.launch {
             runStore.runs.collect { runs ->
                 runAwake.update(runs)
                 runOutcomes.onRuns(runs)
-                if (runs.any { it.active }) {
-                    RunForegroundService.start(application)
-                } else {
-                    RunForegroundService.stop(application)
-                }
+                RunForegroundService.update(application, runs.any { it.active })
                 // X-20 (ADR-100): the a11y event path may do its expensive tree work only while
                 // a run is active — idle, events are counted, not processed
                 app.autohost.capabilities.a11y.A11yBridge.runActive = runs.any { it.active }

@@ -20,7 +20,7 @@ the "how" on the phone.
 | Grant | What it unlocks | Notes |
 |---|---|---|
 | **Accessibility service** | Driving other apps: clicks, text, scrolls, screenshots (API 30+ path) | Off = most tasks cannot act; the app never misdeclares itself as an accessibility tool |
-| **Notifications** | The run notification with Stop, plus the notification-listener capability | The Stop button on a run is your kill switch |
+| **Notifications** | The status notification (with Stop during a run), plus the notification-listener capability | It stays up: ready, running, or "Accessibility is off". The Stop button is your kill switch |
 | **Exact alarms** | Schedules that fire on time | Denied = timing gets a "may be late" badge; everything still works, just less punctually |
 
 Optional extras appear when a task needs them: WRITE_SECURE_SETTINGS (one-time, enables boot
@@ -32,8 +32,8 @@ self-heal — see §7), the shell tier (§8), media/SAF scopes for files, and th
    real task bundles — what you see is what runs.
 2. Fill the config form (the app picker plus a button label). Forms are generated from the
    task's declared schema; nothing is hidden.
-3. Tap **Run**. The run screen shows live logs; a notification with **Stop** appears for any
-   run that acts on the UI.
+3. Tap **Run**. The run screen shows live logs, and the status notification shows **Stop**
+   while the task runs.
 4. When a run fails, the detail view shows the reason code, the stage, and (when the screen
    changed unexpectedly) a compact UI dump. Everything redacted, everything on-device.
 

@@ -3,8 +3,13 @@
     <string name="app_name">AutoHost</string>
     <string name="run_notification_title">AutoHost is running</string>
     <string name="run_notification_stop">Stop</string>
-    <string name="channel_runs">Runs</string>
-    <string name="channel_runs_description">Shows what an automation is doing right now and how to stop it</string>
+    <string name="channel_runs">AutoHost status</string>
+    <string name="channel_runs_description">Stays up so you can see AutoHost is ready, and stop what is running</string>
+    <string name="status_running_text">Tap Stop to end it.</string>
+    <string name="status_ready_title">AutoHost is ready</string>
+    <string name="status_ready_text">Your macros can start on their own.</string>
+    <string name="status_no_access_title">Accessibility is off</string>
+    <string name="status_no_access_text">Macros can\'t tap or type. Tap to open AutoHost.</string>
     <string name="library_empty_title">Nothing here yet</string>
     <string name="library_empty_body">Add your first automation.</string>
     <string name="library_empty_action">Add from a template</string>
