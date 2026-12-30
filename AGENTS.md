@@ -50,5 +50,10 @@ Settings → Developer. Failure text comes from `schemas/errors.json`, never fro
 - Unit-test task list: `scripts/unit-test-tasks.txt` (every module exactly once; `tests/test_ci_task_list.py` guards it).
 
 ## Frozen ("Labs") until the golden path is proven
-Ask/agent runtime, Task Studio, Recorder, plugins/app packs, webhooks, Dev API/MCP, reverse bridge, browser, vision, and
-everything in the `full` flavor. Keep them compiling and their tests in CI; do not extend them.
+Task Studio, Recorder, plugins/app packs, webhooks, Dev API/MCP, reverse bridge, browser, and everything in the `full`
+flavor. Keep them compiling and their tests in CI; do not extend them.
+
+The owner lifted the freeze on 2026-12-30 for screen reading (the `vision` capability: OCR, image matching) and for AI
+(`core/llm`, `runtime/agent`). Rule 7 still holds: AI is off until the person turns it on.
+
+Shizuku, ADB and root are optional extras. No ordinary feature may require them.
