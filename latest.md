@@ -1,7 +1,7 @@
-# CI digest - run 204 - branch work/s07-owner-fixes - commit bc9a522
+# CI digest - run 205 - branch work/s07-owner-fixes - commit f48841e
 tests step outcome: success
 
-## Verdict: GREEN - 2777 tests ran, 0 failed, 0 Kotlin compile errors, 0 failed Gradle tasks, 4 modules with no results
+## Verdict: GREEN - 2779 tests ran, 0 failed, 0 Kotlin compile errors, 0 failed Gradle tasks, 4 modules with no results
 
 ## Modules that produced no test results (compile error, timeout, or no tests)
 - runtime/api
@@ -11,7 +11,7 @@ tests step outcome: success
 
 ## Per module (tests / failed / skipped)
 - app: 1179 / 0 / 0
-- capabilities/a11y: 143 / 0 / 0
+- capabilities/a11y: 145 / 0 / 0
 - capabilities/app: 35 / 0 / 0
 - capabilities/audio: 13 / 0 / 0
 - capabilities/browser: 30 / 0 / 0
@@ -40,24 +40,24 @@ tests step outcome: success
 - runtime/js: 41 / 0 / 0
 
 ## Where the time went (finished tasks only; a task stopped by the timeout leaves no timings)
-- app: 106 s of test time
+- app: 115 s of test time
 - core/llm: 32 s of test time
 - capabilities/browser: 20 s of test time
 - capabilities/shell: 4 s of test time
 - core/engine: 3 s of test time
 - slowest: 30.0 s HttpUrlConnectionEngineTest.given a hung server when the call is cancelled then it returns within about a second [core/llm]
-- slowest: 19.0 s ScreenshotsTest.the key screens on a small screen with large system text are photographed [app]
-- slowest: 13.2 s ScreenshotsTest.the key screens of a returning person on a phone sized screen are photographed [app]
-- slowest: 11.5 s AddTaskDialogJourneyTest.Add a task opens a pop-up with three ways to add one and Close shuts it [app]
+- slowest: 19.3 s ScreenshotsTest.the key screens on a small screen with large system text are photographed [app]
+- slowest: 15.4 s AddTaskDialogJourneyTest.Add a task opens a pop-up with three ways to add one and Close shuts it [app]
+- slowest: 11.1 s ScreenshotsTest.the key screens of a returning person on a phone sized screen are photographed [app]
+- slowest: 10.2 s ScreenSizeTest.turned on its side the two swap [app]
 - slowest: 10.2 s CdpBrowserProviderTest.navigate forwards through the shell then evaluates the page [capabilities/browser]
 - slowest: 10.0 s CdpBrowserProviderTest.close removes the forward [capabilities/browser]
-- slowest: 7.2 s ScreenSizeTest.turned on its side the two swap [app]
-- slowest: 3.0 s UnlockProviderTest.a lock that does not open says why [app]
+- slowest: 3.2 s ScreenshotsTest.the main screens in dark mode are photographed [app]
 
 ## Calls an older phone's Android does not have (lint NewApi)
 - No issues found.
 
-## Style baseline (report only): 28231 ktlint/detekt findings
+## Style baseline (report only): 28234 ktlint/detekt findings
 - app/src/androidTest/kotlin/app/autohost/PythonRunEndToEndTest.kt:6:1 Unused import
 - app/src/androidTest/kotlin/app/autohost/PythonRunEndToEndTest.kt:11:1 Unused import
 - app/src/androidTest/kotlin/app/autohost/PythonRunEndToEndTest.kt:12:1 Unused import
