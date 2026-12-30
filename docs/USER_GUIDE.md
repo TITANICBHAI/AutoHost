@@ -40,6 +40,11 @@ self-heal — see §7), the shell tier (§8), media/SAF scopes for files, and th
 Task sources: templates, the import flow (Open-with / share sheet for `.aatask` files), the
 dev folder (`/sdcard/Android/data/app.autohost/files/dev/<task>/`), and the **repo** (§6).
 
+**Your own scripts** (Build, then Write or pick a script): type or paste Python or JavaScript, or choose a `.py` or `.js`
+file, tick what it may do (apps it may touch, notifications, websites) and save. Run it from its page, or have a quick
+macro start it with **Run another task**, which gives it any macro start: a time, the charger, a notification. Only save
+code you trust: a Python script runs inside AutoHost and could get at what AutoHost keeps, including a saved lock PIN.
+
 **Quick macros** (Build, then Quick macro) are tasks you make by picking steps. For a picture or a game that names nothing,
 **Swipe** moves a finger across the screen (ready-made swipes, a speed, or drag on the small screen) and **Tap a spot**
 taps, holds or double taps one place. Both use shares of the screen, so they land in the same place when the phone is turned.

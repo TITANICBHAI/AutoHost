@@ -29,10 +29,10 @@ object BuildModel {
         )
         add(
             BuildItem(
-                "python", "Python scripts",
-                if (pythonInBuild) "This build runs Python tasks. Write the script anywhere, zip it with its task file and add it above. There is no script editor inside the app yet."
-                else "This build has no Python. Macros, flows and JavaScript tasks still work.",
-                null,
+                "script", "Write or pick a script",
+                if (pythonInBuild) "Type or paste Python or JavaScript, or choose a .py or .js file. A macro can then run it."
+                else "Type or paste JavaScript, or choose a .js file. A macro can then run it. This build has no Python.",
+                HubTarget.Go(Routes.SCRIPT),
             ),
         )
         if (labs) {

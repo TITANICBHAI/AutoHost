@@ -21,13 +21,12 @@ class BuildModelTest {
         assertTrue(BuildModel.items(true, true).any { it.id == "studio" })
     }
 
-    @Test fun `the python card tells the truth about the build and never promises an editor`() {
-        val with = BuildModel.items(true, false).first { it.id == "python" }
-        val without = BuildModel.items(false, false).first { it.id == "python" }
-        assertTrue(with.line.contains("runs Python"))
+    @Test fun `the script card opens the script screen and tells the truth about the build`() {
+        val with = BuildModel.items(true, false).first { it.id == "script" }
+        val without = BuildModel.items(false, false).first { it.id == "script" }
+        assertTrue(with.line.contains("Python"))
         assertTrue(without.line.contains("no Python"))
-        assertEquals(null, with.target)
-        assertFalse(with.line.lowercase().contains("coming") || with.line.lowercase().contains("soon"))
+        assertEquals(HubTarget.Go(Routes.SCRIPT), with.target)
     }
 
     @Test fun `no card asks for a computer or shows an id`() {

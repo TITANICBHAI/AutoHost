@@ -32,6 +32,7 @@ fun AddTaskDialog(
     graph: AppGraph,
     onTemplates: () -> Unit,
     onMacro: () -> Unit,
+    onScript: () -> Unit,
     onInstalled: (taskId: String) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -67,6 +68,7 @@ fun AddTaskDialog(
                 Text("None of these need a computer.", style = MaterialTheme.typography.bodySmall)
                 OutlinedButton(onClick = onTemplates, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("From a template") }
                 OutlinedButton(onClick = onMacro, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("Quick macro (when → steps)") }
+                OutlinedButton(onClick = onScript, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("Write or pick a script") }
                 OutlinedButton(
                     onClick = { picker.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")) },
                     enabled = !busy,

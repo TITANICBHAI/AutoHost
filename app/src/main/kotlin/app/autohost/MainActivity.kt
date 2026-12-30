@@ -193,4 +193,5 @@ enum class Routes(val arg: String? = null) {
     MACRO, // UI v2: the quick macro editor
     TEMPLATES, // UI v2: new task from a template
     UNLOCK, // S04-07: the lock PIN for timed runs
+    SCRIPT, // S07-05: write, paste or pick a script
 }

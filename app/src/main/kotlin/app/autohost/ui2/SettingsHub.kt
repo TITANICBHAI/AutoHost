@@ -67,9 +67,9 @@ object SettingsHubModel {
                 HubRow("Quick macro", "When something happens, run a few steps. No code.", HubTarget.Go(Routes.MACRO)),
                 HubRow(
                     "Python scripts",
-                    if (pythonInBuild) "This build runs Python tasks. Add one with a .zip task file."
-                    else "This build has no Python. Flows, macros and JavaScript tasks still work.",
-                    null,
+                    if (pythonInBuild) "This build runs Python. Type, paste or pick a script."
+                    else "This build has no Python. Type, paste or pick a JavaScript one.",
+                    HubTarget.Go(Routes.SCRIPT),
                 ),
                 HubRow(
                     "Task folder",

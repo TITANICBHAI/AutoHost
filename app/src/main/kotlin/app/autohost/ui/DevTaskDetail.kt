@@ -68,7 +68,10 @@ fun DevTaskDetail(
             },
         ) { Text(stringResource(R.string.action_run)) }
         val saved = remember(task) { SavedMacro.open(task.taskId, task.dir) }
-        if (saved != null) {
+        // S07-05: a script saved in the app opens for changes too
+        val isScript = task.dir.name.startsWith(app.autohost.ui2.script.ScriptTasks.FOLDER_PREFIX) &&
+            task.taskId.startsWith(app.autohost.ui2.script.ScriptTasks.ID_PREFIX)
+        if (saved != null || isScript) {
             OutlinedButton(onClick = { onEdit(task.taskId) }) { Text(stringResource(R.string.task_change)) }
         }
 
@@ -98,9 +101,9 @@ fun DevTaskDetail(
             }
         }
 
-        // only what the quick macro editor made: other folders here are someone's own files
+        // only what the app's own editors made: other folders here are someone's own files
         var confirming by remember { mutableStateOf(false) }
-        if (task.dir.name.startsWith("macro-")) {
+        if (task.dir.name.startsWith("macro-") || isScript) {
             TextButton(onClick = { confirming = true }) { Text(stringResource(R.string.task_delete)) }
         }
         if (confirming) {

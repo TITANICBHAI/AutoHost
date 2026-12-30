@@ -132,7 +132,10 @@ fun AppNavHost(
                     taskId = taskId,
                     onBack = { onNavigate(Routes.LIBRARY, null) },
                     onOpenRun = { openedRun -> onNavigate(Routes.RUN, openedRun) },
-                    onEdit = { edited -> onNavigate(Routes.MACRO, edited) },
+                    onEdit = { edited ->
+                        val script = edited.startsWith(app.autohost.ui2.script.ScriptTasks.ID_PREFIX)
+                        onNavigate(if (script) Routes.SCRIPT else Routes.MACRO, edited)
+                    },
                 )
             }
         }
@@ -187,6 +190,26 @@ fun AppNavHost(
             val graph = (activity.application as app.autohost.AutoHostApp).graph
             androidx.compose.material3.Surface {
                 SurfacesScreen(graph, onBack = { activity.goBack() }, onOpenSetup = { onNavigate(Routes.SETUP, null) })
+            }
+        }
+        Routes.SCRIPT -> {
+            val graph = (activity.application as app.autohost.AutoHostApp).graph
+            // with a task id the screen opens that script to change it; without one it starts a new script
+            val editing = remember(runId) {
+                runId?.let { id ->
+                    graph.refreshDevTasks()
+                    graph.devTasks.tasks.value.firstOrNull { it.taskId == id }
+                }
+            }
+            androidx.compose.material3.Surface {
+                app.autohost.ui2.script.ScriptScreen(
+                    graph = graph,
+                    devRoot = activity.getExternalFilesDir("dev"),
+                    pythonInBuild = app.autohost.BuildConfig.FLAVOR.contains("py", ignoreCase = true),
+                    editing = editing,
+                    onBack = { activity.goBack() },
+                    onSaved = { taskId -> onNavigate(Routes.TASK_DETAIL, taskId) },
+                )
             }
         }
         Routes.UNLOCK -> {
@@ -267,6 +290,7 @@ private fun MainTabs(
             graph = graph,
             onTemplates = { addOpen = false; onNavigate(Routes.TEMPLATES, null) },
             onMacro = { addOpen = false; onNavigate(Routes.MACRO, null) },
+            onScript = { addOpen = false; onNavigate(Routes.SCRIPT, null) },
             onInstalled = { taskId -> addOpen = false; onNavigate(Routes.TASK_DETAIL, taskId) },
             onDismiss = { addOpen = false },
         )
