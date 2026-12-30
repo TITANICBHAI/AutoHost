@@ -90,15 +90,17 @@ hash-verified review flow. **This is why "run tasks you trust" is the security m
 disclaimer.** Stronger isolation (plugin APKs with their own UID; `isolatedProcess` workers) is
 future work — `isolatedProcess` feasibility with Chaquopy is unknown.
 
-This includes the **unlock PIN**, if the user saved one under "Unlock for timed runs". It is encrypted
-with a Keystore key that belongs to the app's UID, so a hostile script could decrypt it.
+This includes the **unlock PIN or password**, if the user saved one under "Unlock for timed runs". It is
+encrypted with a Keystore key that belongs to the app's UID, so a hostile script could decrypt it. It is sent
+only to the system lock screen's keypad or password box, never to a SIM PIN or PUK screen, and only once: a
+refused one is not tried again until it is saved again.
 
-A run can ask for the phone to be opened with that PIN (`device.unlock`, the "Unlock the phone" macro
+A run can ask for the phone to be opened with it (`device.unlock`, the "Unlock the phone" macro
 step) without ever seeing it. Whoever can start such a run can open the phone. It has its own permission,
 so a task that does not declare it cannot do this. The host also checks how the run began, at the time of
 the call: only a Run button inside AutoHost, a time (a schedule or a `time.` trigger), or a run started by
 one of those is allowed. A notification, the screen or charger, a widget, a tile, another app and the Dev
-API are refused, also when they reach the PIN through a second macro.
+API are refused, also when they reach it through a second macro.
 
 ### 2.2 Label hints are not a boundary
 The agent's risky-word detection (pay/send/delete/…) is best-effort, English-first, and **never

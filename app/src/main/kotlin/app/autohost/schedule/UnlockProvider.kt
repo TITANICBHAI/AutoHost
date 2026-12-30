@@ -17,7 +17,7 @@ import kotlinx.serialization.json.put
 
 /**
  * S06-01: the `device.unlock` capability, so that a macro step can ask for what timed runs already do ([ScreenReady]). The
- * PIN never crosses this call in either direction: a run can only ask for the phone to be opened, and only with the
+ * PIN or password never crosses this call in either direction: a run can only ask for the phone to be opened, and only with the
  * `device.unlock` grant. The screen is held until that run has ended, then locked again unless it asked otherwise.
  */
 class UnlockProvider(
@@ -69,8 +69,10 @@ class UnlockProvider(
     }
 
     private fun words(reason: String): String = when (reason) {
-        "SECURE_LOCK" -> "The phone has a lock that a saved PIN did not open. Save your PIN in AutoHost, or check the lock is a PIN."
-        "UNLOCK_PIN_REFUSED" -> "The saved PIN did not open the phone, so it won't be tried again. Save it again in AutoHost."
+        "SECURE_LOCK" ->
+            "The phone has a lock that was not opened. Save its PIN or password in AutoHost; a pattern cannot be used."
+        "UNLOCK_PIN_REFUSED" ->
+            "The saved PIN or password did not open the phone, so it won't be tried again. Save it again in AutoHost."
         else -> "The screen could not be turned on and unlocked."
     }
 

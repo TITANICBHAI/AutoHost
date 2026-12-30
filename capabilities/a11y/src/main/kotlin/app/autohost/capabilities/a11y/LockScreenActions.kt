@@ -1,5 +1,7 @@
 package app.autohost.capabilities.a11y
 
+import android.os.Build
+import android.os.Bundle
 import android.view.accessibility.AccessibilityNodeInfo
 
 /**
@@ -23,26 +25,71 @@ object LockScreenActions {
     }
 
     /**
-     * Types [pin] on the lock screen's keypad and confirms it. Keys are pressed only in the system's own window, never another
-     * app's, and only when all ten digit keys are there. False, with nothing pressed, when there is no such keypad or the SIM
-     * card is the one asking.
+     * Types [secret], a PIN or a password, on the lock screen and confirms it. It goes only into the system's own window, never
+     * another app's: on a keypad with all ten digit keys, or into a password box. False, with nothing sent, when there is
+     * neither or the SIM card is the one asking.
      */
-    fun typePin(pin: String): Boolean {
+    fun typePin(secret: String): Boolean {
         val service = A11yBridge.service.value ?: return false
         val roots = (listOfNotNull(service.rootInActiveWindow) + service.windows.mapNotNull { it.root })
             .filter { it.packageName?.toString() == SYSTEM_UI }
         if (roots.any { root -> LockScreenPolicy.asksForTheSim { byId(root, it) != null } }) return false
-        for (root in roots) {
-            val keys = ('0'..'9').associateWith { digitKey(root, it) }
-            if (keys.values.any { it == null }) continue
-            // A refused press leaves the PIN half typed, so it is not confirmed.
-            if (pin.all { keys[it]?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true }) {
-                // Some phones confirm by themselves after the last digit and have no such key.
-                (byId(root, "key_enter") ?: labelled(root, "Enter"))?.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+        return LockScreenPolicy.ways(secret).any { way ->
+            when (way) {
+                LockScreenPolicy.Way.KEYPAD -> roots.any { pressKeys(it, secret) }
+                LockScreenPolicy.Way.PASSWORD_BOX -> roots.any { fillBox(it, secret) }
             }
+        }
+    }
+
+    private fun pressKeys(root: AccessibilityNodeInfo, pin: String): Boolean {
+        val keys = ('0'..'9').associateWith { digitKey(root, it) }
+        if (keys.values.any { it == null }) return false
+        // A refused press leaves the PIN half typed, so it is not confirmed.
+        if (pin.all { keys[it]?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true }) {
+            // Some phones confirm by themselves after the last digit and have no such key.
+            enterKey(root)?.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+        }
+        return true
+    }
+
+    /**
+     * False when nothing was sent to the phone to check: no box, or no way to confirm what was put in it, and then it is emptied
+     * again. Android 10 has no "enter" for a box, so there the screen needs an Enter button of its own.
+     */
+    private fun fillBox(root: AccessibilityNodeInfo, password: String): Boolean {
+        val box = byId(root, "passwordEntry") ?: passwordBox(root) ?: return false
+        if (!box.isPassword || !box.isEditable) return false
+        box.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+        if (!setText(box, password)) return false
+        box.refresh()
+        // Android answers "done" to its enter action even when the box is not focused and nothing happened, so focus first.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && box.isFocused &&
+            box.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)
+        ) {
             return true
         }
+        if (enterKey(root)?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true) return true
+        setText(box, "")
         return false
+    }
+
+    private fun setText(box: AccessibilityNodeInfo, text: String): Boolean = box.performAction(
+        AccessibilityNodeInfo.ACTION_SET_TEXT,
+        Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text) },
+    )
+
+    private fun enterKey(root: AccessibilityNodeInfo): AccessibilityNodeInfo? =
+        byId(root, "key_enter") ?: labelled(root, "Enter")
+
+    private fun passwordBox(root: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+        val waiting = ArrayDeque(listOf(root))
+        while (waiting.isNotEmpty()) {
+            val node = waiting.removeFirst()
+            if (node.isPassword && node.isEditable) return node
+            for (i in 0 until node.childCount) node.getChild(i)?.let { waiting.add(it) }
+        }
+        return null
     }
 
     /** AOSP's keys have ids; other makers' keypads are found by the digit they show. */

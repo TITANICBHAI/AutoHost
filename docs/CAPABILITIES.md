@@ -8,7 +8,7 @@
 | `device.screenshot` | T1, T0, T3 | 29 | Capture the screen (fallback chain: accessibility API 30+ → MediaProjection → shell). | `capture` | device.screenshot |
 | `device.app` | T0, T1, T3 | 29 | Query, launch and stop apps. | `query`, `list`, `foreground`, `wait_foreground`, `launch`, `stop` | device.app.query, device.app.launch, device.app.stop |
 | `device.screen` | T0 | 29 | Screen/keyguard state and control (wake, dismiss, lock, brightness — shipped in P8-10). | `is_on`, `is_unlocked`, `wake`, `dismiss_keyguard`, `lock`, `brightness` | device.screen.read, device.screen.control |
-| `device.unlock` | T1 | 29 | Opens the lock screen with the PIN the person saved in the app. The PIN itself is never passed to or from a task. | `open` | device.unlock |
+| `device.unlock` | T1 | 29 | Opens the lock screen with the PIN or password the person saved in the app. It is never passed to or from a task. | `open` | device.unlock |
 | `device.ime` | T0 | 29 | Reliable text entry and background clipboard through the AutoHost keyboard. | `commit_text`, `clipboard_get`, `clipboard_set` | device.ime |
 | `notify.post` | T0 | 29 | Post a notification (with actions/progress). | `post` | notify.post |
 | `ui.prompt` | T0 | 29 | Ask the user something while a run waits (WAITING_USER). | `ask`, `toast` | ui.prompt |

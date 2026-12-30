@@ -548,7 +548,7 @@ private fun StepFields(
         )
         is MacroStep.UnlockPhone -> {
             Text(
-                "Turns the screen on and gets past the lock. If your phone has a PIN, save it first under Settings, " +
+                "Turns the screen on and gets past the lock. If your phone has a PIN or password, save it first under Settings, " +
                     "Unlock for timed runs. Works when the macro runs at a time, after a delay, or when you press Run.",
                 style = MaterialTheme.typography.bodySmall,
             )

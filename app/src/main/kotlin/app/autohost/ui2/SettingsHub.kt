@@ -83,7 +83,7 @@ object SettingsHubModel {
             "Automatic",
             listOf(
                 HubRow("Schedules and triggers", "Run tasks at times or when something happens on the phone.", HubTarget.Go(Routes.SCHEDULES)),
-                HubRow("Unlock for timed runs", "Let a run set for a time get past your lock screen. Off until you save your PIN.", HubTarget.Go(Routes.UNLOCK)),
+                HubRow("Unlock for timed runs", "Let a run set for a time get past your lock screen. Off until you save your PIN or password.", HubTarget.Go(Routes.UNLOCK)),
                 HubRow("Floating ball, tiles and shortcuts", "A floating ball with a few actions, quick settings tiles, home screen shortcuts and a run bubble.", HubTarget.Go(Routes.SURFACES)),
             ),
         ),

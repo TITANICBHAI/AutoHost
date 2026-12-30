@@ -45,8 +45,15 @@ class UnlockPinStoreTest {
     }
 
     @Test
-    fun `only 4 to 16 digits are taken`() {
-        for (bad in listOf("", "123", "12345678901234567", "12a4", "12 4")) assertFalse(bad, store.save(bad))
+    fun `a password comes back exactly, spaces and symbols included`() {
+        assertTrue(store.save(" Ab9 !~x "))
+
+        assertEquals(" Ab9 !~x ", store.pin())
+    }
+
+    @Test
+    fun `only 4 to 64 plain characters are taken`() {
+        for (bad in listOf("", "123", "a".repeat(65), "ab\ncd", "pässword")) assertFalse(bad, store.save(bad))
         assertEquals(UnlockPinStore.State.NONE, store.state())
     }
 

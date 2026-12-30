@@ -1,10 +1,27 @@
 package app.autohost.capabilities.a11y
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LockScreenPolicyTest {
+
+    @Test
+    fun `digits may go on a keypad or in a password box`() {
+        assertEquals(
+            listOf(LockScreenPolicy.Way.KEYPAD, LockScreenPolicy.Way.PASSWORD_BOX),
+            LockScreenPolicy.ways("2468"),
+        )
+    }
+
+    @Test
+    fun `a password with anything but digits never goes to a keypad`() {
+        for (secret in listOf("abc123", "24 68", "p@ss")) {
+            assertEquals(secret, listOf(LockScreenPolicy.Way.PASSWORD_BOX), LockScreenPolicy.ways(secret))
+        }
+        assertEquals(emptyList<LockScreenPolicy.Way>(), LockScreenPolicy.ways(""))
+    }
 
     @Test
     fun `the SIM PIN and PUK screens are never typed on`() {

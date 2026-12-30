@@ -156,7 +156,7 @@ fun ScriptScreen(
         )
         Text(
             "Only save code you trust. These choices limit the AutoHost commands, but a Python script runs inside AutoHost and " +
-                "could get at what AutoHost keeps on this phone, including a saved lock PIN.",
+                "could get at what AutoHost keeps on this phone, including a saved lock PIN or password.",
             style = MaterialTheme.typography.bodySmall,
         )
 

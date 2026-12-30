@@ -31,7 +31,7 @@ import app.autohost.R
 import app.autohost.core.engine.orchestrator.ScreenReady
 import app.autohost.schedule.UnlockPinStore
 
-/** S04-07: where the person turns unlocking for timed runs on (by saving the lock PIN) and off, and tries it. */
+/** S04-07: where the person turns unlocking for timed runs on (by saving the lock PIN or password) and off, and tries it. */
 @Composable
 fun UnlockScreen(graph: AppGraph, onBack: () -> Unit) {
     var state by remember { mutableStateOf(graph.unlockPin.state()) }
@@ -63,18 +63,18 @@ fun UnlockScreen(graph: AppGraph, onBack: () -> Unit) {
         OutlinedTextField(
             value = typed,
             onValueChange = { new ->
-                typed = new.filter { it in '0'..'9' }.take(16)
+                typed = new.filter { UnlockPinStore.allowed(it) }.take(UnlockPinStore.MAX_LENGTH)
                 saveFailed = false
             },
             label = { Text(stringResource(R.string.unlock_field)) },
             singleLine = true,
             visualTransformation = PasswordVisualTransformation(),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
             modifier = Modifier.fillMaxWidth(),
         )
         if (saveFailed) Text(stringResource(R.string.unlock_save_failed), color = MaterialTheme.colorScheme.error)
         Button(
-            enabled = typed.length >= 4,
+            enabled = typed.length >= UnlockPinStore.MIN_LENGTH,
             onClick = {
                 saveFailed = !graph.unlockPin.save(typed)
                 if (!saveFailed) typed = ""

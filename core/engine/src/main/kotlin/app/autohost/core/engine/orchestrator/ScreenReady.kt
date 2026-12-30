@@ -20,7 +20,10 @@ interface ScreenPort {
     /** Swipes the lock screen up. */
     fun swipeUp()
 
-    /** Types [pin] on the lock screen's keypad. False when no keypad is showing, and then nothing was pressed. */
+    /**
+     * Sends [pin], a PIN or a password, to the lock screen. False when there is nowhere to put it, and then nothing was sent to
+     * be checked.
+     */
     fun typePin(pin: String): Boolean
 
     /** Stops keeping the screen on, and locks the phone again when [lockAgain]. */
@@ -28,11 +31,12 @@ interface ScreenPort {
 }
 
 /**
- * S04-07: the lock PIN the person chose to save for timed runs. It is marked before it is typed and unmarked only once it is
- * known to be good or was never typed, so a wrong PIN is tried once and never again, even if the app dies in between.
+ * S04-07: the lock PIN or password the person chose to save for timed runs. It is marked before it is typed and unmarked only
+ * once it is known to be good or was never typed, so a wrong one is tried once and never again, even if the app dies in
+ * between.
  */
 interface UnlockPin {
-    /** The PIN to try, or null when none is saved or the saved one is marked. */
+    /** The PIN or password to try, or null when none is saved or the saved one is marked. */
     fun pin(): String?
 
     /** It is about to be typed. */

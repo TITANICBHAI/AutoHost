@@ -38,7 +38,7 @@ object ReasonCopy {
         "DEV_API_DISABLED" to "The Dev API is turned off.",
         "SCREEN_LOCKED" to "The phone is locked. Unlock it to continue.",
         "SECURE_LOCK" to "A secure lock screen blocks automation. Unlock the phone.",
-        "UNLOCK_PIN_REFUSED" to "The saved PIN did not open the phone, so it won't be tried again. Save it again under Settings, Unlock for timed runs.",
+        "UNLOCK_PIN_REFUSED" to "The saved PIN or password did not open the phone, so it won't be tried again. Save it again under Settings, Unlock for timed runs.",
         "UNLOCK_START_REFUSED" to "Only a run you start by hand, or one set for a time, may unlock the phone.",
         "SECURITY_CHALLENGE" to "The service asked for a security check. Complete it, then continue.",
         "TWO_FACTOR_REQUIRED" to "A verification code is required. Enter it, then continue.",

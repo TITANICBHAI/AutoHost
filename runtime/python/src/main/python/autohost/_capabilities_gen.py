@@ -622,7 +622,7 @@ CATALOG = [
         "scope": {}
       }
     ],
-    "summary": "Opens the lock screen with the PIN the person saved in the app. The PIN itself is never passed to or from a task.",
+    "summary": "Opens the lock screen with the PIN or password the person saved in the app. It is never passed to or from a task.",
     "tiers": [
       "T1"
     ]

@@ -6,7 +6,7 @@ import app.autohost.core.engine.orchestrator.UnlockPin
 import java.util.Base64
 
 /**
- * S04-07: the phone's lock PIN, saved only when the person asks for timed runs to unlock the phone. Encrypted with its own
+ * S04-07: the phone's lock PIN or password, saved only when the person asks for timed runs to unlock the phone. Encrypted with its own
  * Keystore key, in its own file, outside the task secret store: no broker call reads it, and it is never shown, logged or
  * backed up. Tasks run as this app, so a hostile script could still get at it; the screen that saves it says so.
  */
@@ -28,10 +28,10 @@ class UnlockPinStore(context: Context, private val cipher: AeadCipher) : UnlockP
         else -> State.SAVED
     }
 
-    /** False when [pin] is not 4 to 16 digits, or this phone could not encrypt it. */
-    fun save(pin: String): Boolean {
-        if (pin.length !in 4..16 || pin.any { it !in '0'..'9' }) return false
-        val (sealed, iv) = runCatching { cipher.encrypt(pin.encodeToByteArray()) }.getOrNull() ?: return false
+    /** False when [secret] cannot be a lock PIN or password ([fits]), or this phone could not encrypt it. */
+    fun save(secret: String): Boolean {
+        if (!fits(secret)) return false
+        val (sealed, iv) = runCatching { cipher.encrypt(secret.encodeToByteArray()) }.getOrNull() ?: return false
         val base64 = Base64.getEncoder()
         return prefs.edit()
             .putString(VALUE, base64.encodeToString(sealed))
@@ -62,9 +62,17 @@ class UnlockPinStore(context: Context, private val cipher: AeadCipher) : UnlockP
         prefs.edit().putBoolean(MARKED, false).commit()
     }
 
-    private companion object {
-        const val VALUE = "value"
-        const val IV = "iv"
-        const val MARKED = "marked"
+    companion object {
+        const val MIN_LENGTH = 4
+        const val MAX_LENGTH = 64
+
+        /** The characters a lock password can hold: plain ASCII, spaces included. */
+        fun allowed(c: Char): Boolean = c in ' '..'~'
+
+        fun fits(secret: String): Boolean = secret.length in MIN_LENGTH..MAX_LENGTH && secret.all(::allowed)
+
+        private const val VALUE = "value"
+        private const val IV = "iv"
+        private const val MARKED = "marked"
     }
 }

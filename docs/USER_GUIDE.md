@@ -43,7 +43,7 @@ dev folder (`/sdcard/Android/data/app.autohost/files/dev/<task>/`), and the **re
 **Your own scripts** (Build, then Write or pick a script): type or paste Python or JavaScript, or choose a `.py` or `.js`
 file, tick what it may do (apps it may touch, notifications, websites) and save. Run it from its page, or have a quick
 macro start it with **Run another task**, which gives it any macro start: a time, the charger, a notification. Only save
-code you trust: a Python script runs inside AutoHost and could get at what AutoHost keeps, including a saved lock PIN.
+code you trust: a Python script runs inside AutoHost and could get at what AutoHost keeps, including a saved lock PIN or password.
 
 **Quick macros** (Build, then Quick macro) are tasks you make by picking steps. For a picture or a game that names nothing,
 **Swipe** moves a finger across the screen (ready-made swipes, a speed, or drag on the small screen) and **Tap a spot**
@@ -62,11 +62,11 @@ A macro can also start on chosen weekdays at a time, when the battery charges up
 there), when the screen turns off, when the phone switches to mobile data, or when the internet goes away.
 A **Wait** step rests for the time you type (0.5 is half a second), and **Pause between steps** rests between all the others
 (1 second in a new macro; 0 for none). During a long wait the screen can switch off, and then screen steps fail.
-**Wake the screen**, **Unlock the phone** and **Lock the phone** handle the lock. Unlocking uses the PIN you saved under
-Settings, Unlock for timed runs (a PIN only, not a pattern, password or fingerprint), tries it once, and by default locks
-the phone again when the macro ends. It works for a macro that runs at a time or after a delay, or when you press Run;
-a notification, the charger or the screen turning on cannot use your PIN. Anyone who can change or run such a macro can
-open your phone with it.
+**Wake the screen**, **Unlock the phone** and **Lock the phone** handle the lock. Unlocking uses the PIN or password you saved under
+Settings, Unlock for timed runs (not a pattern or a fingerprint; a password needs Android 11 or newer on most phones),
+tries it once, and by default locks the phone again when the macro ends. It works for a macro that runs at a time or after a delay, or when you press Run;
+a notification, the charger or the screen turning on cannot use your PIN or password. Anyone who can change or run such a
+macro can open your phone with it.
 **Say text out loud** reads your words with the phone's speech engine at the media volume, and **Vibrate** buzzes for
 0.1 to 10 seconds. The next step starts while the phone is still speaking.
 

@@ -72,7 +72,7 @@ object FeatureCatalog {
         CapabilityNeed("device.notifications", FeatureGroup.NOTIFICATIONS, "Read and press notifications", Need.TOGGLE),
         CapabilityNeed("notify.post", FeatureGroup.NOTIFICATIONS, "Show notifications", Need.ASK_ON_USE),
         CapabilityNeed("device.screen", FeatureGroup.PHONE, "Screen state, wake and lock", Need.READY),
-        CapabilityNeed("device.unlock", FeatureGroup.PHONE, "Unlock the phone with your saved PIN", Need.TOGGLE),
+        CapabilityNeed("device.unlock", FeatureGroup.PHONE, "Unlock the phone with your saved PIN or password", Need.TOGGLE),
         CapabilityNeed("device.audio", FeatureGroup.PHONE, "Volume, speech, vibrate, flashlight", Need.READY),
         CapabilityNeed("device.power", FeatureGroup.PHONE, "Battery and keep-awake", Need.READY),
         CapabilityNeed("sensors", FeatureGroup.PHONE, "Sensors", Need.READY),
