@@ -177,6 +177,17 @@ object MacroCompiler {
                     checkFind(n, step, step.text, step.find, problems)
                     if (step.seconds !in 1..120) problems += "$n: wait between 1 and 120 seconds."
                 }
+                is MacroStep.TapSeen -> {
+                    if (!PACKAGE.matches(step.pkg)) problems += "$n needs an app: choose one from the list."
+                    checkSeen(n, step.text, known, problems)
+                    if (step.nth !in 1..MAX_NTH) problems += "$n: which one must be from 1 to $MAX_NTH."
+                    checkFindSeconds(n, step.seconds, problems)
+                }
+                is MacroStep.WaitSeen -> {
+                    if (!PACKAGE.matches(step.pkg)) problems += "$n needs an app: choose one from the list."
+                    checkSeen(n, step.text, known, problems)
+                    if (step.seconds !in 1..120) problems += "$n: wait between 1 and 120 seconds."
+                }
                 is MacroStep.WaitNotification -> {
                     if (!PACKAGE.matches(step.pkg)) problems += "$n needs an app: choose one from the list."
                     if (step.seconds !in 1..MAX_NOTIFICATION_WAIT_SECONDS) {
@@ -346,6 +357,11 @@ object MacroCompiler {
         if (unknown.isEmpty()) return
         val list = unknown.joinToString(", ") { "{" + it + "}" }
         problems += "$n uses $list, which is not an input or a saved value at that point."
+    }
+
+    /** Words to look for on the screen need a letter or a digit: punctuation alone is never matched. */
+    private fun checkSeen(n: String, text: String, known: Set<String>, problems: MutableList<String>) {
+        if (text.none { it.isLetterOrDigit() }) problems += "$n needs the words to look for." else checkText(n, text, known, problems)
     }
 
     /** What a step looks for must be there, an element name must look like one, and "which one" must count something real. */
@@ -524,6 +540,8 @@ object MacroCompiler {
         is MacroStep.TypeText -> step.findSeconds
         is MacroStep.ClearField -> step.findSeconds
         is MacroStep.WaitFor -> step.seconds
+        is MacroStep.TapSeen -> step.seconds
+        is MacroStep.WaitSeen -> step.seconds
         is MacroStep.RunTask -> step.waitSeconds
         else -> 0
     }
@@ -611,6 +629,23 @@ object MacroCompiler {
         is MacroStep.WaitFor -> buildJsonObject {
             putJsonObject("waitUntil") {
                 putJsonObject(if (s.gone) "notVisible" else "visible") { putFind(s.text, s.find) }
+                put("timeout", s.seconds)
+                if (s.optional) put("optional", true)
+            }
+        }
+        is MacroStep.TapSeen -> buildJsonObject {
+            putJsonObject("tapSeen") {
+                put("text", expand(s.text.trim(), known))
+                if (s.part) put("part", true)
+                if (s.nth > 1) put("nth", s.nth)
+                put("timeout", s.seconds)
+                if (s.optional) put("optional", true)
+            }
+        }
+        is MacroStep.WaitSeen -> buildJsonObject {
+            putJsonObject("waitSeen") {
+                put("text", expand(s.text.trim(), known))
+                if (s.part) put("part", true)
                 put("timeout", s.seconds)
                 if (s.optional) put("optional", true)
             }
@@ -748,6 +783,8 @@ object MacroCompiler {
         val launch = linkedSetOf<String>()
         val ui = linkedSetOf<String>()
         val see = linkedSetOf<String>() // apps a step only reads (no tapping), so those need no act grant
+        val pictured = linkedSetOf<String>() // apps a step only reads as a picture, so those need no grant to see their elements
+        var readsPicture = false // S09-08: the words steps read the screen as a picture (vision.read)
         val links = linkedSetOf<String>() // apps a web link is aimed at: the intent grant lists them (IntentPolicy.checkActivity)
         var openLink = false
         val tasks = linkedSetOf<String>()
@@ -788,6 +825,17 @@ object MacroCompiler {
                 is MacroStep.WaitNotification -> {
                     watched += it.pkg.trim()
                     notificationWait += it.seconds
+                }
+                is MacroStep.TapSeen -> {
+                    ui += it.pkg.trim()
+                    coordinates = true // the place the words were read is tapped by its position
+                    waitTotal += it.seconds
+                    readsPicture = true
+                }
+                is MacroStep.WaitSeen -> {
+                    pictured += it.pkg.trim()
+                    waitTotal += it.seconds
+                    readsPicture = true
                 }
                 is MacroStep.ReadText -> see += it.pkg.trim()
                 is MacroStep.CopyToClipboard -> clipboardWrite = true
@@ -865,7 +913,7 @@ object MacroCompiler {
             if (systemKeys) put("allow_global", true)
         }
         val usesUi = ui.isNotEmpty()
-        val usesScreen = usesUi || see.isNotEmpty()
+        val usesScreen = usesUi || see.isNotEmpty() || pictured.isNotEmpty()
         // Running a task, waiting for text and looking for an element each wait inside one broker call, and the idle
         // watchdog counts calls, so the limits grow by those waits.
         // A notification wait is made of calls of at most a minute each, so only the run's total time limit grows by it.
@@ -884,8 +932,9 @@ object MacroCompiler {
                     if (launch.isNotEmpty()) add(buildJsonObject { put("id", "device.app.launch"); put("scope", packages(launch)) })
                     // A link with no app needs no scope (the phone opens any http or https address); a link aimed at an app needs it listed.
                     if (openLink) add(buildJsonObject { put("id", "device.intent"); put("scope", if (links.isEmpty()) buildJsonObject { } else packages(links)) })
-                    if (usesScreen) add(buildJsonObject { put("id", "device.ui.observe"); put("scope", packages(ui + see)) })
+                    if ((ui + see).isNotEmpty()) add(buildJsonObject { put("id", "device.ui.observe"); put("scope", packages(ui + see)) })
                     if (usesUi) add(buildJsonObject { put("id", "device.ui.act"); put("scope", actScope(ui)) })
+                    if (readsPicture) add(buildJsonObject { put("id", "vision.read"); put("scope", buildJsonObject { }) })
                     // INT-N6c: a notification wait looks only at the apps it names, and only to know that one arrived.
                     if (watched.isNotEmpty()) add(buildJsonObject { put("id", "device.notifications"); put("scope", packages(watched)) })
                     if (notify) add(buildJsonObject { put("id", "notify.post"); put("scope", buildJsonObject { }) })
@@ -906,7 +955,7 @@ object MacroCompiler {
                     if (unlock) add(buildJsonObject { put("id", "device.unlock"); put("scope", buildJsonObject { }) })
                 }
                 putJsonArray("optional") { }
-                putJsonArray("apps") { (launch + ui + see + links + watched).forEach { add(buildJsonObject { put("package", it) }) } }
+                putJsonArray("apps") { (launch + ui + see + pictured + links + watched).forEach { add(buildJsonObject { put("package", it) }) } }
             }
             putJsonObject("triggers") {
                 put("manual", true)

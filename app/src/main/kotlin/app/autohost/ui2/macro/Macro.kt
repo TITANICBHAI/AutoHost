@@ -292,6 +292,28 @@ sealed interface MacroStep {
         val optional: Boolean = false,
     ) : MacroStep { override val label get() = "Wait for text" }
 
+    /**
+     * S09-08: tap the [nth] place where [text] can be read on the screen, for what has no name an app gives it (a game, a picture
+     * of a button). The screen is read as a picture; with [part] a piece of a word is enough.
+     */
+    data class TapSeen(
+        val pkg: String,
+        val text: String,
+        val part: Boolean = false,
+        val nth: Int = 1,
+        val seconds: Int = MacroSteps.DEFAULT_FIND_SECONDS,
+        val optional: Boolean = false,
+    ) : MacroStep { override val label get() = "Tap words seen on screen" }
+
+    /** S09-08: wait up to [seconds] for [text] to be readable on the screen. With [optional] the macro carries on if it is not. */
+    data class WaitSeen(
+        val pkg: String,
+        val text: String,
+        val seconds: Int = 10,
+        val part: Boolean = false,
+        val optional: Boolean = false,
+    ) : MacroStep { override val label get() = "Wait for words seen on screen" }
+
     /** Do nothing for [seconds] (a number such as 2 or 0.5), for an app that needs a moment. INT-M1i. */
     data class Wait(val seconds: String = "2") : MacroStep { override val label get() = "Wait" }
 
@@ -558,9 +580,12 @@ object MacroSteps {
     /** The steps the editor offers, under the headings it shows them by, each with its starting values. */
     fun menuGroups(): List<Pair<String, List<MacroStep>>> = listOf(
         "Apps and links" to listOf(MacroStep.OpenApp(""), MacroStep.OpenLink("")),
-        "Waiting" to listOf(MacroStep.WaitFor("", "", 10), MacroStep.Wait(), MacroStep.WaitNotification("")),
+        "Waiting" to listOf(
+            MacroStep.WaitFor("", "", 10), MacroStep.WaitSeen("", ""), MacroStep.Wait(), MacroStep.WaitNotification(""),
+        ),
         "Touching the screen" to listOf(
             MacroStep.Tap("", ""),
+            MacroStep.TapSeen("", ""),
             MacroStep.LongPress("", ""),
             MacroStep.TapSpot(""),
             MacroStep.TypeText("", "", ""),
@@ -611,6 +636,8 @@ object MacroSteps {
         is MacroStep.ClearNotifications -> step.pkg
         is MacroStep.Swipe -> step.pkg
         is MacroStep.TapSpot -> step.pkg
+        is MacroStep.TapSeen -> step.pkg
+        is MacroStep.WaitSeen -> step.pkg
         is MacroStep.Notify, is MacroStep.Ask, is MacroStep.Log, is MacroStep.RunTask, is MacroStep.Finish -> null
         is MacroStep.CopyToClipboard, is MacroStep.ReadClipboard, is MacroStep.SetVolume, is MacroStep.SetRinger,
         is MacroStep.Flashlight, is MacroStep.MediaKey, is MacroStep.Wait -> null
@@ -640,6 +667,8 @@ object MacroSteps {
         is MacroStep.ClearNotifications -> step.copy(pkg = pkg)
         is MacroStep.Swipe -> step.copy(pkg = pkg)
         is MacroStep.TapSpot -> step.copy(pkg = pkg)
+        is MacroStep.TapSeen -> step.copy(pkg = pkg)
+        is MacroStep.WaitSeen -> step.copy(pkg = pkg)
         is MacroStep.OpenLink, is MacroStep.Notify, is MacroStep.Ask, is MacroStep.Log, is MacroStep.RunTask, is MacroStep.Finish -> step
         is MacroStep.CopyToClipboard, is MacroStep.ReadClipboard, is MacroStep.SetVolume, is MacroStep.SetRinger,
         is MacroStep.Flashlight, is MacroStep.MediaKey, is MacroStep.Wait -> step
@@ -694,7 +723,7 @@ object MacroSteps {
                 is MacroStep.OpenApp, is MacroStep.OpenLink, is MacroStep.RunTask -> return null
                 is MacroStep.Tap, is MacroStep.LongPress, is MacroStep.TapSpot, is MacroStep.TypeText,
                 is MacroStep.ClearField, is MacroStep.Scroll, is MacroStep.ScrollTo, is MacroStep.Swipe,
-                is MacroStep.WaitFor, is MacroStep.Check, is MacroStep.ReadText,
+                is MacroStep.WaitFor, is MacroStep.Check, is MacroStep.ReadText, is MacroStep.TapSeen, is MacroStep.WaitSeen,
                 -> return packageOf(step)?.takeIf { it.isNotBlank() }
                 else -> Unit
             }

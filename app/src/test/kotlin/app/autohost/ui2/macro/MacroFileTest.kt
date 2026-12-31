@@ -50,6 +50,8 @@ class MacroFileTest {
         MacroStep.Swipe("p", Spot(1, 2, 3, 4), Spot(5, 6, 7, 8), 450),
         MacroStep.TapSpot("p", Spot(49, 70, 5, 9), "hold", 1500),
         MacroStep.PressKey("p", "back"),
+        MacroStep.TapSeen("p", "Play", part = true, nth = 2, seconds = 7, optional = true),
+        MacroStep.WaitSeen("p", "Done", seconds = 30, part = true, optional = true),
         MacroStep.RunTask("other", values, 60, "out"),
         MacroStep.Finish("done", values),
     )
@@ -65,7 +67,7 @@ class MacroFileTest {
 
     @Test
     fun `given every kind of step when written and read then nothing changes`() {
-        assertEquals(35, everyStep.map { it::class }.toSet().size)
+        assertEquals(37, everyStep.map { it::class }.toSet().size)
         assertEquals(macro, MacroFile.read(MacroFile.write(macro)))
     }
 

@@ -556,9 +556,67 @@ class MacroCompilerTest {
         ok(macro.copy(whenId = "delay", whenValues = mapOf("seconds" to "60")))
     }
 
+    @Test fun `tapping words seen on the screen reads the screen and taps by place`() {
+        val c = ok(
+            macroOf(
+                MacroStep.TapSeen(video, " Play now ", part = true, nth = 2, seconds = 7, optional = true),
+                MacroStep.TapSeen(video, "OK"),
+            ),
+        )
+        assertEquals(listOf("tapSeen", "tapSeen"), FlowParser.parse(c.flowJson).steps.map { it.command })
+        val first = flowStep(c, 0, "tapSeen")
+        assertEquals("Play now", first["text"]!!.jsonPrimitive.content)
+        assertEquals("true", first["part"]!!.jsonPrimitive.content)
+        assertEquals(2, first["nth"]!!.jsonPrimitive.content.toInt())
+        assertEquals(7, first["timeout"]!!.jsonPrimitive.content.toInt())
+        assertEquals("true", first["optional"]!!.jsonPrimitive.content)
+        val plain = flowStep(c, 1, "tapSeen")
+        assertNull(plain["part"])
+        assertNull(plain["nth"])
+        assertNull(plain["optional"])
+        val manifest = AhJson.json.decodeFromString(TaskManifest.serializer(), c.taskJson)
+        assertEquals(listOf("device.ui.observe", "device.ui.act", "vision.read"), manifest.needs.capabilities.map { it.id })
+        val act = manifest.needs.capabilities.single { it.id == "device.ui.act" }.scope!!
+        assertEquals("true", act["allow_coordinates"]!!.jsonPrimitive.content)
+        assertEquals(listOf(video), act["packages"]!!.jsonArray.map { it.jsonPrimitive.content })
+    }
+
+    @Test fun `waiting for words seen on the screen only looks`() {
+        val c = ok(macroOf(MacroStep.WaitSeen(video, "Done", seconds = 30, part = true, optional = true)))
+        val wait = flowStep(c, 0, "waitSeen")
+        assertEquals("Done", wait["text"]!!.jsonPrimitive.content)
+        assertEquals(30, wait["timeout"]!!.jsonPrimitive.content.toInt())
+        assertEquals("true", wait["part"]!!.jsonPrimitive.content)
+        assertEquals("true", wait["optional"]!!.jsonPrimitive.content)
+        val manifest = AhJson.json.decodeFromString(TaskManifest.serializer(), c.taskJson)
+        assertEquals("no right to see the app's elements or to tap", listOf("vision.read"), manifest.needs.capabilities.map { it.id })
+        assertEquals(listOf(video), manifest.needs.apps.map { it.packageName })
+        assertTrue("the screen has to be on and unlocked", manifest.execution.needsUnlockedScreen)
+    }
+
+    @Test fun `words to look for are checked with plain messages`() {
+        val p = MacroCompiler.validate(
+            macroOf(
+                MacroStep.TapSeen(video, "  "),
+                MacroStep.TapSeen(video, "..."),
+                MacroStep.TapSeen(video, "OK", nth = 0),
+                MacroStep.WaitSeen(video, "OK", seconds = 500),
+                MacroStep.WaitSeen(video, "{nothing}"),
+                MacroStep.TapSeen("", "OK"),
+            ),
+        )
+        assertTrue(p.any { it.startsWith("Step 1") && it.contains("needs the words") })
+        assertTrue(p.any { it.startsWith("Step 2") && it.contains("needs the words") })
+        assertTrue(p.any { it.startsWith("Step 3") && it.contains("which one") })
+        assertTrue(p.any { it.startsWith("Step 4") && it.contains("between 1 and 120 seconds") })
+        assertTrue(p.any { it.startsWith("Step 5") && it.contains("{nothing}") })
+        assertTrue(p.any { it.startsWith("Step 6") && it.contains("needs an app") })
+        assertEquals(6, p.size)
+    }
+
     @Test fun `the step menu offers every kind of step once and a new step can start with the last app`() {
         val menu = MacroSteps.menu()
-        assertEquals(35, menu.map { it.javaClass }.toSet().size)
+        assertEquals(37, menu.map { it.javaClass }.toSet().size)
         assertEquals(menu.size, menu.map { it.label }.toSet().size)
         // a heading that reads like a step would be two things to tap with one name
         val headings = MacroSteps.menuGroups().map { it.first }
@@ -567,7 +625,7 @@ class MacroCompilerTest {
         listOf(
             MacroStep.LongPress("", ""), MacroStep.ScrollTo("", ""), MacroStep.ClearField("", ""), MacroStep.Check("", ""),
             MacroStep.HideKeyboard(""), MacroStep.WaitNotification(""), MacroStep.ClearNotifications(""),
-            MacroStep.Swipe(""), MacroStep.TapSpot(""),
+            MacroStep.Swipe(""), MacroStep.TapSpot(""), MacroStep.TapSeen("", ""), MacroStep.WaitSeen("", ""),
         ).forEach { step ->
             assertEquals(step.label, video, MacroSteps.packageOf(MacroSteps.withPackage(step, video)))
         }

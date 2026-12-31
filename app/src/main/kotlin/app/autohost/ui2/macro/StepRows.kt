@@ -24,7 +24,8 @@ object StepRows {
 
     /** Steps whose own fields already offer skipping them, so the editor does not offer it twice. */
     fun hasOwnSkipSwitch(step: MacroStep): Boolean =
-        step is MacroStep.Tap || step is MacroStep.WaitFor || step is MacroStep.LongPress || step is MacroStep.ScrollTo
+        step is MacroStep.Tap || step is MacroStep.WaitFor || step is MacroStep.LongPress || step is MacroStep.ScrollTo ||
+            step is MacroStep.TapSeen || step is MacroStep.WaitSeen
 
     /** The setting that counts for the step at [index]: the default when none is kept or the step takes none. */
     fun onFailOf(macro: Macro, index: Int): OnFail =
