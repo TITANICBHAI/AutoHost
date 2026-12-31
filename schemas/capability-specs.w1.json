@@ -3042,7 +3042,7 @@
             "path": "string? (required for source=file; run/task-scoped)",
             "region": "{left,top,width,height}?"
           },
-          "returns": "{hint:true, engine:string, source:string, width:int, height:int, duration_ms:int, lines:[{text, confidence?, box?}]}",
+          "returns": "{hint:true, engine:string, source:string, width:int, height:int, duration_ms:int, lines:[{text, confidence?, box?, words?:[{text, box?}]}]}",
           "errors": [
             "INVALID_ARGS",
             "SCOPE_VIOLATION",

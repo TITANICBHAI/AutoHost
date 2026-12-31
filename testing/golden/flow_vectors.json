@@ -6583,6 +6583,196 @@
       }
     },
     {
+      "kind": "run",
+      "name": "tap_seen_taps_the_words_on_the_screen",
+      "flow": {
+        "schema": 1,
+        "steps": [
+          {
+            "tapSeen": {
+              "text": "send now"
+            }
+          }
+        ]
+      },
+      "expected": {
+        "outcome": {
+          "status": "SUCCEEDED",
+          "result": {
+            "code": "OK",
+            "data": {}
+          }
+        },
+        "calls": [
+          [
+            "vision",
+            "ocr",
+            {}
+          ],
+          [
+            "device.ui",
+            "tap",
+            {
+              "x": 650,
+              "y": 533
+            }
+          ]
+        ],
+        "events": []
+      },
+      "device": {
+        "ocr_lines": [
+          {
+            "text": "Cancel Send now",
+            "box": {
+              "left": 100,
+              "top": 500,
+              "width": 700,
+              "height": 40
+            },
+            "words": [
+              {
+                "text": "Cancel",
+                "box": {
+                  "left": 100,
+                  "top": 500,
+                  "width": 200,
+                  "height": 40
+                }
+              },
+              {
+                "text": "Send",
+                "box": {
+                  "left": 500,
+                  "top": 500,
+                  "width": 100,
+                  "height": 40
+                }
+              },
+              {
+                "text": "now",
+                "box": {
+                  "left": 620,
+                  "top": 500,
+                  "width": 180,
+                  "height": 40
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "kind": "run",
+      "name": "wait_seen_times_out_when_the_words_never_show",
+      "flow": {
+        "schema": 1,
+        "steps": [
+          {
+            "waitSeen": {
+              "text": "Sent",
+              "timeout": 3
+            }
+          }
+        ]
+      },
+      "expected": {
+        "outcome": {
+          "status": "FAILED",
+          "reason": "TIMEOUT",
+          "message": "the words did not show on the screen in time"
+        },
+        "calls": [
+          [
+            "vision",
+            "ocr",
+            {}
+          ],
+          [
+            "vision",
+            "ocr",
+            {}
+          ],
+          [
+            "vision",
+            "ocr",
+            {}
+          ]
+        ],
+        "events": [
+          {
+            "type": "evidence",
+            "data": {
+              "step": "waitSeen",
+              "command": "waitSeen",
+              "code": "TIMEOUT",
+              "retryable": true,
+              "message": "the words did not show on the screen in time",
+              "selector": null
+            }
+          }
+        ]
+      },
+      "device": {
+        "ocr_lines": [
+          {
+            "text": "Cancel Send now",
+            "box": {
+              "left": 100,
+              "top": 500,
+              "width": 700,
+              "height": 40
+            },
+            "words": [
+              {
+                "text": "Cancel",
+                "box": {
+                  "left": 100,
+                  "top": 500,
+                  "width": 200,
+                  "height": 40
+                }
+              },
+              {
+                "text": "Send",
+                "box": {
+                  "left": 500,
+                  "top": 500,
+                  "width": 100,
+                  "height": 40
+                }
+              },
+              {
+                "text": "now",
+                "box": {
+                  "left": 620,
+                  "top": 500,
+                  "width": 180,
+                  "height": 40
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "kind": "parse_error",
+      "name": "parse_error_tap_seen_needs_words",
+      "flow": {
+        "schema": 1,
+        "steps": [
+          {
+            "tapSeen": {}
+          }
+        ]
+      },
+      "expected": {
+        "error": "flow invalid: steps[0]: text must be a non-empty string, got nothing"
+      }
+    },
+    {
       "kind": "parse_error",
       "name": "parse_error_wait_needs_a_duration",
       "flow": {

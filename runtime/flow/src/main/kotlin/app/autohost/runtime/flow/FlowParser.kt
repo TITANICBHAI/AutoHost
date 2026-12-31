@@ -30,6 +30,7 @@ object FlowParser {
         "ask", "defineVariables", "waitForNotification",
         "getClipboard", "setVolume", "setRinger", "flashlight", "clearNotifications",
         "mediaKey", "wait", "wakeScreen", "unlockScreen", "lockScreen", "speak", "vibrate",
+        "tapSeen", "waitSeen",
     )
 
     /** The longest one `wait` step may be: an hour. The run's own time limits still apply. */
@@ -288,6 +289,16 @@ object FlowParser {
         "speak" -> {
             requireStr(body, "text", where)
             reject(body, setOf("text") + MODIFIER_KEYS, where)
+            Extras()
+        }
+        // S09-06: words seen on the screen (vision.ocr). The Python reference has the same rules.
+        "tapSeen", "waitSeen" -> {
+            requireStr(body, "text", where)
+            if (body["part"] != null && JsonValues.bool(body.getValue("part")) == null) {
+                die("$where: part must be a boolean")
+            }
+            if (body["nth"] != null) requireInt(body, "nth", where, minimum = 1)
+            reject(body, setOf("text", "part", "nth") + MODIFIER_KEYS, where)
             Extras()
         }
         "vibrate" -> {

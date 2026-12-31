@@ -40,7 +40,8 @@ def ocr(source: str = "screen", path: str | None = None,
         region: dict[str, int] | None = None) -> dict[str, Any]:
     """Recognize text in the current screen or an image file.
 
-    Returns {hint:true, engine, source, width, height, duration_ms, lines:[{text, confidence?, box?}]}.
+    Returns {hint:true, engine, source, width, height, duration_ms, lines:[{text, confidence?, box?, words?}]}, where
+    words are the line's own words as [{text, box?}].
     """
     return current().call("vision", "ocr", _source_args(source, path, region))
 

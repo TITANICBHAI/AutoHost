@@ -19,7 +19,18 @@ interface OcrEngine {
 
     val engineId: String
 
-    data class OcrLine(val text: String, val confidence: Double?, val left: Int?, val top: Int?, val width: Int?, val height: Int?)
+    /** [words] are the line's own words with where each one is (S09-06), so a tap can land on a word and not on the line. */
+    data class OcrLine(
+        val text: String,
+        val confidence: Double?,
+        val left: Int?,
+        val top: Int?,
+        val width: Int?,
+        val height: Int?,
+        val words: List<OcrWord> = emptyList(),
+    )
+
+    data class OcrWord(val text: String, val left: Int?, val top: Int?, val width: Int?, val height: Int?)
 }
 
 /** The only ML Kit touchpoint in the codebase (Apache-2.0, bundled — no Play Services needed). */
@@ -46,6 +57,10 @@ class MlKitOcrEngine : OcrEngine {
                     top = box?.top,
                     width = box?.width(),
                     height = box?.height(),
+                    words = line.elements.map { element ->
+                        val at = element.boundingBox
+                        OcrEngine.OcrWord(element.text, at?.left, at?.top, at?.width(), at?.height())
+                    },
                 )
             }
         }

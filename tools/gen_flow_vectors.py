@@ -97,6 +97,9 @@ def run_case(name: str, flow: dict, device: dict, *, config=None, profile=None, 
     for arrival in device.get("notification_arrivals", []):
         dev.schedule_notification(arrival["after_ms"], arrival["id"], arrival["package"], arrival.get("title", ""),
                                   arrival.get("text", ""), posted_at_ms=arrival.get("posted_at_ms"))
+    if "ocr_lines" in device:
+        dev.grants.add("vision.read")
+        dev.ocr_lines = device["ocr_lines"]
     broker = SimBroker(dev, device.get("fail_first"))
     events: list[dict] = []
     ex = Exec(broker, emit=events.append, check=lambda: None, sleep=broker_sleep(broker),
@@ -736,6 +739,26 @@ run_case("wait_pauses_between_two_presses", {
         {"mediaKey": {"key": "play"}},
     ],
 }, PRESS_DEVICE)
+
+SEEN_DEVICE = {"ocr_lines": [
+    {"text": "Cancel Send now", "box": {"left": 100, "top": 500, "width": 700, "height": 40}, "words": [
+        {"text": "Cancel", "box": {"left": 100, "top": 500, "width": 200, "height": 40}},
+        {"text": "Send", "box": {"left": 500, "top": 500, "width": 100, "height": 40}},
+        {"text": "now", "box": {"left": 620, "top": 500, "width": 180, "height": 40}},
+    ]},
+]}
+
+run_case("tap_seen_taps_the_words_on_the_screen", {
+    "schema": 1, "steps": [{"tapSeen": {"text": "send now"}}],
+}, SEEN_DEVICE)
+
+run_case("wait_seen_times_out_when_the_words_never_show", {
+    "schema": 1, "steps": [{"waitSeen": {"text": "Sent", "timeout": 3}}],
+}, SEEN_DEVICE)
+
+parse_error_case("parse_error_tap_seen_needs_words", {
+    "schema": 1, "steps": [{"tapSeen": {}}],
+})
 
 parse_error_case("parse_error_wait_needs_a_duration", {
     "schema": 1, "steps": [{"wait": {}}],

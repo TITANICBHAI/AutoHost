@@ -94,6 +94,10 @@ class FlowVectorContract(unittest.TestCase):
             dev.schedule_notification(arrival["after_ms"], arrival["id"], arrival["package"],
                                       arrival.get("title", ""), arrival.get("text", ""),
                                       posted_at_ms=arrival.get("posted_at_ms"))
+        # S09-06: the words on the screen, for the steps that read it.
+        if "ocr_lines" in device:
+            dev.grants.add("vision.read")
+            dev.ocr_lines = device["ocr_lines"]
         broker = SimBroker(dev, device.get("fail_first"))
         events: list[dict] = []
         ex = Exec(broker, emit=events.append, check=lambda: None,

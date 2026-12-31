@@ -154,6 +154,23 @@ class VisionProvider(
                                             put("width", line.width); put("height", line.height)
                                         })
                                     }
+                                    if (line.words.isNotEmpty()) {
+                                        putJsonArray("words") {
+                                            line.words.forEach { word ->
+                                                add(
+                                                    buildJsonObject {
+                                                        put("text", word.text)
+                                                        if (word.left != null) {
+                                                            put("box", buildJsonObject {
+                                                                put("left", word.left); put("top", word.top)
+                                                                put("width", word.width); put("height", word.height)
+                                                            })
+                                                        }
+                                                    },
+                                                )
+                                            }
+                                        }
+                                    }
                                 },
                             )
                         }

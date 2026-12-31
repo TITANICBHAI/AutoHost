@@ -87,6 +87,11 @@ Semantics the vectors pin down:
   DEFAULT_VIBRATE_MS} buzzes (device.audio.vibrate). A secret is never spoken.
 - INT-M1: wait {duration: milliseconds, 0 to MAX_WAIT_MS} pauses the flow (Exec.sleep), so the next step does not race a
   screen that is still loading. It makes no broker call; the run's own time and idle limits still apply.
+- S09-06, words seen on the screen (for what names no element: pictures, games, canvases): tapSeen {text, part?, nth?}
+  and waitSeen {text, part?, nth?} read the screen with vision.ocr until the words show or the step's `timeout` is up
+  (one look every SEEN_POLL_MS). By default the words must be whole words, in order, on one line; `part` also matches
+  inside words. tapSeen taps the middle of the matched words (device.ui.tap), scaled from the picture to Exec.viewport.
+  What was read is never logged or kept.
 """
 from __future__ import annotations
 
@@ -102,11 +107,13 @@ COMMANDS = frozenset({
     "ask", "defineVariables", "waitForNotification",
     "getClipboard", "setVolume", "setRinger", "flashlight", "clearNotifications",
     "mediaKey", "wait", "wakeScreen", "unlockScreen", "lockScreen", "speak", "vibrate",
+    "tapSeen", "waitSeen",
 })
 
 MAX_WAIT_MS = 3_600_000
 MAX_VIBRATE_MS = 10_000  # S06-06: the audio capability's own limit
 DEFAULT_VIBRATE_MS = 500
+SEEN_POLL_MS = 1100  # S09-06: Android hands out about one screenshot a second
 
 SELECTOR_KEYS = frozenset({
     "text", "id", "desc", "class", "package", "index", "enabled", "checked", "selected",
@@ -483,6 +490,15 @@ def _v_set_ringer(body: dict, step: dict, where: str) -> None:
     _reject(body, {"mode"} | MODIFIER_KEYS, where)
 
 
+def _v_seen(body: dict, step: dict, where: str) -> None:
+    _require_str(body, "text", where)
+    if "part" in body and not isinstance(body["part"], bool):
+        _die(f"{where}: part must be a boolean")
+    if "nth" in body:
+        _require_int(body, "nth", where, minimum=1)
+    _reject(body, {"text", "part", "nth"} | MODIFIER_KEYS, where)
+
+
 def _v_unlock_screen(body: dict, step: dict, where: str) -> None:
     if "lockAgain" in body and not isinstance(body["lockAgain"], bool):
         _die(f"{where}: lockAgain must be a boolean")
@@ -693,6 +709,8 @@ _VALIDATORS = {
     "lockScreen": lambda body, step, where: _reject(body, MODIFIER_KEYS, where),
     "speak": _v_speak,
     "vibrate": _v_vibrate,
+    "tapSeen": _v_seen,
+    "waitSeen": _v_seen,
 }
 
 # Commands whose body IS a selector plus modifiers (the executor splits the two apart).
@@ -1485,6 +1503,99 @@ def _x_wait_animation(step: dict, scope: Scope, ex: Exec, state: dict, label: st
         raise StepFailure("TIMEOUT", "animation did not settle in time", retryable=True, label=label)
 
 
+def _clean_word(word: str) -> str:
+    """Lower case without the punctuation around it; a word that is only punctuation stays as it is."""
+    lowered = word.lower()
+    start, end = 0, len(lowered)
+    while start < end and not lowered[start].isalnum():
+        start += 1
+    while end > start and not lowered[end - 1].isalnum():
+        end -= 1
+    return lowered[start:end] or lowered
+
+
+def _words_of(line: dict) -> list[tuple[str, dict | None]]:
+    """The words of an OCR line with their boxes; a word without its own box takes the line's."""
+    words = [(w.get("text", ""), w.get("box") or line.get("box")) for w in line.get("words") or []]
+    return words or [(w, line.get("box")) for w in line.get("text", "").split()]
+
+
+def _union(boxes: list[dict | None]) -> dict | None:
+    real = [b for b in boxes if b]
+    if not real:
+        return None
+    left = min(b["left"] for b in real)
+    top = min(b["top"] for b in real)
+    return {"left": left, "top": top,
+            "width": max(b["left"] + b["width"] for b in real) - left,
+            "height": max(b["top"] + b["height"] for b in real) - top}
+
+
+def _line_matches(words: list[tuple[str, dict | None]], wanted: list[str], part: bool) -> list[dict | None]:
+    """The box of every place on one line where the wanted words stand, left to right."""
+    found: list[dict | None] = []
+    if part:
+        lowered = [text.lower() for text, _ in words]
+        joined = " ".join(lowered)
+        needle = " ".join(w.lower() for w in wanted)
+        at = joined.find(needle)
+        while at >= 0:
+            covered, start = [], 0
+            for word, (_, box) in zip(lowered, words):
+                if start < at + len(needle) and start + len(word) > at:
+                    covered.append(box)
+                start += len(word) + 1
+            found.append(_union(covered))
+            at = joined.find(needle, at + len(needle))
+        return found
+    seen = [_clean_word(text) for text, _ in words]
+    target = [_clean_word(w) for w in wanted]
+    at = 0
+    while at + len(target) <= len(seen):
+        if seen[at:at + len(target)] == target:
+            found.append(_union([box for _, box in words[at:at + len(target)]]))
+            at += len(target)
+        else:
+            at += 1
+    return found
+
+
+def _look_for_words(step: dict, scope: Scope, ex: Exec, label: str) -> tuple[dict | None, int, int]:
+    """Reads the screen until the words show. Returns their box and the picture's width and height."""
+    wanted = _arg_str(step, "text", scope, label).split()
+    if not wanted:
+        raise StepFailure("INVALID_ARGS", f"{label}: text must hold a word", label=label)
+    part = _arg_bool(step, "part", label)
+    nth = step["body"].get("nth", 1)
+    budget = _timeout_ms(step)
+    spent = 0
+    while True:
+        out = _call(ex, "vision", "ocr", {}, label)
+        hits = [box for line in out.get("lines") or [] for box in _line_matches(_words_of(line), wanted, part)]
+        if len(hits) >= nth:
+            return hits[nth - 1], int(out.get("width") or 0), int(out.get("height") or 0)
+        spent += int(out.get("duration_ms") or 0)
+        if spent + SEEN_POLL_MS > budget:
+            raise StepFailure("TIMEOUT", "the words did not show on the screen in time", retryable=True, label=label)
+        ex.sleep(SEEN_POLL_MS / 1000.0)
+        spent += SEEN_POLL_MS
+        ex.check()
+
+
+def _x_wait_seen(step: dict, scope: Scope, ex: Exec, state: dict, label: str) -> None:
+    _look_for_words(step, scope, ex, label)
+
+
+def _x_tap_seen(step: dict, scope: Scope, ex: Exec, state: dict, label: str) -> None:
+    box, shot_width, shot_height = _look_for_words(step, scope, ex, label)
+    if box is None or shot_width <= 0 or shot_height <= 0:
+        raise StepFailure("CAPABILITY_UNAVAILABLE", "the words were seen but not where they are", label=label)
+    width, height = ex.viewport
+    x = min((box["left"] + box["width"] // 2) * width // shot_width, width - 1)
+    y = min((box["top"] + box["height"] // 2) * height // shot_height, height - 1)
+    _call(ex, "device.ui", "tap", {"x": x, "y": y}, label)
+
+
 def _x_wait_for_notification(step: dict, scope: Scope, ex: Exec, state: dict, label: str) -> None:
     """INT-N6b: waits for a notification from one app (optionally mentioning some words) that is newer than anything
     the app already had in the shade when the step began; without that, a "Your video is ready" left over from
@@ -1857,4 +1968,6 @@ _EXECUTORS = {
     "lockScreen": _x_lock_screen,
     "speak": _x_speak,
     "vibrate": _x_vibrate,
+    "tapSeen": _x_tap_seen,
+    "waitSeen": _x_wait_seen,
 }

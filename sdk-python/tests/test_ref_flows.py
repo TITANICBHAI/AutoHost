@@ -860,5 +860,115 @@ class PhoneControlRunTests(unittest.TestCase):
         self.assertEqual([{"package": self.GEM, "include_ongoing": False}], runner.calls("device.notifications", "list"))
 
 
+# ---------------------------------------------------------------------------
+# words seen on the screen (OCR)
+# ---------------------------------------------------------------------------
+def _word(text, left, top, width=100, height=40):
+    return {"text": text, "box": {"left": left, "top": top, "width": width, "height": height}}
+
+
+def _line(*words):
+    left = min(w["box"]["left"] for w in words)
+    right = max(w["box"]["left"] + w["box"]["width"] for w in words)
+    return {"text": " ".join(w["text"] for w in words), "words": list(words),
+            "box": {"left": left, "top": words[0]["box"]["top"], "width": right - left, "height": 40}}
+
+
+def _screen(*lines, width=1080, height=2400):
+    return {"width": width, "height": height, "duration_ms": 100, "lines": list(lines)}
+
+
+class SeenWordsTests(unittest.TestCase):
+    def _run(self, step, *screens):
+        shots = list(screens)
+
+        def ocr(args):
+            return shots.pop(0) if len(shots) > 1 else shots[0]
+
+        runner = Runner(StubBroker(handlers={("vision", "ocr"): ocr}))
+        return runner, runner.run({"schema": 1, "steps": [step]})
+
+    def test_tap_seen_taps_the_middle_of_the_words_not_of_the_line(self):
+        screen = _screen(_line(_word("Cancel", 100, 500), _word("Send", 800, 500)))
+        runner, outcome = self._run({"tapSeen": {"text": "send"}}, screen)
+        self.assertEqual("SUCCEEDED", outcome["status"])
+        self.assertEqual([{"x": 850, "y": 520}], runner.calls("device.ui", "tap"))
+
+    def test_tap_seen_scales_a_smaller_picture_to_the_screen(self):
+        screen = _screen(_line(_word("Send", 100, 200)), width=540, height=1200)
+        runner, _ = self._run({"tapSeen": {"text": "Send"}}, screen)
+        self.assertEqual([{"x": 300, "y": 440}], runner.calls("device.ui", "tap"))
+
+    def test_several_words_are_tapped_in_the_middle_of_all_of_them(self):
+        screen = _screen(_line(_word("Upload", 100, 500), _word("video", 220, 500), _word("now", 500, 500)))
+        runner, _ = self._run({"tapSeen": {"text": "upload  VIDEO"}}, screen)
+        self.assertEqual([{"x": 210, "y": 520}], runner.calls("device.ui", "tap"))
+
+    def test_whole_words_only_unless_part_is_asked_for(self):
+        screen = _screen(_line(_word("Sender", 100, 500)))
+        _, outcome = self._run({"tapSeen": {"text": "Send", "timeout": 0}}, screen)
+        self.assertEqual(("FAILED", "TIMEOUT"), (outcome["status"], outcome["reason"]))
+        runner, outcome = self._run({"tapSeen": {"text": "Send", "part": True}}, screen)
+        self.assertEqual("SUCCEEDED", outcome["status"])
+        self.assertEqual([{"x": 150, "y": 520}], runner.calls("device.ui", "tap"))
+
+    def test_punctuation_around_a_word_does_not_hide_it(self):
+        screen = _screen(_line(_word("(Send)", 100, 500)))
+        _, outcome = self._run({"tapSeen": {"text": "Send"}}, screen)
+        self.assertEqual("SUCCEEDED", outcome["status"])
+
+    def test_a_word_made_of_punctuation_can_still_be_found(self):
+        screen = _screen(_line(_word("+", 100, 500)))
+        _, outcome = self._run({"tapSeen": {"text": "+"}}, screen)
+        self.assertEqual("SUCCEEDED", outcome["status"])
+
+    def test_nth_counts_down_the_screen(self):
+        screen = _screen(_line(_word("Add", 100, 300)), _line(_word("Add", 100, 900)))
+        runner, _ = self._run({"tapSeen": {"text": "Add", "nth": 2}}, screen)
+        self.assertEqual([{"x": 150, "y": 920}], runner.calls("device.ui", "tap"))
+
+    def test_a_line_without_word_boxes_is_tapped_in_its_middle(self):
+        screen = _screen({"text": "Send", "box": {"left": 100, "top": 500, "width": 200, "height": 40}})
+        runner, _ = self._run({"tapSeen": {"text": "Send"}}, screen)
+        self.assertEqual([{"x": 200, "y": 520}], runner.calls("device.ui", "tap"))
+
+    def test_wait_seen_looks_again_until_the_words_show(self):
+        runner, outcome = self._run({"waitSeen": {"text": "Done", "timeout": 10}},
+                                    _screen(), _screen(), _screen(_line(_word("Done", 100, 500))))
+        self.assertEqual("SUCCEEDED", outcome["status"])
+        self.assertEqual(3, len(runner.calls("vision", "ocr")))
+        self.assertEqual([1.1, 1.1], runner.broker.sleeps)
+        self.assertEqual([], runner.calls("device.ui", "tap"))
+
+    def test_looking_stops_when_the_time_is_up(self):
+        runner, outcome = self._run({"waitSeen": {"text": "Done", "timeout": 3}}, _screen())
+        self.assertEqual(("FAILED", "TIMEOUT"), (outcome["status"], outcome["reason"]))
+        # 100 ms a look and 1100 ms between looks: at 0, 1.2 and 2.4 s
+        self.assertEqual(3, len(runner.calls("vision", "ocr")))
+
+    def test_an_optional_step_carries_on(self):
+        runner, outcome = self._run({"tapSeen": {"text": "Skip", "timeout": 0, "optional": True}}, _screen())
+        self.assertEqual("SUCCEEDED", outcome["status"])
+        self.assertEqual(1, len(runner.calls("vision", "ocr")))
+
+    def test_the_words_on_the_screen_are_never_in_the_events(self):
+        screen = _screen(_line(_word("4321-secret", 100, 500)))
+        runner, _ = self._run({"waitSeen": {"text": "Done", "timeout": 0}}, screen)
+        self.assertNotIn("4321-secret", json.dumps(runner.events))
+
+    def test_blank_words_fail_at_once_without_a_look(self):
+        for part in (False, True):
+            runner, outcome = self._run({"tapSeen": {"text": "  ", "part": part}}, _screen(_line(_word("a", 1, 1))))
+            self.assertEqual(("FAILED", "INVALID_ARGS"), (outcome["status"], outcome["reason"]))
+            self.assertEqual([], runner.broker.calls)
+
+    def test_shapes_that_are_refused(self):
+        for body in ({}, {"text": ""}, {"text": "a", "part": "yes"}, {"text": "a", "nth": 0},
+                     {"text": "a", "selector": 1}):
+            for command in ("tapSeen", "waitSeen"):
+                with self.assertRaises(FlowError, msg=(command, body)):
+                    parse_flow({"schema": 1, "steps": [{command: body}]})
+
+
 if __name__ == "__main__":
     unittest.main()

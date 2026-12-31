@@ -3031,7 +3031,7 @@ CATALOG = [
           "source": "'screen' (default) | 'file'"
         },
         "requires": "vision.read",
-        "returns": "{hint:true, engine:string, source:string, width:int, height:int, duration_ms:int, lines:[{text, confidence?, box?}]}",
+        "returns": "{hint:true, engine:string, source:string, width:int, height:int, duration_ms:int, lines:[{text, confidence?, box?, words?:[{text, box?}]}]}",
         "risk": "low",
         "timeoutMs": 60000
       },

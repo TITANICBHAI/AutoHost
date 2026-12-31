@@ -41,6 +41,9 @@ internal object CommandExecutors {
     /** S06-06: how long `vibrate` buzzes when the step does not say. */
     private const val DEFAULT_VIBRATE_MS = 500
 
+    /** S09-06: the pause between two looks at the screen; Android hands out about one screenshot a second. */
+    private const val SEEN_POLL_MS = 1_100L
+
     private val registry: Map<String, CommandExecutor> = mapOf(
         "launchApp" to ::launchApp,
         "stopApp" to ::stopApp,
@@ -85,6 +88,8 @@ internal object CommandExecutors {
         "lockScreen" to ::lockScreen,
         "speak" to ::speak,
         "vibrate" to ::vibrate,
+        "tapSeen" to ::tapSeen,
+        "waitSeen" to ::waitSeen,
     )
 
     suspend fun execute(step: app.autohost.core.model.FlowStep, scope: FlowScope, ex: FlowExec,
@@ -335,6 +340,52 @@ internal object CommandExecutors {
             throw FlowFailure("TIMEOUT", "element did not appear in time", retryable = true, selector = wire, label = label)
         }
     }
+
+    // --- words seen on the screen (S09-06) ----------------------------------------------------
+
+    /** Where the words were found, and the size of the picture they were found in. */
+    private class Seen(val box: SeenWords.Box?, val width: Int, val height: Int)
+
+    private suspend fun waitSeen(step: app.autohost.core.model.FlowStep, scope: FlowScope, ex: FlowExec, state: RunState, label: String) {
+        lookForWords(step, scope, ex, label)
+    }
+
+    private suspend fun tapSeen(step: app.autohost.core.model.FlowStep, scope: FlowScope, ex: FlowExec, state: RunState, label: String) {
+        val seen = lookForWords(step, scope, ex, label)
+        val box = seen.box
+        if (box == null || seen.width <= 0 || seen.height <= 0) {
+            throw FlowFailure("CAPABILITY_UNAVAILABLE", "the words were seen but not where they are", label = label)
+        }
+        val (width, height) = ex.viewport()
+        val (x, y) = SeenWords.tapPoint(box, seen.width, seen.height, width, height)
+        FlowInterpreter.call(ex, "device.ui", "tap", buildJsonObject { put("x", x); put("y", y) }, label)
+    }
+
+    /** Reads the screen until the words show, or the step's time is up. What was read is never logged or kept. */
+    private suspend fun lookForWords(step: app.autohost.core.model.FlowStep, scope: FlowScope, ex: FlowExec, label: String): Seen {
+        val wanted = SeenWords.split(argString(step, "text", scope, label))
+        if (wanted.isEmpty()) throw FlowFailure("INVALID_ARGS", "$label: text must hold a word", label = label)
+        val part = argBool(step, "part", label)
+        val nth = body(step)["nth"]?.let { JsonValues.int(it) } ?: 1
+        val budget = FlowInterpreter.timeoutMs(step)
+        var spent = 0L
+        while (true) {
+            val out = FlowInterpreter.call(ex, "vision", "ocr", buildJsonObject { }, label)
+            val hits = SeenWords.matches(out["lines"] as? JsonArray, wanted, part)
+            if (hits.size >= nth) {
+                return Seen(hits[nth - 1], wholeNumber(out, "width").toInt(), wholeNumber(out, "height").toInt())
+            }
+            spent += wholeNumber(out, "duration_ms")
+            if (spent + SEEN_POLL_MS > budget) {
+                throw FlowFailure("TIMEOUT", "the words did not show on the screen in time", retryable = true, label = label)
+            }
+            ex.sleep(SEEN_POLL_MS)
+            spent += SEEN_POLL_MS
+            ex.checkCancel()
+        }
+    }
+
+    private fun wholeNumber(out: JsonObject, key: String): Long = (out[key] as? JsonPrimitive)?.content?.toLongOrNull() ?: 0L
 
     private suspend fun waitUntil(step: app.autohost.core.model.FlowStep, scope: FlowScope, ex: FlowExec, state: RunState, label: String) {
         val key = if ("visible" in body(step)) "visible" else "notVisible"
