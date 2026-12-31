@@ -96,6 +96,7 @@ object ReasonCopy {
         "STEP_INVALID_ARGS" to "This step is not filled in correctly.",
         "STEP_RATE_LIMITED" to "Too many of these in a short time.",
         "STEP_FAILED" to "The step did not work.",
+        "STEP_SCREEN_STAYED_OFF" to "The screen did not come on. Your phone may be holding AutoHost back: check its battery and pop-up settings.",
     )
 
     /** The button the catalog attaches to [reason] (the action it names and the words on it), or null when it names none. */

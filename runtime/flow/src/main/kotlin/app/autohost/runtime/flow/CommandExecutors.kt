@@ -520,7 +520,11 @@ internal object CommandExecutors {
 
     /** S06-02: turns the screen on. It does not unlock. */
     private suspend fun wakeScreen(step: app.autohost.core.model.FlowStep, scope: FlowScope, ex: FlowExec, state: RunState, label: String) {
-        FlowInterpreter.call(ex, "device.screen", "wake", buildJsonObject {}, label)
+        val out = FlowInterpreter.call(ex, "device.screen", "wake", buildJsonObject {}, label)
+        // S09-11: the phone was asked and the screen is still off: a failed step, not a done one.
+        if ((out["on"] as? JsonPrimitive)?.content == "false") {
+            throw FlowFailure("SCREEN_STAYED_OFF", "the screen did not come on", false, null, label)
+        }
     }
 
     /** S06-02: asks the app to open the lock with the PIN saved there; the flow never holds the PIN. */

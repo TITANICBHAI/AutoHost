@@ -32,8 +32,15 @@ class RunAwakeTest {
     }
 
     @Test
-    fun `a run the person started needs no lock`() {
+    fun `a run the person started holds the processor awake while it runs`() {
         awake.update(listOf(run(RunStatus.RUNNING, "manual")))
+
+        assertTrue(ShadowPowerManager.getLatestWakeLock().isHeld)
+    }
+
+    @Test
+    fun `a run the person started that waits for them holds nothing`() {
+        awake.update(listOf(run(RunStatus.PAUSED, "manual")))
 
         // Robolectric keeps the last lock of an earlier test, so "none at all" cannot be asked for: none is held.
         assertFalse(ShadowPowerManager.getLatestWakeLock()?.isHeld == true)

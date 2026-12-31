@@ -755,6 +755,12 @@
       "kind": "run",
       "params": [],
       "userMessage": "The step did not work."
+    },
+    {
+      "code": "STEP_SCREEN_STAYED_OFF",
+      "kind": "run",
+      "params": [],
+      "userMessage": "The screen did not come on. Your phone may be holding AutoHost back: check its battery and pop-up settings."
     }
   ],
   "fixActions": [

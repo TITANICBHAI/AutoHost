@@ -970,5 +970,21 @@ class SeenWordsTests(unittest.TestCase):
                     parse_flow({"schema": 1, "steps": [{command: body}]})
 
 
+class WakeScreenResultTests(unittest.TestCase):
+    """S09-11: asking is not waking; a screen still off fails the step."""
+
+    def run_wake(self, result: dict) -> dict:
+        runner = Runner(StubBroker(handlers={("device.screen", "wake"): lambda args: result}))
+        return runner.run({"schema": 1, "steps": [{"wakeScreen": {}}]})
+
+    def test_a_screen_that_stayed_off_fails_the_step(self) -> None:
+        outcome = self.run_wake({"on": False})
+        self.assertEqual(outcome["status"], "FAILED")
+        self.assertEqual(outcome["reason"], "SCREEN_STAYED_OFF")
+
+    def test_a_screen_that_came_on_passes(self) -> None:
+        self.assertEqual(self.run_wake({"on": True})["status"], "SUCCEEDED")
+
+
 if __name__ == "__main__":
     unittest.main()

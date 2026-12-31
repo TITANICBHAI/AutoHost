@@ -106,7 +106,8 @@ interface SystemState {
 
 /** P8-10: the wake/lock global actions, implemented in :app over the live a11y service. */
 interface A11yScreenActions {
-    fun wakeUp(): Boolean
+    /** True only once the screen is on. */
+    suspend fun wakeUp(): Boolean
     fun lockScreen(): Boolean
 }
 

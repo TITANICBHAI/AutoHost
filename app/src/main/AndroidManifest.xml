@@ -220,6 +220,17 @@
             android:excludeFromRecents="true"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
+        <!-- S09-11: the second way to turn the screen on; its own task, so AutoHost does not come forward with it -->
+        <activity
+            android:name="app.autohost.capabilities.screen.ScreenOnActivity"
+            android:exported="false"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
         <!-- P5-06: ui.ask prompt dialog (WAITING_USER round trip, plan §12.3); FLAG_SECURE is set in code -->
         <activity
             android:name=".prompt.PromptActivity"

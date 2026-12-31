@@ -1693,7 +1693,8 @@ def _x_flashlight(step: dict, scope: Scope, ex: Exec, state: dict, label: str) -
 
 
 def _x_wake_screen(step: dict, scope: Scope, ex: Exec, state: dict, label: str) -> None:
-    _call(ex, "device.screen", "wake", {}, label)
+    if _call(ex, "device.screen", "wake", {}, label).get("on") is False:
+        raise StepFailure("SCREEN_STAYED_OFF", "the screen did not come on", label=label)
 
 
 def _x_unlock_screen(step: dict, scope: Scope, ex: Exec, state: dict, label: str) -> None:

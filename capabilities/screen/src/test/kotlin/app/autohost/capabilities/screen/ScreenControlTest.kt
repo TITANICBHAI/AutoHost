@@ -42,7 +42,7 @@ class ScreenControlTest {
     }
 
     private class FakeA11y(var woke: Boolean = true, var locked: Boolean = true) : A11yScreenActions {
-        override fun wakeUp(): Boolean = woke
+        override suspend fun wakeUp(): Boolean = woke
         override fun lockScreen(): Boolean = locked
     }
 

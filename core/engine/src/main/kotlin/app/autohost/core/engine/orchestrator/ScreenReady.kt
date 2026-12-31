@@ -17,6 +17,12 @@ interface ScreenPort {
     /** Turns the screen on and keeps it on until [rest]. */
     fun wake()
 
+    /** S09-11: a second way to turn the screen on, for when [wake] did not. */
+    fun wakeAgain() = Unit
+
+    /** S09-11: clears away whatever [wakeAgain] showed. */
+    fun wakeDone() = Unit
+
     /** Swipes the lock screen up. */
     fun swipeUp()
 
@@ -95,7 +101,13 @@ class ScreenReady(private val port: ScreenPort, private val saved: UnlockPin) {
     }
 
     private suspend fun unlock(): Result {
-        if (!until { port.screenOn() }) return Result.Blocked(LOCKED)
+        if (!until { port.screenOn() }) {
+            port.wakeAgain()
+            val on = until { port.screenOn() }
+            port.wakeDone()
+            if (!on) return Result.Blocked(LOCKED)
+            delay(CHECK_EVERY_MS * 2) // the window has to be gone before the lock screen is touched
+        }
         if (!port.locked()) return Result.Ready
         port.swipeUp()
         val pin = if (port.secure()) saved.pin() else null

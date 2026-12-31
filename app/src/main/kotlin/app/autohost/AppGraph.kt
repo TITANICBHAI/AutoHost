@@ -1794,21 +1794,31 @@ class AppGraph(val application: Application) {
 
         // P8-10: the a11y wake/lock actions for device.screen control + the write-settings flag.
         screenProvider.a11yActions = object : app.autohost.capabilities.screen.A11yScreenActions {
-            override fun wakeUp(): Boolean = runCatching {
+            override suspend fun wakeUp(): Boolean {
                 val power = application.getSystemService(android.content.Context.POWER_SERVICE) as android.os.PowerManager
-                if (power.isInteractive) {
-                    true
-                } else {
-                    @Suppress("DEPRECATION")
-                    power.newWakeLock(
-                        android.os.PowerManager.FULL_WAKE_LOCK or
-                            android.os.PowerManager.ACQUIRE_CAUSES_WAKEUP or
-                            android.os.PowerManager.ON_AFTER_RELEASE,
-                        "AutoHost:screen-wake",
-                    ).acquire(1_000L)
-                    true
-                }
-            }.getOrDefault(false)
+                val woke = app.autohost.capabilities.screen.ScreenWaker.wake(
+                    isOn = { power.isInteractive },
+                    ways = listOf(
+                        {
+                            @Suppress("DEPRECATION")
+                            power.newWakeLock(
+                                android.os.PowerManager.FULL_WAKE_LOCK or
+                                    android.os.PowerManager.ACQUIRE_CAUSES_WAKEUP or
+                                    android.os.PowerManager.ON_AFTER_RELEASE,
+                                "AutoHost:screen-wake",
+                            ).acquire(1_000L)
+                        },
+                        {
+                            app.autohost.capabilities.screen.ScreenOnActivity.show(
+                                A11yBridge.service.value ?: application,
+                            )
+                        },
+                    ),
+                )
+                // The next step must see the app under it, not this window.
+                if (app.autohost.capabilities.screen.ScreenOnActivity.close()) kotlinx.coroutines.delay(SCREEN_WINDOW_GONE_MS)
+                return woke
+            }
             override fun lockScreen(): Boolean = runCatching {
                 A11yBridge.service.value?.performGlobalAction(
                     android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_LOCK_SCREEN,
@@ -2148,6 +2158,9 @@ class AppGraph(val application: Application) {
 
         /** S04-07: the gap between the steps of "try it" on the unlock screen. */
         const val UNLOCK_TRY_PAUSE_MS = 3_000L
+
+        /** S09-11: long enough for the window that turned the screen on to be gone. */
+        const val SCREEN_WINDOW_GONE_MS = 400L
 
         /** Just over the gap Android asks for between two accessibility screenshots. */
         const val SCREENSHOT_GAP_MS = 1_100L

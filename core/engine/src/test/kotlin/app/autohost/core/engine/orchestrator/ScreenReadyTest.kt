@@ -14,8 +14,16 @@ class ScreenReadyTest {
         private val swipeOpens: Boolean = false,
         private val keypad: Boolean = true,
         private val rightPin: String = "2468",
+        private val wakesAgain: Boolean = false,
     ) : ScreenPort {
         val done = mutableListOf<String>()
+
+        override fun wakeAgain() {
+            if (wakesAgain) {
+                done += "wake again"
+                on = true
+            }
+        }
 
         override fun screenOn() = on
 
@@ -70,6 +78,14 @@ class ScreenReadyTest {
         ready.close()
 
         assertEquals(listOf("wake", "rest"), screen.done)
+    }
+
+    @Test
+    fun `a screen the first way leaves off is woken the second way`() = runTest {
+        val screen = FakeScreen(wakes = false, wakesAgain = true)
+
+        assertEquals(ScreenReady.Result.Ready, ready(screen).open())
+        assertEquals(listOf("wake", "wake again"), screen.done)
     }
 
     @Test

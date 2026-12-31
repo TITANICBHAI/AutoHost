@@ -1,8 +1,10 @@
 package app.autohost.schedule
 
 import android.content.Context
+import app.autohost.capabilities.a11y.A11yBridge
 import app.autohost.capabilities.a11y.LockScreenActions
 import app.autohost.capabilities.screen.KeyguardHelper
+import app.autohost.capabilities.screen.ScreenOnActivity
 import app.autohost.capabilities.screen.WakeHelper
 import app.autohost.core.engine.orchestrator.ScreenPort
 
@@ -23,6 +25,15 @@ class DeviceScreenPort(private val context: Context) : ScreenPort {
         // Released first: a lock already held does not turn a screen back on.
         wakeLock.release()
         wakeLock.acquire("run", LIMIT_MS)
+    }
+
+    override fun wakeAgain() {
+        // Refused by some phones; ScreenReady looks at the screen to find out.
+        runCatching { ScreenOnActivity.show(A11yBridge.service.value ?: context) }
+    }
+
+    override fun wakeDone() {
+        ScreenOnActivity.close()
     }
 
     override fun swipeUp() {
