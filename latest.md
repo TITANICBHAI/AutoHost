@@ -1,7 +1,13 @@
-# CI digest - run 214 - branch work/s07-owner-fixes - commit 7c1ff5d
-tests step outcome: success
+# CI digest - run 215 - branch work/s07-owner-fixes - commit aa8665c
+tests step outcome: failure
 
-## Verdict: GREEN - 2822 tests ran, 0 failed, 0 Kotlin compile errors, 0 failed Gradle tasks, 4 modules with no results
+## Verdict: RED - 2823 tests ran, 1 failed, 0 Kotlin compile errors, 1 failed Gradle tasks, 4 modules with no results
+
+## Failed Gradle tasks
+- :app:testCoreLiteDebugUnitTest
+
+## Failing tests (first 40 of 1)
+- [app] RunReportsReachTheAppTest.a flow that ran to the end is shown as finished with its log line - java.lang.AssertionError: the run never ended, it is STARTING
 
 ## Modules that produced no test results (compile error, timeout, or no tests)
 - runtime/api
@@ -10,7 +16,7 @@ tests step outcome: success
 - testing/fixture-app
 
 ## Per module (tests / failed / skipped)
-- app: 1207 / 0 / 0
+- app: 1208 / 1 / 0
 - capabilities/a11y: 149 / 0 / 0
 - capabilities/app: 35 / 0 / 0
 - capabilities/audio: 13 / 0 / 0
@@ -40,24 +46,24 @@ tests step outcome: success
 - runtime/js: 41 / 0 / 0
 
 ## Where the time went (finished tasks only; a task stopped by the timeout leaves no timings)
-- app: 96 s of test time
+- app: 128 s of test time
 - core/llm: 32 s of test time
 - capabilities/browser: 20 s of test time
 - capabilities/shell: 3 s of test time
 - capabilities/notifications: 3 s of test time
 - slowest: 30.0 s HttpUrlConnectionEngineTest.given a hung server when the call is cancelled then it returns within about a second [core/llm]
-- slowest: 18.9 s ScreenshotsTest.the key screens on a small screen with large system text are photographed [app]
-- slowest: 14.7 s AddTaskDialogJourneyTest.Add a task opens a pop-up with three ways to add one and Close shuts it [app]
+- slowest: 20.2 s RunReportsReachTheAppTest.a flow that ran to the end is shown as finished with its log line [app]
+- slowest: 18.8 s ScreenshotsTest.the key screens on a small screen with large system text are photographed [app]
+- slowest: 11.6 s AddTaskDialogJourneyTest.Add a task opens a pop-up with three ways to add one and Close shuts it [app]
 - slowest: 10.1 s CdpBrowserProviderTest.navigate forwards through the shell then evaluates the page [capabilities/browser]
 - slowest: 10.0 s CdpBrowserProviderTest.close removes the forward [capabilities/browser]
-- slowest: 9.8 s ScreenSizeTest.turned on its side the two swap [app]
-- slowest: 9.6 s ScreenshotsTest.the key screens of a returning person on a phone sized screen are photographed [app]
-- slowest: 3.1 s ScreenshotsTest.the main screens in dark mode are photographed [app]
+- slowest: 10.0 s ScreenSizeTest.turned on its side the two swap [app]
+- slowest: 9.4 s ScreenshotsTest.the key screens of a returning person on a phone sized screen are photographed [app]
 
 ## Calls an older phone's Android does not have (lint NewApi)
 - No issues found.
 
-## Style baseline (report only): 28499 ktlint/detekt findings
+## Style baseline (report only): 28504 ktlint/detekt findings
 - capabilities/a11y/src/androidTest/kotlin/app/autohost/capabilities/a11y/A11yUiProviderTestHarness.kt:3:1 Imports must be ordered in lexicographic order without any empty lines in-between with "java", 
 - capabilities/a11y/src/androidTest/kotlin/app/autohost/capabilities/a11y/A11yUiProviderTestHarness.kt:21:1 Class body should not start with blank line
 - capabilities/a11y/src/androidTest/kotlin/app/autohost/capabilities/a11y/A11yUiProviderTestHarness.kt:22:25 A multiline expression should start on a new line
