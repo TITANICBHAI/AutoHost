@@ -55,9 +55,9 @@ fun RunScreen(activity: MainActivity, runId: String?, onBack: () -> Unit) {
     var events by remember(runId) { mutableStateOf<List<BrokerEvent>>(emptyList()) }
     LaunchedEffect(runId) {
         val activeRunId = runId ?: return@LaunchedEffect
-        events = graph.runStore.snapshot(activeRunId, limit = 500)
+        events = graph.runStore.snapshot(activeRunId, limit = RunLog.MAX)
         graph.runStore.events(activeRunId).collect { event ->
-            events = (events + event).takeLast(500)
+            events = RunLog.add(events, event)
         }
     }
     val incidents = runId?.let { graph.incidents.openOf(it) }.orEmpty()
@@ -71,13 +71,18 @@ fun RunScreen(activity: MainActivity, runId: String?, onBack: () -> Unit) {
     var agentDetail by remember(runId) { mutableStateOf(agentDetailState.snapshot()) }
     LaunchedEffect(runId) {
         val activeRunId = runId ?: return@LaunchedEffect
-        graph.runStore.snapshot(activeRunId, limit = 500).forEach {
+        var seen = graph.runStore.snapshot(activeRunId, limit = RunLog.MAX)
+        seen.forEach {
             agentDetailState.onEvent(it)
         }
         agentDetail = agentDetailState.snapshot()
         graph.runStore.events(activeRunId).collect { event ->
-            agentDetailState.onEvent(event)
-            agentDetail = agentDetailState.snapshot()
+            val next = RunLog.add(seen, event)
+            if (next !== seen) {
+                seen = next
+                agentDetailState.onEvent(event)
+                agentDetail = agentDetailState.snapshot()
+            }
         }
     }
     val isAgentRun = run?.taskId == "builtin.agent.adhoc"
@@ -233,7 +238,8 @@ fun RunScreen(activity: MainActivity, runId: String?, onBack: () -> Unit) {
 
         Text("LOG", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
         LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            items(events, key = { "${it.ts}-${it.type}-${it.message ?: ""}" }) { event ->
+            // No keys: two reports can read the same, and a repeated key stops the app.
+            items(events) { event ->
                 LogLine(
                     time = timeFormat.format(Date(event.ts)),
                     level = (event.level ?: "INFO").uppercase(),

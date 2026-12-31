@@ -237,7 +237,8 @@ class RunOrchestrator(
             return
         }
         val stamped = if (event.ts == 0L) event.copy(ts = clock.nowMs()) else event
-        store.appendEvent(runId, stamped)
+        // S09-09: a heartbeat every two seconds is not part of the log, and would push the real lines out of it.
+        if (stamped.type != EVENT_HEARTBEAT) store.appendEvent(runId, stamped)
         // Idle watchdog (P5-07): worker heartbeats prove the process is alive (they come from a
         // separate thread even when the script is wedged), so they are NOT activity. Broker calls
         // (via the audit sink) and every other worker event are.

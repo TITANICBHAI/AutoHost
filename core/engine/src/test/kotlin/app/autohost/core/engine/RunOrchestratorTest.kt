@@ -183,6 +183,21 @@ class RunOrchestratorTest {
     }
 
     @Test
+    fun `given heartbeats and a log line then only the line is kept in the run's log`() = runTest {
+        val h = harness()
+        val record = h.orchestrator.start(request()).getOrNull()!!
+        runCurrent()
+        val token = h.provider.specs.first().runToken
+
+        h.orchestrator.onEvent(token, BrokerEvent(type = "heartbeat"))
+        h.orchestrator.onEvent(token, BrokerEvent(type = "log", message = "hello"))
+        h.orchestrator.onEvent(token, BrokerEvent(type = "heartbeat"))
+        runCurrent()
+
+        assertEquals(listOf("log"), h.store.snapshot(record.runId).map { it.type })
+    }
+
+    @Test
     fun `given finished succeeded then terminal and token revoked`() = runTest {
         val h = harness()
         val record = h.orchestrator.start(request()).getOrNull()!!
