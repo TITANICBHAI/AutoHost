@@ -1,7 +1,7 @@
-# CI digest - run 216 - branch work/s07-owner-fixes - commit d1916b1
+# CI digest - run 217 - branch work/s07-owner-fixes - commit 8e2ea8c
 tests step outcome: success
 
-## Verdict: GREEN - 2823 tests ran, 0 failed, 0 Kotlin compile errors, 0 failed Gradle tasks, 4 modules with no results
+## Verdict: GREEN - 2830 tests ran, 0 failed, 0 Kotlin compile errors, 0 failed Gradle tasks, 4 modules with no results
 
 ## Modules that produced no test results (compile error, timeout, or no tests)
 - runtime/api
@@ -10,7 +10,7 @@ tests step outcome: success
 - testing/fixture-app
 
 ## Per module (tests / failed / skipped)
-- app: 1208 / 0 / 0
+- app: 1215 / 0 / 0
 - capabilities/a11y: 149 / 0 / 0
 - capabilities/app: 35 / 0 / 0
 - capabilities/audio: 13 / 0 / 0
@@ -40,24 +40,24 @@ tests step outcome: success
 - runtime/js: 41 / 0 / 0
 
 ## Where the time went (finished tasks only; a task stopped by the timeout leaves no timings)
-- app: 88 s of test time
+- app: 128 s of test time
 - core/llm: 32 s of test time
 - capabilities/browser: 20 s of test time
 - capabilities/shell: 4 s of test time
 - capabilities/notifications: 3 s of test time
 - slowest: 30.0 s HttpUrlConnectionEngineTest.given a hung server when the call is cancelled then it returns within about a second [core/llm]
-- slowest: 18.8 s ScreenshotsTest.the key screens on a small screen with large system text are photographed [app]
-- slowest: 11.2 s ScreenSizeTest.turned on its side the two swap [app]
+- slowest: 19.6 s ScreenshotsTest.the key screens on a small screen with large system text are photographed [app]
+- slowest: 17.3 s ScreenshotsTest.the key screens of a returning person on a phone sized screen are photographed [app]
+- slowest: 14.7 s AddTaskDialogJourneyTest.Add a task opens a pop-up with three ways to add one and Close shuts it [app]
+- slowest: 10.9 s ScreenSizeTest.turned on its side the two swap [app]
 - slowest: 10.2 s CdpBrowserProviderTest.navigate forwards through the shell then evaluates the page [capabilities/browser]
 - slowest: 10.0 s CdpBrowserProviderTest.close removes the forward [capabilities/browser]
-- slowest: 9.3 s ScreenshotsTest.the key screens of a returning person on a phone sized screen are photographed [app]
-- slowest: 8.6 s AddTaskDialogJourneyTest.Add a task opens a pop-up with three ways to add one and Close shuts it [app]
-- slowest: 3.0 s UnlockProviderTest.a lock that does not open says why [app]
+- slowest: 3.3 s ScreenshotsTest.the main screens in dark mode are photographed [app]
 
 ## Calls an older phone's Android does not have (lint NewApi)
 - No issues found.
 
-## Style baseline (report only): 28505 ktlint/detekt findings
+## Style baseline (report only): 28613 ktlint/detekt findings
 - capabilities/a11y/src/androidTest/kotlin/app/autohost/capabilities/a11y/A11yUiProviderTestHarness.kt:3:1 Imports must be ordered in lexicographic order without any empty lines in-between with "java", 
 - capabilities/a11y/src/androidTest/kotlin/app/autohost/capabilities/a11y/A11yUiProviderTestHarness.kt:21:1 Class body should not start with blank line
 - capabilities/a11y/src/androidTest/kotlin/app/autohost/capabilities/a11y/A11yUiProviderTestHarness.kt:22:25 A multiline expression should start on a new line
