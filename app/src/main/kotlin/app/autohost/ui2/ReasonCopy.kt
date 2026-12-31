@@ -80,6 +80,22 @@ object ReasonCopy {
         "TOOL_NOT_ALLOWED" to "The agent asked for a tool that is not in its allowlist, so it was refused.",
         "UI_RUN_ACTIVE" to "Another UI run is active; only one UI run can run at a time.",
         "BUDGET_INVALID" to "The run budgets are invalid (a budget of zero refuses to start).",
+        "STEP_NOT_FOUND" to "What it was looking for was not on the screen.",
+        "STEP_TIMEOUT" to "It did not happen in the time allowed.",
+        "STEP_TEXT_INPUT_REJECTED" to "The field did not accept the text.",
+        "STEP_TEXT_INPUT_UNVERIFIED" to "The text was sent, but it could not be checked that it arrived.",
+        "STEP_NO_ACTIVE_WINDOW" to "There was no screen to read.",
+        "STEP_OBSCURED_BY_WINDOW" to "Something else was covering it.",
+        "STEP_STALE_NODE" to "The screen changed while the step was working.",
+        "STEP_PERMISSION_DENIED" to "This macro has not been allowed to do this.",
+        "STEP_SCOPE_VIOLATION" to "This macro may not do this in the app that was open.",
+        "STEP_CAPABILITY_UNAVAILABLE" to "This phone, or its settings, cannot do this step right now.",
+        "STEP_NEEDS_SETUP" to "Something has to be set up before this step can work.",
+        "STEP_SCREENSHOT_BLOCKED" to "That screen does not allow pictures to be taken of it.",
+        "STEP_PROJECTION_NOT_GRANTED" to "Screen-capture permission is needed to look at the screen.",
+        "STEP_INVALID_ARGS" to "This step is not filled in correctly.",
+        "STEP_RATE_LIMITED" to "Too many of these in a short time.",
+        "STEP_FAILED" to "The step did not work.",
     )
 
     /** The button the catalog attaches to [reason] (the action it names and the words on it), or null when it names none. */

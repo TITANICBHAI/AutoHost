@@ -781,8 +781,10 @@ internal object CommandExecutors {
             } catch (failure: FlowFailure) {
                 val again = failure.retryable || (anyFailure && failure.code !in NEVER_TRY_AGAIN)
                 if (!again || attempt >= times) throw failure
-                ex.sleep(step.backoffMs)
                 attempt += 1
+                // the first try was 1, so this one is attempt + 1 of times + 1
+                ex.onStep(StepNote(step.command, StepNote.AGAIN, failure.code, attempt + 1, times + 1))
+                ex.sleep(step.backoffMs)
             }
         }
     }

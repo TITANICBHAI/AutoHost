@@ -659,6 +659,102 @@
       "kind": "run",
       "params": [],
       "userMessage": "The run budgets are invalid (a budget of zero refuses to start)."
+    },
+    {
+      "code": "STEP_NOT_FOUND",
+      "kind": "run",
+      "params": [],
+      "userMessage": "What it was looking for was not on the screen."
+    },
+    {
+      "code": "STEP_TIMEOUT",
+      "kind": "run",
+      "params": [],
+      "userMessage": "It did not happen in the time allowed."
+    },
+    {
+      "code": "STEP_TEXT_INPUT_REJECTED",
+      "kind": "run",
+      "params": [],
+      "userMessage": "The field did not accept the text."
+    },
+    {
+      "code": "STEP_TEXT_INPUT_UNVERIFIED",
+      "kind": "run",
+      "params": [],
+      "userMessage": "The text was sent, but it could not be checked that it arrived."
+    },
+    {
+      "code": "STEP_NO_ACTIVE_WINDOW",
+      "kind": "run",
+      "params": [],
+      "userMessage": "There was no screen to read."
+    },
+    {
+      "code": "STEP_OBSCURED_BY_WINDOW",
+      "kind": "run",
+      "params": [],
+      "userMessage": "Something else was covering it."
+    },
+    {
+      "code": "STEP_STALE_NODE",
+      "kind": "run",
+      "params": [],
+      "userMessage": "The screen changed while the step was working."
+    },
+    {
+      "code": "STEP_PERMISSION_DENIED",
+      "kind": "run",
+      "params": [],
+      "userMessage": "This macro has not been allowed to do this."
+    },
+    {
+      "code": "STEP_SCOPE_VIOLATION",
+      "kind": "run",
+      "params": [],
+      "userMessage": "This macro may not do this in the app that was open."
+    },
+    {
+      "code": "STEP_CAPABILITY_UNAVAILABLE",
+      "kind": "run",
+      "params": [],
+      "userMessage": "This phone, or its settings, cannot do this step right now."
+    },
+    {
+      "code": "STEP_NEEDS_SETUP",
+      "kind": "run",
+      "params": [],
+      "userMessage": "Something has to be set up before this step can work."
+    },
+    {
+      "code": "STEP_SCREENSHOT_BLOCKED",
+      "kind": "run",
+      "params": [],
+      "userMessage": "That screen does not allow pictures to be taken of it."
+    },
+    {
+      "code": "STEP_PROJECTION_NOT_GRANTED",
+      "kind": "run",
+      "params": [],
+      "userMessage": "Screen-capture permission is needed to look at the screen."
+    },
+    {
+      "code": "STEP_INVALID_ARGS",
+      "kind": "run",
+      "params": [],
+      "userMessage": "This step is not filled in correctly."
+    },
+    {
+      "code": "STEP_RATE_LIMITED",
+      "kind": "run",
+      "params": [],
+      "userMessage": "Too many of these in a short time."
+    },
+    {
+      "code": "STEP_FAILED",
+      "kind": "run",
+      "params": [],
+      "userMessage": "The step did not work."
     }
   ],
   "fixActions": [

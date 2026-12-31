@@ -28,7 +28,6 @@ import app.autohost.AutoHostApp
 import app.autohost.MainActivity
 import app.autohost.Routes
 import app.autohost.core.designsystem.components.EmptyState
-import app.autohost.ui2.ReasonCopy
 import app.autohost.ui2.RunLabels
 import app.autohost.ui2.RunStatusChip
 import java.text.SimpleDateFormat
@@ -109,7 +108,7 @@ fun RunsHistoryScreen(activity: MainActivity, onOpenRun: (String) -> Unit, onBac
                             }
                             // the catalog's plain text for why it stopped, never the raw code
                             Text(
-                                listOfNotNull(timeFormat.format(Date(run.startedAt)), ReasonCopy.text(run.reasonCode)).joinToString(" · "),
+                                listOfNotNull(timeFormat.format(Date(run.startedAt)), RunLog.why(run.reasonCode)).joinToString(" · "),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )

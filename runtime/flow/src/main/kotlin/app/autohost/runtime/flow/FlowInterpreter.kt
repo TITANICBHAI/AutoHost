@@ -45,7 +45,32 @@ class FlowExec(
      * (stop → FlowFailure, ask_user → FlowWaitUserException, continue → return).
      */
     val stepGuard: (suspend (step: app.autohost.core.model.FlowStep, scope: FlowScope) -> Unit)? = null,
+    /** S09-10: told as each step starts and ends, so the run's log can say what is happening. Not part of the flow format. */
+    val onStep: (StepNote) -> Unit = {},
 )
+
+/**
+ * One moment in a step's life. [code] is the typed error behind a failure and never its message, which may hold what was on
+ * the screen. [attempt] of [of] is set only for [AGAIN].
+ */
+data class StepNote(
+    val command: String,
+    val state: String,
+    val code: String? = null,
+    val attempt: Int = 0,
+    val of: Int = 0,
+) {
+    companion object {
+        const val STARTED = "started"
+        const val DONE = "done"
+        const val FAILED = "failed"
+        const val SKIPPED = "skipped"
+        const val AGAIN = "again"
+
+        /** Commands that only hold other steps, whose own notes say what happens, and `log`, which is its own line. */
+        val QUIET = setOf("retry", "repeat", "runFlow", "log")
+    }
+}
 
 /** Raised by `ask` when nobody answers: the run outcome becomes WAITING_USER. */
 class FlowWaitUserException(message: String) : Exception(message)
@@ -162,6 +187,7 @@ object FlowInterpreter {
         state: RunState,
     ) {
         val labelHint = step.reportLabel
+        val noted = step.command !in StepNote.QUIET
         try {
             val whenCondition = step.whenCondition
             if (whenCondition != null && !whenHolds(whenCondition, scope, ex, labelHint)) return
@@ -170,10 +196,14 @@ object FlowInterpreter {
             ex.stepGuard?.invoke(step, scope)
             state.stepNo += 1
             val label = step.label ?: "${step.command}#${state.stepNo}"
+            if (noted) ex.onStep(StepNote(step.command, StepNote.STARTED))
             CommandExecutors.execute(step, scope, ex, state, label)
+            if (noted) ex.onStep(StepNote(step.command, StepNote.DONE))
         } catch (failure: FlowFailure) {
+            if (noted) ex.onStep(StepNote(step.command, StepNote.FAILED, failure.code))
             emitEvidence(ex, scope, labelHint, step.command, failure)
             if (step.optional) {
+                ex.onStep(StepNote(step.command, StepNote.SKIPPED, failure.code))
                 ex.emit(buildJsonObject {
                     put("type", "log")
                     put("level", "warn")

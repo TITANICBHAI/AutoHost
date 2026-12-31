@@ -85,6 +85,7 @@ class FlowRuntimeProvider(
                     apiLevel = apiLevel,
                     subflows = subflows,
                     viewport = viewport,
+                    onStep = { note -> emitEvent(spec.runToken, stepEvent(note)) },
                 )
                 val outcome = FlowInterpreter.runFlow(
                     doc, ex,
@@ -134,6 +135,20 @@ class FlowRuntimeProvider(
         runCatching {
             binder.emit(runToken, AhJson.json.encodeToString(JsonObject.serializer(), event))
         } // emit must never throw back into the interpreter (same rule as BrokerBinder)
+    }
+
+    /** S09-10: command, state and error code only; the app has the words for each. */
+    private fun stepEvent(note: StepNote): JsonObject = buildJsonObject {
+        put("type", "step")
+        put("data", buildJsonObject {
+            put("command", note.command)
+            put("state", note.state)
+            note.code?.let { put("code", it) }
+            if (note.attempt > 0) {
+                put("attempt", note.attempt)
+                put("of", note.of)
+            }
+        })
     }
 
     private fun emitFinished(runToken: String, outcome: FlowOutcome) {

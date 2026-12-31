@@ -115,7 +115,7 @@ fun RunScreen(activity: MainActivity, runId: String?, onBack: () -> Unit) {
         run?.stage?.let { stage ->
             Text("stage: $stage", style = MaterialTheme.typography.labelMedium)
         }
-        run?.reason?.let { reason ->
+        RunLog.why(run?.reason)?.let { reason ->
             Text(
                 reason,
                 style = MaterialTheme.typography.labelMedium,
@@ -237,15 +237,38 @@ fun RunScreen(activity: MainActivity, runId: String?, onBack: () -> Unit) {
         }
 
         Text("LOG", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+        val lines = events.mapNotNull { event -> RunLog.row(event)?.let { event.ts to it } }
         LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             // No keys: two reports can read the same, and a repeated key stops the app.
-            items(events) { event ->
+            items(lines) { (ts, row) ->
                 LogLine(
-                    time = timeFormat.format(Date(event.ts)),
-                    level = (event.level ?: "INFO").uppercase(),
-                    message = event.message ?: event.type,
+                    time = timeFormat.format(Date(ts)),
+                    level = row.level,
+                    message = words(row),
                 )
             }
         }
+    }
+}
+
+/** S09-10: a log line put into words. */
+@Composable
+private fun words(row: RunLog.Row): String = when (row) {
+    is RunLog.Row.Said -> row.text
+    is RunLog.Row.Step -> {
+        val name = stringResource(RunLog.nameOf(row.command))
+        when (row.state) {
+            "started" -> stringResource(R.string.step_log_started, name)
+            "done" -> stringResource(R.string.step_log_done, name)
+            "skipped" -> stringResource(R.string.step_log_skipped)
+            "again" -> stringResource(R.string.step_log_again, row.attempt, row.of)
+            else -> stringResource(R.string.step_log_failed, name, row.why.orEmpty()).trim()
+        }
+    }
+    is RunLog.Row.Ended -> when (row.status) {
+        "SUCCEEDED" -> stringResource(R.string.run_log_finished)
+        "CANCELLED" -> stringResource(R.string.run_log_stopped)
+        "WAITING_USER" -> stringResource(R.string.run_log_waiting, row.why.orEmpty()).trim()
+        else -> stringResource(R.string.run_log_failed, row.why.orEmpty()).trim()
     }
 }
