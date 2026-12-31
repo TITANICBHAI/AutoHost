@@ -10,7 +10,14 @@ import kotlinx.coroutines.runBlocking
  * `emit` is fire-and-forget and never blocks. AIDL parameters are Java platform types — declared nullable here,
  * returns non-null (HANDOFF §6: first-build AIDL nullability pitfalls). Nothing throws across the boundary.
  */
-class BrokerBinder(private val broker: BrokerService) : app.autohost.broker.ICapabilityBroker.Stub() {
+class BrokerBinder(
+    private val broker: BrokerService,
+    /**
+     * Where what a run reports (log lines, heartbeats, "finished") goes: the engine's orchestrator. It has no default on
+     * purpose: it used to be a settable property the app never set, so every report was dropped and no run ever ended.
+     */
+    private val events: EventSink,
+) : app.autohost.broker.ICapabilityBroker.Stub() {
 
     override fun call(runToken: String?, capability: String?, method: String?, argsJson: String?): String =
         runBlocking {
@@ -30,16 +37,10 @@ class BrokerBinder(private val broker: BrokerService) : app.autohost.broker.ICap
     override fun emit(runToken: String?, eventJson: String?) {
         val token = runToken ?: return
         val event = EnvelopeCodec.decodeEvent(eventJson) ?: return
-        runCatching { sink.onEvent(token, event) } // emit must never throw back into the worker
+        runCatching { events.onEvent(token, event) } // emit must never throw back into the worker
     }
 
     override fun describe(runToken: String?): String = EnvelopeCodec.describe(broker.describe(runToken.orEmpty()))
-
-    companion object {
-        /** Installed once by the host: the binder forwards events to the engine's orchestrator. */
-        @Volatile
-        var sink: EventSink = EventSink { _, _ -> }
-    }
 }
 
 /** Event stream for tests. */

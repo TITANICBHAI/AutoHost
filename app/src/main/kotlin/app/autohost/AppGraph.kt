@@ -183,7 +183,8 @@ class AppGraph(val application: Application) {
             app.autohost.core.broker.interceptor.InsecureFeatureInterceptor { insecureSwitches.state },
         ),
     )
-    val binder = BrokerBinder(broker)
+    // S09-07: what a run reports goes to the orchestrator (declared below; it is only reached once a run exists).
+    val binder: BrokerBinder = BrokerBinder(broker) { runToken, event -> orchestrator.onEvent(runToken, event) }
 
     // runtimes (declared before the orchestrator that consumes them)
     val runtimes = RuntimeRegistry()
@@ -314,7 +315,7 @@ class AppGraph(val application: Application) {
     val checkpoints: CheckpointStore = CheckpointStore { runId ->
         runDirs[runId] ?: File(runsRoot(), runId)
     }
-    val orchestrator = RunOrchestrator(
+    val orchestrator: RunOrchestrator = RunOrchestrator(
         store = runStore,
         tokens = tokens,
         runtimes = runtimes,
