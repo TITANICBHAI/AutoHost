@@ -16,6 +16,9 @@ import kotlinx.coroutines.flow.asStateFlow
  */
 object NotificationBridge {
 
+    /** S09-12: AutoHost's own notices under this tag never reach triggers or steps. */
+    const val OWN_QUIET_TAG = "run-started"
+
     data class Action(val index: Int, val label: String)
 
     data class Active(

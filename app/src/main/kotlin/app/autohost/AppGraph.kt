@@ -1870,10 +1870,12 @@ class AppGraph(val application: Application) {
         // closes remaining incidents (P5-07).
         var previousStatuses = emptyMap<String, String>()
         val runAwake = app.autohost.schedule.RunAwake(application)
+        val runStarts = app.autohost.notify.RunStartNotifier(application)
         appScope.launch {
             runStore.runs.collect { runs ->
                 runAwake.update(runs)
                 runOutcomes.onRuns(runs)
+                runStarts.onRuns(runs)
                 RunForegroundService.update(application, runs.any { it.active })
                 // X-20 (ADR-100): the a11y event path may do its expensive tree work only while
                 // a run is active — idle, events are counted, not processed

@@ -18,7 +18,7 @@ class AutoHostNotificationListener : NotificationListenerService() {
     override fun onListenerConnected() {
         super.onListenerConnected()
         NotificationBridge.init(app.autohost.core.common.SystemClockImpl())
-        NotificationBridge.onConnected(activeNotifications?.filterNotNull().orEmpty())
+        NotificationBridge.onConnected(activeNotifications?.filterNotNull().orEmpty().filterNot { isOwnQuiet(it) })
         // The listener is the only component allowed to press/dismiss; it publishes the handlers.
         AutoHostNotificationListenerHandlers.press = { key, index -> pressByKey(key, index) }
         AutoHostNotificationListenerHandlers.dismiss = { key -> dismissByKey(key) }
@@ -53,13 +53,19 @@ class AutoHostNotificationListener : NotificationListenerService() {
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         sbn ?: return
+        if (isOwnQuiet(sbn)) return
         NotificationBridge.posted(sbn)
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
         sbn ?: return
+        if (isOwnQuiet(sbn)) return
         NotificationBridge.removed(sbn)
     }
+
+    // S09-12: a task started by any notification must not be started again by the notice that it started.
+    private fun isOwnQuiet(sbn: StatusBarNotification): Boolean =
+        sbn.packageName == packageName && sbn.tag == NotificationBridge.OWN_QUIET_TAG
 
     override fun onDestroy() {
         NotificationBridge.onDisconnected()
