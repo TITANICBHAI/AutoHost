@@ -119,6 +119,12 @@ class AiSettingsState(private val keys: KeyStore, private val tester: Connection
         model = model.copy(profiles = profiles.sortedBy { it.id }, error = null)
     }
 
+    /** A new model and, when one was typed, its key, in one step from the "Add" form. */
+    suspend fun addProfile(profile: ProviderProfile, key: String) {
+        upsertProfile(profile)
+        if (key.isNotBlank()) saveKey(profile.id, key.trim())
+    }
+
     /** A validation failure surfaces on the model (the screen shows it inline). */
     fun reportError(message: String) {
         model = model.copy(error = message)

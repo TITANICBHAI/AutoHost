@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
@@ -24,10 +25,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import app.autohost.ai.AiSettingsState
 import app.autohost.ai.AppProfileStore
 import app.autohost.core.llm.ProviderProfile
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
@@ -104,6 +108,8 @@ fun AiSettingsScreen(
     var newUrl by remember { mutableStateOf("") }
     var newModel by remember { mutableStateOf("") }
     var newKey by remember { mutableStateOf("") }
+    // the "Add a provider" form's own key box; never saved with the screen's state
+    var addKey by remember { mutableStateOf("") }
     var selectedProfile by remember { mutableStateOf<String?>(null) }
 
     Column(
@@ -214,6 +220,8 @@ fun AiSettingsScreen(
                         value = newKey,
                         onValueChange = { newKey = it },
                         label = { Text("API key (saved, never shown)") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true,
                     )
@@ -234,17 +242,33 @@ fun AiSettingsScreen(
         OutlinedTextField(value = newLabel, onValueChange = { newLabel = it }, label = { Text("label") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
         OutlinedTextField(value = newUrl, onValueChange = { newUrl = it }, label = { Text("base URL (https://…)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
         OutlinedTextField(value = newModel, onValueChange = { newModel = it }, label = { Text("model id") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+        OutlinedTextField(
+            value = addKey,
+            onValueChange = { addKey = it },
+            label = { Text("API key (saved, never shown again)") },
+            visualTransformation = PasswordVisualTransformation(),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+        )
         Button(
             onClick = {
                 val id = newLabel.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-')
                     .ifEmpty { "provider" }
                     .take(32)
-                runCatching {
-                    state.upsertProfile(
-                        ProviderProfile(id = id, label = newLabel, baseUrl = newUrl.trim(), model = newModel.trim()),
-                    )
-                    newLabel = ""; newUrl = ""; newModel = ""
-                }.onFailure { e -> state.reportError(e.message ?: "invalid profile") }
+                scope.launch {
+                    try {
+                        state.addProfile(
+                            ProviderProfile(id = id, label = newLabel, baseUrl = newUrl.trim(), model = newModel.trim()),
+                            addKey,
+                        )
+                        newLabel = ""; newUrl = ""; newModel = ""; addKey = ""
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        state.reportError(e.message ?: "invalid profile")
+                    }
+                }
             },
             enabled = newLabel.isNotBlank() && newUrl.isNotBlank() && newModel.isNotBlank(),
         ) { Text("add profile") }

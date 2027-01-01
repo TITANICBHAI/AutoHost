@@ -283,6 +283,26 @@ class AiSettingsStateTest {
     }
 
     @Test
+    fun `given a new model when added with its key then the key is saved with it`() = runBlocking {
+        val keys = FakeKeys()
+        val s = hydrated(keys = keys)
+        s.addProfile(profile("p2"), "  sk-test-key  ")
+        assertEquals("sk-test-key", keys.values["p2"])
+        assertEquals(true, s.model.keyPresent["p2"])
+        assertTrue(!s.model.toString().contains("sk-test-key"))
+    }
+
+    @Test
+    fun `given a new model when added without a key then no key is saved`() = runBlocking {
+        val keys = FakeKeys()
+        val s = hydrated(keys = keys)
+        s.addProfile(profile("p3"), "   ")
+        assertTrue(s.model.profiles.any { it.id == "p3" })
+        assertFalse("p3" in keys.values)
+        assertNull(s.model.keyPresent["p3"])
+    }
+
+    @Test
     fun `given a failing connection when tested then the mapped reason shows`() = runBlocking {
         val s = hydrated(tester = tester(message = "the provider rejected the key (401/403)", ok = false))
         s.testConnection("p1")
