@@ -61,6 +61,22 @@ class TimedTriggersTest {
         assertEquals(1_000_000L, TimedTriggers.switched(daily, on = true, nowMs = 3_000_000).createdAt)
     }
 
+    private fun repeatFires(nowMs: Long): List<Long> =
+        ScheduleEngine(FakeClock()).nextFires(TimedTriggers.repeatOf("trig-r3", "t", 5, startedAtMs = 1_000_000), nowMs, n = 2)
+
+    @Test
+    fun `given a repeating rule when it is armed again later then the moments do not move`() {
+        assertEquals(listOf(1_300_000L, 1_600_000L), repeatFires(nowMs = 1_000_000))
+        assertEquals(listOf(1_300_000L, 1_600_000L), repeatFires(nowMs = 1_250_000))
+        assertEquals(listOf(1_600_000L, 1_900_000L), repeatFires(nowMs = 1_300_000))
+    }
+
+    @Test
+    fun `given a repeating rule when it is switched back on then it counts from that moment`() {
+        val repeat = delayRule.copy(source = "time.interval", paramsJson = """{"minutes":5}""", enabled = false)
+        assertEquals(3_000_000L, TimedTriggers.switched(repeat, on = true, nowMs = 3_000_000).createdAt)
+    }
+
     @Test
     fun `given a phone in India when a daily time is armed then it fires at that time there`() {
         assertEquals(Instant.parse("2026-03-01T02:00:00Z"), nextFire("Asia/Kolkata"))

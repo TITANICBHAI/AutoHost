@@ -7,7 +7,7 @@ package app.autohost.core.model
  */
 object TriggerSource {
     val TIMED = setOf(
-        "time.delay", "time.absolute", "time.daily", "time.weekly",
+        "time.delay", "time.absolute", "time.daily", "time.weekly", "time.interval",
     )
 
     val EVENT_ONLY = setOf(
@@ -32,6 +32,7 @@ object TriggerSource {
         "time.absolute" -> setOf("at")
         "time.daily" -> setOf("time")
         "time.weekly" -> setOf("days", "time")
+        "time.interval" -> setOf("minutes")
         "app.entered", "app.exited" -> setOf("package")
         "battery.level" -> setOf("op", "percent")
         "task.chain" -> setOf("task")

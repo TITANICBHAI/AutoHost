@@ -64,6 +64,13 @@ object WhenKinds {
             ),
         ),
         WhenKind("delay", "After a delay", "time.delay", listOf(WhenParam("seconds", "Seconds from now", ParamKind.NUMBER, hint = "60"))),
+        WhenKind(
+            "repeat", "Repeat every few hours or minutes", "time.interval",
+            listOf(
+                WhenParam("hours", "Every so many hours", ParamKind.NUMBER, required = false, hint = "2"),
+                WhenParam("minutes", "and so many minutes", ParamKind.NUMBER, required = false, hint = "30"),
+            ),
+        ),
         WhenKind("charger_on", "Charger plugged in", "power.connected"),
         WhenKind("charger_off", "Charger unplugged", "power.disconnected"),
         WhenKind("battery_low", "Battery gets low", "battery.low"),

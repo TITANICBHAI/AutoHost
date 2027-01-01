@@ -412,7 +412,20 @@ object MacroCompiler {
                 ParamKind.TEXT -> Unit
             }
         }
+        if (kind.source == REPEAT_SOURCE && out.isEmpty()) {
+            val every = repeatMinutes(values)
+            if (every == 0L) out += "Say how often: hours, minutes or both."
+            if (every > MAX_REPEAT_MINUTES) out += "Repeating can wait one week (168 hours) at most."
+        }
         return out
+    }
+
+    private const val REPEAT_SOURCE = "time.interval"
+    private const val MAX_REPEAT_MINUTES = 7L * 24 * 60
+
+    private fun repeatMinutes(values: Map<String, String>): Long {
+        fun number(key: String) = values[key]?.trim()?.toIntOrNull()?.toLong() ?: 0L
+        return number("hours") * 60 + number("minutes")
     }
 
     /**
@@ -456,6 +469,10 @@ object MacroCompiler {
 
     /** One rule for a macro that starts one way; one `time.daily` rule per time for "Several times a day" (INT-M1). */
     private fun rulesFor(kind: WhenKind, values: Map<String, String>): List<TriggerRuleSpec> {
+        // two boxes on the screen, one number in the rule
+        if (kind.source == REPEAT_SOURCE) {
+            return listOf(ruleSpec(kind.source, buildJsonObject { put("minutes", repeatMinutes(values).toInt()) }))
+        }
         val many = kind.params.firstOrNull { it.kind == ParamKind.TIMES }
             ?: return listOf(ruleSpec(kind.source, params(kind, values)))
         return times(values[many.key].orEmpty()).map { t -> ruleSpec(kind.source, buildJsonObject { put("time", t) }) }

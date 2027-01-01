@@ -223,6 +223,12 @@ private fun TriggerEditorDialog(
                         label = { Text("seconds") }, modifier = Modifier.fillMaxWidth(),
                     )
                 }
+                if (source == "time.interval") {
+                    OutlinedTextField(
+                        value = textParam, onValueChange = { textParam = it },
+                        label = { Text("minutes between runs") }, modifier = Modifier.fillMaxWidth(),
+                    )
+                }
                 if (source == "time.daily") {
                     OutlinedTextField(
                         value = textParam, onValueChange = { textParam = it },
@@ -298,6 +304,7 @@ private fun TriggerEditorDialog(
                     if (textParam.isNotBlank()) {
                         when (source) {
                             "time.delay" -> put("seconds", textParam.toIntOrNull() ?: 0)
+                            "time.interval" -> put("minutes", textParam.toIntOrNull() ?: 0)
                             "external", "task.chain", "network.wifi_ssid", "time.daily" -> put(
                                 if (source == "time.daily") "time" else if (source == "task.chain") "task" else if (source == "network.wifi_ssid") "ssid" else "name",
                                 textParam,

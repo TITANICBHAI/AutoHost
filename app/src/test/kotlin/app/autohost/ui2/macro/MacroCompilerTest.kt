@@ -102,6 +102,20 @@ class MacroCompilerTest {
         assertTrue(MacroCompiler.validate(Macro("x", "nope", emptyMap(), emptyList())).size >= 2)
     }
 
+    @Test fun `repeating is stored as one number of minutes and said back in hours`() {
+        fun of(values: Map<String, String>) = Macro("One", "repeat", values, listOf(MacroStep.Log("x")))
+        val both = ok(of(mapOf("hours" to "2", "minutes" to "30")))
+        assertEquals("time.interval", both.rule.source)
+        assertEquals("""{"minutes":150}""", both.rule.params.toString())
+        assertEquals("Repeat every few hours or minutes: 2 h 30 min", RuleWords.of("time.interval", both.rule.params.toString()))
+        assertEquals("180", ok(of(mapOf("hours" to "3"))).rule.params["minutes"].toString())
+        assertEquals("45", ok(of(mapOf("minutes" to "45"))).rule.params["minutes"].toString())
+        fun problems(values: Map<String, String>) = (MacroCompiler.compile(of(values), 1) as MacroResult.Invalid).problems
+        assertTrue(problems(emptyMap()).any { it.contains("how often") })
+        assertTrue(problems(mapOf("hours" to "200")).any { it.contains("one week") })
+        assertTrue(problems(mapOf("minutes" to "0")).any { it.contains("1 or more") })
+    }
+
     @Test fun `every when kind compiles to a source the trigger schema knows`() {
         val schemaSources = java.io.File(repoRoot(), "schemas/trigger-rule.schema.json").readText()
         WhenKinds.all.forEach { assertTrue(it.source, schemaSources.contains("\"${it.source}\"")) }

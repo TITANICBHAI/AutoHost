@@ -63,6 +63,9 @@ data class TriggerRule(
                     problems += "params.time"
                 }
             }
+            "time.interval" -> if ((params["minutes"] as? JsonPrimitive)?.intOrNull?.let { it < 1 } != false) {
+                problems += "params.minutes"
+            }
             "battery.level" -> {
                 if ((params["op"] as? JsonPrimitive)?.content !in setOf("lt", "lte", "gt", "gte", "eq")) {
                     problems += "params.op"
@@ -101,6 +104,11 @@ data class TriggerRule(
                 days = (params["days"] as? kotlinx.serialization.json.JsonArray)
                     ?.mapNotNull { (it as? JsonPrimitive)?.intOrNull } ?: emptyList(),
                 times = listOfNotNull(param("time")), timezone = timezone,
+            )
+            // without the moment it was saved; TimedTriggers.repeatOf adds that when the phone arms it
+            "time.interval" -> ScheduleRule(
+                id = ruleId, task = task, type = "interval",
+                everyMinutes = (params["minutes"] as? JsonPrimitive)?.intOrNull, timezone = "UTC",
             )
             else -> null
         }

@@ -20,7 +20,12 @@ object RuleWords {
         val said = SAID.firstNotNullOfOrNull { key -> (params?.get(key) as? JsonPrimitive)?.content }
         val days = (params?.get("days") as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content?.toIntOrNull() }
         val level = (params?.get("percent") as? JsonPrimitive)?.content
+        val every = (params?.get("minutes") as? JsonPrimitive)?.content?.toIntOrNull()
         val detail = when {
+            every != null -> listOfNotNull(
+                (every / 60).takeIf { it > 0 }?.let { "$it h" },
+                (every % 60).takeIf { it > 0 }?.let { "$it min" },
+            ).joinToString(" ")
             days != null -> listOfNotNull(Weekdays.words(days), said).joinToString(" at ")
             level != null -> "$level%"
             else -> said

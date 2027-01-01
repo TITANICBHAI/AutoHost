@@ -24,11 +24,21 @@ object TimedTriggers {
         timezone = "UTC",
     )
 
-    /** The rule as an on/off switch stores it. Switching a delay back on starts its countdown again. */
+    /**
+     * "Repeat every" counts from the moment the rule was saved or last switched on ([startedAtMs]). Without that fixed
+     * point each arming would count from now, and a phone that keeps re-arming would never reach the first run.
+     */
+    fun repeatOf(scheduleId: String, task: String, minutes: Int, startedAtMs: Long): ScheduleRule = ScheduleRule(
+        id = scheduleId, task = task, type = "interval", everyMinutes = minutes,
+        anchor = Instant.ofEpochMilli(startedAtMs).toString(),
+        timezone = "UTC",
+    )
+
+    /** The rule as an on/off switch stores it. Switching a delay or a repeat back on starts its countdown again. */
     fun switched(rule: TriggerRuleEntity, on: Boolean, nowMs: Long): TriggerRuleEntity = rule.copy(
         enabled = on,
         armed = false,
         updatedAt = nowMs,
-        createdAt = if (on && rule.source == "time.delay") nowMs else rule.createdAt,
+        createdAt = if (on && (rule.source == "time.delay" || rule.source == "time.interval")) nowMs else rule.createdAt,
     )
 }

@@ -441,6 +441,11 @@ class TriggerController(
                 val seconds = (rule.params["seconds"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toLongOrNull() ?: return null
                 TimedTriggers.delayOf("trig-${entity.ruleId}", entity.taskId, seconds, startedAtMs = entity.createdAt)
             }
+            "time.interval" -> {
+                val minutes = (rule.params["minutes"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toIntOrNull()
+                if (minutes == null || minutes < 1) return null
+                TimedTriggers.repeatOf("trig-${entity.ruleId}", entity.taskId, minutes, startedAtMs = entity.createdAt)
+            }
             else -> TimedTriggers.scheduleOf(rule) ?: return null
         }
         return TimedRule(rule, schedule)

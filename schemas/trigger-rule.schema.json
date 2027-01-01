@@ -24,6 +24,7 @@
         "time.absolute",
         "time.daily",
         "time.weekly",
+        "time.interval",
         "notification.posted",
         "notification.removed",
         "app.entered",
@@ -174,6 +175,33 @@
               "days",
               "time"
             ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "source": {
+            "const": "time.interval"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "params"
+        ],
+        "properties": {
+          "params": {
+            "required": [
+              "minutes"
+            ],
+            "properties": {
+              "minutes": {
+                "type": "integer",
+                "minimum": 1
+              }
+            }
           }
         }
       }
