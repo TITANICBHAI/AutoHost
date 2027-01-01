@@ -1,15 +1,13 @@
-# CI digest - run 225 - branch work/s07-owner-fixes - commit 8abc940
+# CI digest - run 226 - branch work/s07-owner-fixes - commit 73082dc
 tests step outcome: failure
 
-## Verdict: RED - 2902 tests ran, 2 failed, 0 Kotlin compile errors, 2 failed Gradle tasks, 4 modules with no results
+## Verdict: RED - 2906 tests ran, 1 failed, 0 Kotlin compile errors, 1 failed Gradle tasks, 4 modules with no results
 
 ## Failed Gradle tasks
-- :app:testCorePyDebugUnitTest
 - :app:testCoreLiteDebugUnitTest
 
-## Failing tests (first 40 of 2)
-- [app] MacroCompilerTest.every other way of starting a macro still makes exactly one rule - java.lang.ClassCastException: class app.autohost.ui2.macro.MacroResult$Invalid cannot be cast to class app.autohost.ui2.macro.MacroResult$Ok (app.autohost.ui2.macro.MacroResult$Invalid and app.autohost.ui2.macro.MacroRe…
-- [app] MacroCompilerTest.every other way of starting a macro still makes exactly one rule - java.lang.ClassCastException: class app.autohost.ui2.macro.MacroResult$Invalid cannot be cast to class app.autohost.ui2.macro.MacroResult$Ok (app.autohost.ui2.macro.MacroResult$Invalid and app.autohost.ui2.macro.MacroRe…
+## Failing tests (first 40 of 1)
+- [app] MacroEditorJourneyTest.the wake, unlock and lock steps can be added and say what they need - java.lang.AssertionError: wait for [Unlock for timed runs] -> ComposeTimeoutException: Condition still not satisfied after 40000 ms
 
 ## Modules that produced no test results (compile error, timeout, or no tests)
 - runtime/api
@@ -18,7 +16,7 @@ tests step outcome: failure
 - testing/fixture-app
 
 ## Per module (tests / failed / skipped)
-- app: 1273 / 2 / 0
+- app: 1277 / 1 / 0
 - capabilities/a11y: 149 / 0 / 0
 - capabilities/app: 35 / 0 / 0
 - capabilities/audio: 13 / 0 / 0
@@ -48,24 +46,24 @@ tests step outcome: failure
 - runtime/js: 41 / 0 / 0
 
 ## Where the time went (finished tasks only; a task stopped by the timeout leaves no timings)
-- app: 94 s of test time
+- app: 134 s of test time
 - core/llm: 32 s of test time
 - capabilities/browser: 20 s of test time
 - capabilities/shell: 3 s of test time
 - capabilities/notifications: 3 s of test time
+- slowest: 40.7 s MacroEditorJourneyTest.the wake, unlock and lock steps can be added and say what they need [app]
 - slowest: 30.0 s HttpUrlConnectionEngineTest.given a hung server when the call is cancelled then it returns within about a second [core/llm]
-- slowest: 18.9 s ScreenshotsTest.the key screens on a small screen with large system text are photographed [app]
-- slowest: 14.5 s AddTaskDialogJourneyTest.Add a task opens a pop-up with three ways to add one and Close shuts it [app]
+- slowest: 18.8 s ScreenshotsTest.the key screens on a small screen with large system text are photographed [app]
+- slowest: 11.5 s AddTaskDialogJourneyTest.Add a task opens a pop-up with three ways to add one and Close shuts it [app]
 - slowest: 10.1 s CdpBrowserProviderTest.navigate forwards through the shell then evaluates the page [capabilities/browser]
 - slowest: 10.0 s CdpBrowserProviderTest.close removes the forward [capabilities/browser]
-- slowest: 9.9 s ScreenSizeTest.turned on its side the two swap [app]
-- slowest: 9.7 s ScreenshotsTest.the key screens of a returning person on a phone sized screen are photographed [app]
-- slowest: 3.0 s UnlockProviderTest.a lock that does not open says why [app]
+- slowest: 9.0 s ScreenshotsTest.the key screens of a returning person on a phone sized screen are photographed [app]
+- slowest: 7.0 s ScreenSizeTest.turned on its side the two swap [app]
 
 ## Calls an older phone's Android does not have (lint NewApi)
 - No issues found.
 
-## Style baseline (report only): 28874 ktlint/detekt findings
+## Style baseline (report only): 28893 ktlint/detekt findings
 - plugin-sdk/src/main/java/app/autohost/plugin/PluginCapabilityService.kt:37:1 Class body should not start with blank line
 - plugin-sdk/src/main/java/app/autohost/plugin/PluginCapabilityService.kt:47:27 Newline expected after opening parenthesis
 - plugin-sdk/src/main/java/app/autohost/plugin/PluginCapabilityService.kt:47:47 Parameter should start on a newline
