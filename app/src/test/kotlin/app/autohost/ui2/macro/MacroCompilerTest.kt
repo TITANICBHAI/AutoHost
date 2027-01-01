@@ -164,7 +164,8 @@ class MacroCompilerTest {
 
     @Test fun `every other way of starting a macro still makes exactly one rule`() {
         WhenKinds.all.filter { it.id != "daily_many" }.forEach { k ->
-            val values = k.params.filter { it.required }.associate { p ->
+            // repeating needs one of its two boxes although neither is required alone
+            val values = k.params.filter { it.required || k.source == "time.interval" }.associate { p ->
                 p.key to when (p.kind) {
                     ParamKind.TIME -> "07:30"
                     ParamKind.NUMBER -> "60"
