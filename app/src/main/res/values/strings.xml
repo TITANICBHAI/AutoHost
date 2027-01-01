@@ -36,6 +36,13 @@
     <string name="labs_title">Labs</string>
     <string name="labs_body">Experimental tools: Ask, Record a flow and Studio. They are unfinished and may change.</string>
     <string name="library_section_title">YOUR AUTOMATIONS</string>
+    <string name="library_automatic">Starts by itself</string>
+    <string name="library_edit">Change %1$s</string>
+    <string name="library_card_options">Copy or delete %1$s</string>
+    <string name="library_copy">Copy</string>
+    <string name="library_copy_failed">%1$s could not be copied.</string>
+    <string name="library_delete_failed">%1$s could not be deleted.</string>
+    <string name="library_switch_failed">%1$s could not be switched.</string>
     <string name="action_open">Open</string>
     <string name="action_refresh">Refresh</string>
     <string name="action_run">Run</string>

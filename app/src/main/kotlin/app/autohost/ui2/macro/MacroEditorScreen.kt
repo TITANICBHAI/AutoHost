@@ -38,7 +38,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import app.autohost.AppGraph
 import app.autohost.ScreenSize
-import app.autohost.core.data.db.TriggerRuleEntity
 import app.autohost.core.designsystem.components.SectionHeader
 import app.autohost.ui2.pickers.AppChoice
 import app.autohost.ui2.pickers.AppPickerButton
@@ -294,40 +293,8 @@ fun MacroEditorScreen(graph: AppGraph, devRoot: File?, onDone: (taskId: String?)
                             saving = true
                             scope.launch {
                                 runCatching {
-                                    val dir = (editing?.dir ?: File(devRoot, c.folderName)).apply { mkdirs() }
-                                    File(dir, "task.json").writeText(c.taskJson)
-                                    File(dir, "flow.json").writeText(c.flowJson)
-                                    File(dir, MacroFile.NAME).writeText(MacroFile.write(macro))
-                                    // a macro saved again must not keep the times it had before as well
-                                    graph.data.triggers.ofTask(c.taskId).forEach { graph.data.triggers.delete(it.ruleId) }
-                                    // INT-M1: "Several times a day" is one rule per time; every other start is a single rule
-                                    c.rules.forEach { rule ->
-                                        graph.data.triggers.upsert(
-                                            TriggerRuleEntity(
-                                                ruleId = app.autohost.core.common.Ids.ulid(now),
-                                                taskId = c.taskId,
-                                                source = rule.source,
-                                                paramsJson = rule.params.toString(),
-                                                cooldownSeconds = rule.cooldownSeconds,
-                                                debounceMs = rule.debounceMs,
-                                                busyPolicy = rule.busyPolicy,
-                                                queueMax = 5,
-                                                enabled = true,
-                                                armed = false,
-                                                createdAt = now,
-                                                updatedAt = now,
-                                            ),
-                                        )
-                                    }
-                                    graph.refreshDevTasks()
-                                    // Without these two the trigger is only stored: no grant drops the event, no reconcile
-                                    // leaves a time unarmed until the app is next started.
-                                    graph.data.grants.replaceAll(
-                                        c.taskId,
-                                        MacroTriggerGrants.records(c.rules.map { it.source }, graph.grantService::fingerprint),
-                                        granted = true,
-                                    )
-                                    graph.triggerController.reconcile("macro_saved")
+                                    val dir = editing?.dir ?: File(devRoot, c.folderName)
+                                    MacroWriter.write(graph, dir, macro, c, now, startsOn = true)
                                 }.onSuccess { onDone(c.taskId) }
                                     .onFailure { problems = listOf("The macro could not be saved. Check that the phone has free space, then try again."); saving = false }
                             }

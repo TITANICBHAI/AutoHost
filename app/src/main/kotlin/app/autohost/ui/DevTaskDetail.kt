@@ -116,11 +116,10 @@ fun DevTaskDetail(
                         onClick = {
                             confirming = false
                             scope.launch {
-                                graph.cancelRunsOfTask(task.taskId)
-                                graph.data.triggers.ofTask(task.taskId).forEach { graph.data.triggers.delete(it.ruleId) }
-                                task.dir.deleteRecursively()
-                                graph.refreshDevTasks()
-                                graph.triggerController.reconcile("macro_deleted")
+                                TaskActions.delete(
+                                    graph,
+                                    TaskEntry(task.taskId, task.name, TaskEntry.Source.DEV_FOLDER, task.manifest.runtime.type, task),
+                                )
                                 onBack()
                             }
                         },

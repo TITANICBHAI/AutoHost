@@ -11,9 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -24,7 +22,6 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -33,10 +30,12 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -45,9 +44,13 @@ import androidx.compose.ui.unit.dp
 import app.autohost.MainActivity
 import app.autohost.Routes
 import app.autohost.R
+import app.autohost.core.common.AhLog
 import app.autohost.core.designsystem.components.EmptyState
 import app.autohost.core.designsystem.components.SectionHeader
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 
 /** Wave-1 shell: Tasks + Setup tabs, hand-rolled navigation into the Run screen. */
 @Composable
@@ -381,6 +384,26 @@ fun LibraryScreen(
     var menuOpen by remember { mutableStateOf(false) }
     val visible = remember(rows, query) { TaskListModel.search(rows, query) }
     val readiness = app.autohost.ui2.rememberTaskReadiness(activity, graph, entries)
+    val rules by remember(graph) { graph.data.triggers.observeAll() }.collectAsState(initial = emptyList())
+    val schedules by remember(graph) { graph.data.schedules.observeAll() }.collectAsState(initial = emptyList())
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    var problem by remember { mutableStateOf<String?>(null) }
+    // one thing done to a task from its card; a failure is said in words and never from the exception
+    fun cardJob(failedText: Int, name: String, job: suspend () -> Boolean) {
+        scope.launch {
+            problem = null
+            val done = try {
+                job()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                AhLog.w("app", "a task card action failed", buildJsonObject { put("type", e.javaClass.simpleName) })
+                false
+            }
+            if (!done) problem = context.getString(failedText, name)
+        }
+    }
 
     LaunchedEffect(Unit) {
         graph.loadLabsEnabled()
@@ -500,6 +523,7 @@ fun LibraryScreen(
         }
         app.autohost.ui2.TasksAttention(activity, graph, entries, runs, onNavigate, onOpenSetup)
         SectionHeader(stringResource(R.string.library_section_title))
+        problem?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
         when {
             entries.isEmpty() -> {
                 EmptyState(
@@ -519,7 +543,69 @@ fun LibraryScreen(
                 val nowMs = remember(rows) { graph.clock.nowMs() }
                 LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(visible, key = { it.entry.taskId }) { row ->
-                        TaskCard(graph, row, nowMs, onNavigate, readiness[row.entry.taskId], onOpenSetup)
+                        val entry = row.entry
+                        val dev = entry.dev
+                        val own = dev?.let { TaskCardModel.ownKind(it.dir.name, it.taskId) }
+                        // a macro saved before the editor kept its own copy cannot be opened for changes
+                        val editable = remember(dev) {
+                            when (own) {
+                                TaskCardModel.OwnKind.MACRO ->
+                                    dev != null && app.autohost.ui2.macro.SavedMacro.open(dev.taskId, dev.dir) != null
+                                TaskCardModel.OwnKind.SCRIPT -> true
+                                null -> false
+                            }
+                        }
+                        val actions = TaskCardActions(
+                            onOpen = { onNavigate(Routes.TASK_DETAIL, entry.taskId) },
+                            onRun = dev?.let { task ->
+                                {
+                                    // X-19: dev-folder starts go through the facade — the inline StartRequest bypassed the
+                                    // packs injection (ADR-089 prediction, fixed by the DevTaskStarter extraction)
+                                    val record = graph.devTaskStarter.start(
+                                        task.taskId, task.name, task.manifest, task.config, task.dir.absolutePath,
+                                    ).getOrNull()
+                                    if (record != null) onNavigate(Routes.RUN, record.runId)
+                                }
+                            },
+                            onEdit = if (editable) {
+                                {
+                                    val script = own == TaskCardModel.OwnKind.SCRIPT
+                                    onNavigate(if (script) Routes.SCRIPT else Routes.MACRO, entry.taskId)
+                                }
+                            } else {
+                                null
+                            },
+                            onCopy = if (editable) {
+                                {
+                                    cardJob(R.string.library_copy_failed, entry.name) {
+                                        val root = activity.getExternalFilesDir("dev")
+                                        root != null && TaskActions.copy(graph, root, entry, rows.map { it.entry.name })
+                                    }
+                                }
+                            } else {
+                                null
+                            },
+                            // other folders here are someone's own files: the card leaves them alone
+                            onDelete = if (dev == null || own != null) {
+                                {
+                                    cardJob(R.string.library_delete_failed, entry.name) {
+                                        TaskActions.delete(graph, entry)
+                                        true
+                                    }
+                                }
+                            } else {
+                                null
+                            },
+                            onAutomatic = { on ->
+                                cardJob(R.string.library_switch_failed, entry.name) {
+                                    TaskActions.setAutomatic(graph, entry.taskId, on)
+                                    true
+                                }
+                            },
+                        )
+                        val states = rules.filter { it.taskId == entry.taskId }.map { it.enabled } +
+                            schedules.filter { it.taskId == entry.taskId }.map { it.enabled }
+                        TaskCard(row, nowMs, TaskCardModel.automatic(states), actions, readiness[entry.taskId], onOpenSetup)
                     }
                 }
             }
@@ -527,100 +613,3 @@ fun LibraryScreen(
     }
 }
 
-/** One Library card (S04): name, status chip, last result, and the one button that makes sense for the task. */
-@Composable
-private fun TaskCard(
-    graph: app.autohost.AppGraph,
-    row: TaskRow,
-    nowMs: Long,
-    onNavigate: (Routes, String?) -> Unit,
-    readiness: app.autohost.ui2.TaskReadiness.Result? = null,
-    onOpenSetup: () -> Unit = {},
-) {
-    val entry = row.entry
-    val devTask = entry.dev
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(12.dp)) {
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(entry.name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                val running = row.status == TaskStatus.RUNNING
-                Surface(
-                    shape = RoundedCornerShape(50),
-                    color = if (running) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
-                ) {
-                    Text(
-                        stringResource(if (running) R.string.library_status_running else R.string.library_status_ready),
-                        style = MaterialTheme.typography.labelMedium,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                    )
-                }
-            }
-            val ago = row.lastRunAt?.let { agoText(TaskListModel.age(nowMs, it)) } ?: ""
-            Text(
-                when (row.lastResult) {
-                    LastResult.NONE -> stringResource(R.string.library_last_none)
-                    LastResult.SUCCEEDED -> stringResource(R.string.library_last_succeeded, ago)
-                    LastResult.FAILED -> stringResource(R.string.library_last_failed, ago)
-                    LastResult.STOPPED -> stringResource(R.string.library_last_stopped, ago)
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 2.dp),
-            )
-            if (readiness != null && !readiness.ready) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        readiness.line(),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.weight(1f),
-                    )
-                    TextButton(onClick = onOpenSetup) { Text("Set up") }
-                }
-            }
-            if (devTask != null) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Button(
-                        onClick = {
-                            // X-19: dev-folder starts go through the facade — the inline StartRequest bypassed the packs
-                            // injection (ADR-089 prediction, fixed by the DevTaskStarter extraction)
-                            val record = graph.devTaskStarter.start(
-                                devTask.taskId, devTask.name, devTask.manifest, devTask.config, devTask.dir.absolutePath,
-                            ).getOrNull()
-                            if (record != null) onNavigate(Routes.RUN, record.runId)
-                        },
-                        modifier = Modifier.padding(top = 8.dp),
-                    ) {
-                        Text(stringResource(R.string.action_run))
-                    }
-                    TextButton(
-                        onClick = { onNavigate(Routes.TASK_DETAIL, entry.taskId) },
-                        modifier = Modifier.padding(start = 8.dp, top = 8.dp),
-                    ) {
-                        Text(stringResource(R.string.action_open))
-                    }
-                }
-            } else {
-                // Installed tasks run from their detail page (permissions, setup, schedule live there).
-                Button(
-                    onClick = { onNavigate(Routes.TASK_DETAIL, entry.taskId) },
-                    modifier = Modifier.padding(top = 8.dp),
-                ) {
-                    Text(stringResource(R.string.action_open))
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun agoText(age: Pair<TaskListModel.AgeUnit, Long>): String = when (age.first) {
-    TaskListModel.AgeUnit.NOW -> stringResource(R.string.age_now)
-    TaskListModel.AgeUnit.MINUTES -> stringResource(R.string.age_minutes, age.second.toInt())
-    TaskListModel.AgeUnit.HOURS -> stringResource(R.string.age_hours, age.second.toInt())
-    TaskListModel.AgeUnit.DAYS -> stringResource(R.string.age_days, age.second.toInt())
-}

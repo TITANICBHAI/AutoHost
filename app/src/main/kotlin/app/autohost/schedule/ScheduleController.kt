@@ -106,6 +106,13 @@ class ScheduleController(
         }
     }
 
+    /** Cancels the armed alarm and forgets the schedule, for a task that is being deleted. One step, so that a
+     * [disable] still running cannot bring the row back. */
+    suspend fun remove(scheduleId: String) {
+        for (backend in backends.values) backend.cancel(fireId(scheduleId))
+        data.schedules.delete(scheduleId)
+    }
+
     // ------------------------------------------------------------------ fire path
 
     /**
