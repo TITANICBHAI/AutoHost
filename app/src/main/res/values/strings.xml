@@ -95,6 +95,7 @@
     <string name="unlock_saved">A PIN or password is saved. Timed runs will use it.</string>
     <string name="unlock_refused">The saved PIN or password did not open the phone and will not be tried again. Save it once more.</string>
     <string name="unlock_field">Phone lock PIN or password</string>
+    <string name="unlock_change">Change or try it</string>
     <string name="unlock_save">Save PIN or password</string>
     <string name="unlock_save_failed">It could not be saved. It needs 4 to 64 plain letters, digits or symbols.</string>
     <string name="unlock_remove">Remove saved PIN or password</string>

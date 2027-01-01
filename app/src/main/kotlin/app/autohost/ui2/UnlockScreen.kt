@@ -34,13 +34,6 @@ import app.autohost.schedule.UnlockPinStore
 /** S04-07: where the person turns unlocking for timed runs on (by saving the lock PIN or password) and off, and tries it. */
 @Composable
 fun UnlockScreen(graph: AppGraph, onBack: () -> Unit) {
-    var state by remember { mutableStateOf(graph.unlockPin.state()) }
-    // Not saveable: the typed PIN must not end up in the screen's saved state.
-    var typed by remember { mutableStateOf("") }
-    var saveFailed by remember { mutableStateOf(false) }
-    val trial by graph.unlockTrial.collectAsState()
-    LaunchedEffect(trial) { state = graph.unlockPin.state() }
-
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -48,8 +41,25 @@ fun UnlockScreen(graph: AppGraph, onBack: () -> Unit) {
         TextButton(onClick = onBack) { Text(stringResource(R.string.unlock_back)) }
         Text(stringResource(R.string.unlock_title), style = MaterialTheme.typography.headlineSmall)
         Text(stringResource(R.string.unlock_explain))
-        Text(stringResource(R.string.unlock_limits), style = MaterialTheme.typography.bodySmall)
-        Text(stringResource(R.string.unlock_warning), color = MaterialTheme.colorScheme.error)
+        UnlockPinSetup(graph)
+    }
+}
+
+/**
+ * The saved PIN or password: what is saved, a box to save one, remove it and try it. Shown by [UnlockScreen] and inside
+ * the "Unlock the phone" step, where [folded] keeps it to one line once something is saved.
+ */
+@Composable
+fun UnlockPinSetup(graph: AppGraph, folded: Boolean = false) {
+    var state by remember { mutableStateOf(graph.unlockPin.state()) }
+    // Not saveable: the typed PIN must not end up in the screen's saved state.
+    var typed by remember { mutableStateOf("") }
+    var saveFailed by remember { mutableStateOf(false) }
+    var opened by remember { mutableStateOf(false) }
+    val trial by graph.unlockTrial.collectAsState()
+    LaunchedEffect(trial) { state = graph.unlockPin.state() }
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
             stringResource(
                 when (state) {
@@ -60,44 +70,50 @@ fun UnlockScreen(graph: AppGraph, onBack: () -> Unit) {
             ),
             style = MaterialTheme.typography.titleSmall,
         )
-        OutlinedTextField(
-            value = typed,
-            onValueChange = { new ->
-                typed = new.filter { UnlockPinStore.allowed(it) }.take(UnlockPinStore.MAX_LENGTH)
-                saveFailed = false
-            },
-            label = { Text(stringResource(R.string.unlock_field)) },
-            singleLine = true,
-            visualTransformation = PasswordVisualTransformation(),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-            modifier = Modifier.fillMaxWidth(),
-        )
-        if (saveFailed) Text(stringResource(R.string.unlock_save_failed), color = MaterialTheme.colorScheme.error)
-        Button(
-            enabled = typed.length >= UnlockPinStore.MIN_LENGTH,
-            onClick = {
-                saveFailed = !graph.unlockPin.save(typed)
-                if (!saveFailed) typed = ""
-                state = graph.unlockPin.state()
-            },
-        ) { Text(stringResource(R.string.unlock_save)) }
-        if (state != UnlockPinStore.State.NONE) {
-            OutlinedButton(
+        if (folded && state == UnlockPinStore.State.SAVED && !opened) {
+            TextButton(onClick = { opened = true }) { Text(stringResource(R.string.unlock_change)) }
+        } else {
+            Text(stringResource(R.string.unlock_limits), style = MaterialTheme.typography.bodySmall)
+            Text(stringResource(R.string.unlock_warning), color = MaterialTheme.colorScheme.error)
+            OutlinedTextField(
+                value = typed,
+                onValueChange = { new ->
+                    typed = new.filter { UnlockPinStore.allowed(it) }.take(UnlockPinStore.MAX_LENGTH)
+                    saveFailed = false
+                },
+                label = { Text(stringResource(R.string.unlock_field)) },
+                singleLine = true,
+                visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            if (saveFailed) Text(stringResource(R.string.unlock_save_failed), color = MaterialTheme.colorScheme.error)
+            Button(
+                enabled = typed.length >= UnlockPinStore.MIN_LENGTH,
                 onClick = {
-                    graph.unlockPin.remove()
+                    saveFailed = !graph.unlockPin.save(typed)
+                    if (!saveFailed) typed = ""
                     state = graph.unlockPin.state()
                 },
-            ) { Text(stringResource(R.string.unlock_remove)) }
-        }
-        OutlinedButton(onClick = { graph.tryUnlock() }) { Text(stringResource(R.string.unlock_try)) }
-        trial?.let { result ->
-            Text(
-                when (result) {
-                    ScreenReady.Result.Ready -> stringResource(R.string.unlock_try_ok)
-                    is ScreenReady.Result.Blocked ->
-                        ReasonCopy.text(result.reason) ?: stringResource(R.string.unlock_try_failed)
-                },
-            )
+            ) { Text(stringResource(R.string.unlock_save)) }
+            if (state != UnlockPinStore.State.NONE) {
+                OutlinedButton(
+                    onClick = {
+                        graph.unlockPin.remove()
+                        state = graph.unlockPin.state()
+                    },
+                ) { Text(stringResource(R.string.unlock_remove)) }
+            }
+            OutlinedButton(onClick = { graph.tryUnlock() }) { Text(stringResource(R.string.unlock_try)) }
+            trial?.let { result ->
+                Text(
+                    when (result) {
+                        ScreenReady.Result.Ready -> stringResource(R.string.unlock_try_ok)
+                        is ScreenReady.Result.Blocked ->
+                            ReasonCopy.text(result.reason) ?: stringResource(R.string.unlock_try_failed)
+                    },
+                )
+            }
         }
     }
 }

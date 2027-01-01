@@ -34,11 +34,14 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import app.autohost.AppGraph
+import app.autohost.AutoHostApp
 import app.autohost.ScreenSize
 import app.autohost.core.designsystem.components.SectionHeader
+import app.autohost.ui2.UnlockPinSetup
 import app.autohost.ui2.pickers.AppChoice
 import app.autohost.ui2.pickers.AppPickerButton
 import app.autohost.ui2.pickers.TaskChoice
@@ -539,10 +542,12 @@ private fun StepFields(
         )
         is MacroStep.UnlockPhone -> {
             Text(
-                "Turns the screen on and gets past the lock. If your phone has a PIN or password, save it first under Settings, " +
-                    "Unlock for timed runs. Works when the macro runs at a time, after a delay, or when you press Run.",
+                "Turns the screen on and gets past the lock. If your phone has a PIN or password, save it here. " +
+                    "Works when the macro runs at a time, after a delay, or when you press Run.",
                 style = MaterialTheme.typography.bodySmall,
             )
+            val host = LocalContext.current.applicationContext as AutoHostApp
+            UnlockPinSetup(host.graph, folded = true)
             Toggle("Lock again when the macro ends", step.lockAgain) { onChange(step.copy(lockAgain = it)) }
             Text(
                 "A phone that was already open is left open. Anyone who can change or run this macro can open your phone with it.",
