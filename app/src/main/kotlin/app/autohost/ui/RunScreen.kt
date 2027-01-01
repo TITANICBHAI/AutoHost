@@ -33,6 +33,8 @@ import app.autohost.core.designsystem.components.LogLine
 import app.autohost.core.designsystem.components.StatusChip
 import app.autohost.core.model.BrokerEvent
 import app.autohost.core.model.RunStatus
+import app.autohost.ui2.RunLabels
+import app.autohost.ui2.RunStatusChip
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.collect
@@ -53,8 +55,18 @@ fun RunScreen(activity: MainActivity, runId: String?, onBack: () -> Unit) {
     val runs by graph.runStore.runs.collectAsState()
     val run = runs.firstOrNull { it.runId == runId }
     var events by remember(runId) { mutableStateOf<List<BrokerEvent>>(emptyList()) }
+    // S09-13: a run from before the app was last closed is only in the database
+    var stored by remember(runId) { mutableStateOf<app.autohost.core.data.db.RunEntity?>(null) }
+    val entries by remember(graph) {
+        TaskCatalog.observe(graph.data.tasks.observeActive(), graph.devTasks.tasks)
+    }.collectAsState(initial = emptyList())
     LaunchedEffect(runId) {
         val activeRunId = runId ?: return@LaunchedEffect
+        if (graph.runStore.get(activeRunId) == null) {
+            stored = graph.data.runs.byRunId(activeRunId)
+            events = savedLog(graph, activeRunId)
+            return@LaunchedEffect
+        }
         events = graph.runStore.snapshot(activeRunId, limit = RunLog.MAX)
         graph.runStore.events(activeRunId).collect { event ->
             events = RunLog.add(events, event)
@@ -71,7 +83,11 @@ fun RunScreen(activity: MainActivity, runId: String?, onBack: () -> Unit) {
     var agentDetail by remember(runId) { mutableStateOf(agentDetailState.snapshot()) }
     LaunchedEffect(runId) {
         val activeRunId = runId ?: return@LaunchedEffect
-        var seen = graph.runStore.snapshot(activeRunId, limit = RunLog.MAX)
+        var seen = if (graph.runStore.get(activeRunId) == null) {
+            savedLog(graph, activeRunId)
+        } else {
+            graph.runStore.snapshot(activeRunId, limit = RunLog.MAX)
+        }
         seen.forEach {
             agentDetailState.onEvent(it)
         }
@@ -85,7 +101,8 @@ fun RunScreen(activity: MainActivity, runId: String?, onBack: () -> Unit) {
             }
         }
     }
-    val isAgentRun = run?.taskId == "builtin.agent.adhoc"
+    val taskId = run?.taskId ?: stored?.taskId
+    val isAgentRun = taskId == "builtin.agent.adhoc"
 
     // R4/S31: the just-exported bundle can be viewed in place (no picker); the viewer also
     // accepts an external bundle via its own document picker
@@ -103,19 +120,21 @@ fun RunScreen(activity: MainActivity, runId: String?, onBack: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column {
-                Text(run?.taskName ?: runId ?: "", style = MaterialTheme.typography.titleLarge)
+                val savedName = taskId?.let { id -> RunLabels.taskName(id, entries.firstOrNull { it.taskId == id }?.name) }
+                Text(run?.taskName ?: savedName.orEmpty(), style = MaterialTheme.typography.titleLarge)
                 Text(
-                    "attempt ${run?.attempt ?: 1}",
+                    "attempt ${run?.attempt ?: stored?.attempt ?: 1}",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            if (run != null) StatusChip(run.status)
+            val savedStatus = stored?.status?.let { RunLabels.statusOf(it) }
+            if (run != null) StatusChip(run.status) else if (savedStatus != null) RunStatusChip(savedStatus)
         }
         run?.stage?.let { stage ->
             Text("stage: $stage", style = MaterialTheme.typography.labelMedium)
         }
-        RunLog.why(run?.reason)?.let { reason ->
+        RunLog.why(run?.reason ?: stored?.reasonCode)?.let { reason ->
             Text(
                 reason,
                 style = MaterialTheme.typography.labelMedium,
@@ -249,6 +268,14 @@ fun RunScreen(activity: MainActivity, runId: String?, onBack: () -> Unit) {
             }
         }
     }
+}
+
+private suspend fun savedLog(graph: app.autohost.AppGraph, runId: String): List<BrokerEvent> = try {
+    graph.data.runs.eventsAfter(runId, 0L, RunLog.MAX).map { StoredLog.event(it) }
+} catch (e: kotlin.coroutines.cancellation.CancellationException) {
+    throw e
+} catch (e: Exception) {
+    emptyList() // an unreadable log shows as an empty one, the screen still opens
 }
 
 /** S09-10: a log line put into words. */
