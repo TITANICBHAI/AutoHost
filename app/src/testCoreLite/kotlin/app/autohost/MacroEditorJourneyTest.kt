@@ -277,7 +277,8 @@ class MacroEditorJourneyTest {
     @Test fun `the wake, unlock and lock steps can be added and say what they need`() = withEditor {
         for (label in theLock) addStep(label)
         waitForText("The lock stays as it is.", substring = true)
-        waitForText("Unlock for timed runs", substring = true)
+        // S09-17: the PIN is saved right here in the step, not on a Settings screen
+        waitForText("Save PIN or password")
         waitForText("Lock again when the macro ends")
         waitForText("Locks the phone now.", substring = true)
         assertFalse("no package names for ordinary people", shown("package", substring = true))
