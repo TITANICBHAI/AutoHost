@@ -15,12 +15,12 @@ object RunOutcomes {
         return when (run.status) {
             RunStatus.SUCCEEDED -> RunOutcome(failed = false, reason = null)
             RunStatus.FAILED, RunStatus.INTERRUPTED, RunStatus.SKIPPED -> RunOutcome(failed = true, reason = run.reason)
-            // A cancel the person asked for is not news.
+            // A cancel the person asked for is not news, also when the worker was slow and had to be killed.
             RunStatus.CANCELLED ->
-                if (run.reason == null || run.reason == USER_CANCELLED) null else RunOutcome(failed = true, reason = run.reason)
+                if (run.reason == null || run.reason in ASKED_FOR) null else RunOutcome(failed = true, reason = run.reason)
             else -> null
         }
     }
 
-    private const val USER_CANCELLED = "USER_CANCELLED"
+    private val ASKED_FOR = setOf("USER_CANCELLED", "CANCEL_KILLED")
 }

@@ -68,6 +68,13 @@ class RunOutcomeNotifierTest {
     }
 
     @Test
+    fun `a stop the worker was too slow for is still the person's own stop`() {
+        notifier.onRuns(listOf(run(RunStatus.CANCELLED, reason = "CANCEL_KILLED")))
+
+        assertEquals(emptyList<String>(), titles())
+    }
+
+    @Test
     fun `a lock that stopped a timed run is named, and the general text does not replace it`() {
         notifier.blocked("app.autohost.macro.morning", "Morning", "SECURE_LOCK", alsoNotStarted = true)
         notifier.notStarted("app.autohost.macro.morning", "Morning")
