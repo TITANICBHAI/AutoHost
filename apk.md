@@ -1,5 +1,5 @@
-# APK build - run 382 - branch work/s07-owner-fixes - commit 11522ed
+# APK build - run 383 - branch work/s07-owner-fixes - commit 7fa0cac
 
 ## Verdict: BUILT - app-core-py-debug.apk is 103M
 
-sha256 ca926a7e9355b10be5bd4ae550c0284cf55744083003dbf8aa5ca34ecbe179fa
+sha256 619311c40950ceae8bbd44500004e4de3b89a7514d59a9bbb4d386b72ac23630
