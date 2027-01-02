@@ -1,4 +1,4 @@
-# CI digest - run 234 - branch main - commit 2697248
+# CI digest - run 235 - branch main - commit 9fec2dd
 tests step outcome: cancelled
 
 ## Verdict: GREEN - 0 tests ran, 0 failed, 0 Kotlin compile errors, 0 failed Gradle tasks, 33 modules with no results
