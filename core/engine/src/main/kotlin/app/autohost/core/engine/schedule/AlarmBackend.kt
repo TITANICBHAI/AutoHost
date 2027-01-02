@@ -5,6 +5,7 @@ import android.app.PendingIntent
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
 
 /**
@@ -45,8 +46,11 @@ class AlarmBackend(private val context: Context, private val receiver: Component
 
     private fun pendingIntent(fireId: String): PendingIntent {
         // The receiver is named: it has no intent filter, so an action alone would be delivered to nobody (S04-02).
+        // The fire id is also the data: extras do not tell two PendingIntents apart, and two ids can share a hashCode, so
+        // without it one time's alarm replaces another's (the times of one macro have ids that differ by a character).
         val intent = Intent(ACTION_FIRE)
             .setComponent(receiver)
+            .setData(Uri.fromParts("autohost-fire", fireId, null))
             .putExtra(EXTRA_FIRE_ID, fireId)
         return PendingIntent.getBroadcast(
             context,

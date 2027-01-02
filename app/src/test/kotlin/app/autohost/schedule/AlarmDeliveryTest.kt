@@ -3,6 +3,7 @@ package app.autohost.schedule
 import android.app.AlarmManager
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
+import app.autohost.core.engine.schedule.AlarmBackend
 import app.autohost.core.engine.schedule.ArmResult
 import app.autohost.receiver.AlarmReceiver
 import org.junit.Assert.assertEquals
@@ -34,5 +35,22 @@ class AlarmDeliveryTest {
         val reached = context.packageManager.queryBroadcastReceivers(sent, 0).map { it.activityInfo.name }
 
         assertEquals(listOf(AlarmReceiver::class.java.name), reached)
+    }
+
+    @Test
+    fun `given two ids with the same hash then each keeps its own alarm`() {
+        // "Aa" and "BB" hash alike, as two of the ids made for one macro's times can
+        assertEquals("trig-Aa".hashCode(), "trig-BB".hashCode())
+        ShadowAlarmManager.setCanScheduleExactAlarms(true)
+        val backend = AlarmReceiver.backend(context)
+        backend.arm("trig-Aa", atMs = 4_000_000_000_000L, allowWhileIdle = true)
+        backend.arm("trig-BB", atMs = 4_000_000_060_000L, allowWhileIdle = true)
+
+        val alarms = shadowOf(context.getSystemService(AlarmManager::class.java)).scheduledAlarms
+
+        assertEquals(
+            listOf("trig-Aa", "trig-BB"),
+            alarms.map { shadowOf(it.operation).savedIntent.getStringExtra(AlarmBackend.EXTRA_FIRE_ID) }.sortedBy { it },
+        )
     }
 }
