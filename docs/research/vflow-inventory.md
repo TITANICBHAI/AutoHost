@@ -11,8 +11,8 @@ Apache-2.0: **no code is copied**, only ideas are reimplemented. Nothing was run
 
 | Batch | What the person gets | State |
 |---|---|---|
-| V1 | Each step: try again, or carry on if it fails | building |
-| V2 | Read the screen: tap or wait for words seen on screen (OCR), tap or wait for a picture | planned |
+| V1 | Each step: try again, or carry on if it fails | built (not tried on a phone) |
+| V2 | Read the screen: tap or wait for words seen on screen (OCR), tap or wait for a picture | built (not tried on a phone) |
 | V3 | "Only if" and "Repeat" around steps; stop early | planned |
 | V4 | Ask for text or a choice, remember values, simple sums and text changes, date and time | planned |
 | V5 | More ways to start: text message, on-screen message, notification cleared, once on a date, internet back, then interval, restart, headphones, Bluetooth, app installed, sharing to AutoHost, calls | planned |

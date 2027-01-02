@@ -1,17 +1,17 @@
 # STATUS — rewrite this file at the end of every session (do not append). Keep it under 150 lines.
 
-Updated: 2027-01-02 · by: Session 9 · branch: `work/s07-owner-fixes` (holds s04 to s09; **none of it is on `main`**, merging this one branch brings all) · newest code with full CI evidence: 7fa0cac (all 5 workflows green; CI run 232: 2928 tests, 0 failed, 0 compile errors; later commits are docs only). **Sessions 8 and 9 were not run on a phone by the builder;** what the owner reports working or failing is what is known.
+Updated: 2027-01-02 · by: Session 10 · branch: `work/s07-owner-fixes` · **`main` has s04 to s06 only; everything from S07 on is on this branch alone** · newest code with full CI evidence: b7aaba9 (all 5 workflows green; CI run 241: 2962 tests, 0 failed, 0 compile errors). **Nothing from Sessions 8 to 10 was run on a phone by the builder.**
 
 ## Done this session (evidence is CI: JVM and Robolectric tests only)
-- **S09-19** the Agent tab has no pickers or switches: the agent finds apps itself (`find_app`) and asks before opening one (ADR-115).
-- **S09-20** *Repeat every* has a start time and two ways: start again each day, or keep counting through the night (ADR-116).
-- **S09-21** two times of one macro could get the same alarm number (`fireId.hashCode()`), so one replaced the other and never ran. The fire id is now part of the alarm's intent.
-- **S09-22** time boxes put in colons and commas from digits; the clock button changes the time under the typing cursor.
-- Earlier commits of Sessions 8 and 9 are listed by `git log` (`S08-*`, `S09-*`).
+- **S10-01** faster picture finder with a colour check and every match (ADR-117).
+- **S10-02** step menu group titles are grey and ruled off (they were in the accent colour and looked like choices).
+- **S10-03/04** steps that tap, or wait for, a picture cut from a screenshot (ADR-118, ADR-119).
+- **S10-05** the "task started" notice stays after the run ends.
+- Earlier commits are listed by `git log` (`S07-*`, `S08-*`, `S09-*`).
 
 ## Broken or unverified
-- On a phone, everything above. Repeat times may be delayed by Android while the phone sleeps. The number keyboard and cursor behaviour of the time boxes are untested.
-- The owner reported: *Wake the screen* worked once and then did not. Check what the run log says for it before changing anything.
+- On a phone, everything above and Sessions 7 to 9. Picture search speed on a phone is unmeasured. Repeat times may be delayed by Android while the phone sleeps.
+- The owner reported (2027-01-02): *Wake the screen* does not work, no notice when a task should start, step titles are blue. Which APK the phone has is **unknown**: `main` has no start notice, no wake check (S09-11) and the blue titles. Ask before changing anything else. `RunAwake` already keeps the processor awake during a run.
 - `JobBackend` also uses `fireId.hashCode()` as its job number (same collision; timed macros use the alarm backend, not this one).
 - `AlarmBackend` refuses when exact alarms are denied (Android 12+) and triggers have no late fallback.
 - `VisionImages.contained` compares paths with `startsWith` and no separator.
@@ -30,12 +30,13 @@ Updated: 2027-01-02 · by: Session 9 · branch: `work/s07-owner-fixes` (holds s0
 - A macro or script name in a non-Latin script gets the folder slug `macro`.
 
 ## Needs you
-1. Install the APK from `work/s07-owner-fixes` and try: a macro at 3 times a day a few minutes apart; *Repeat every* 5 minutes; typing `09001800` into *Several times a day*; one Agent-tab task. Report with screenshots.
+1. Install the APK from `work/s07-owner-fixes` (remove the old app first if Android refuses it) and try: *Wake the screen*; a timed macro's start notice; a picture tap; *Repeat every* 5 minutes. If wake fails, send the run log line.
+   Decide whether to give debug builds a fixed signing key, so updates install over the old app.
 2. Merge `work/s07-owner-fixes` → `main` when you are happy.
 
 ## Next (ranked; each step ends CI-green and pushed)
 1. Fix what the phone test shows (above all *Wake the screen*).
-2. vFlow, until nothing useful is left (`docs/research/vflow-inventory.md`): picture tap/wait; *Only if* / *Repeat* / stop early; ask the person, variables, sums, text and date steps; more ways to start; more steps; editor; AI; optional Shizuku/ADB/root.
+2. vFlow, until nothing useful is left (`docs/research/vflow-inventory.md`): *Only if* / *Repeat* / stop early; ask the person, variables, sums, text and date steps; more ways to start; more steps; editor; AI; optional Shizuku/ADB/root.
 3. OCR, image matching and AI need more work (owner, 2026-12-30).
 4. Then the reference projects in this order: Key Mapper, Smart AutoClicker, ClosePaw, Easer.
 
