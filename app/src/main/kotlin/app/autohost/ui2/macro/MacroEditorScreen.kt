@@ -15,6 +15,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -259,11 +260,13 @@ fun MacroEditorScreen(graph: AppGraph, devRoot: File?, onDone: (taskId: String?)
             OutlinedButton(onClick = { stepMenu = true }) { Text("+ Add step") }
             DropdownMenu(expanded = stepMenu, onDismissRequest = { stepMenu = false }) {
                 MacroSteps.menuGroups().forEach { (heading, offered) ->
+                    // a title, not a choice: grey and ruled off, so it does not read as something to tap
+                    HorizontalDivider()
                     Text(
-                        heading,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.primary,
+                        heading.uppercase(),
+                        modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 2.dp),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     offered.forEach { s ->
                         DropdownMenuItem(
