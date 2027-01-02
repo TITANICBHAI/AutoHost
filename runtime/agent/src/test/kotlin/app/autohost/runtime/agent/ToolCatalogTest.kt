@@ -182,8 +182,8 @@ class ToolCatalogTest {
     @Test
     fun `given find_app when inspected then it is a host tool that takes a name`() {
         val tool = catalog.find("find_app")!!
-        assertNull(tool.capability)
-        assertTrue(tool.host)
+        assertNull("a host tool reaches no phone service", tool.capability)
+        assertNull(tool.permission)
         assertEquals(setOf("name"), tool.args.keys)
     }
 

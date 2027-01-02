@@ -163,10 +163,11 @@ class AgentChatJourneyTest {
         val info = PackageInfo().apply {
             packageName = SHOP
             applicationInfo = application
-            activities = arrayOf(activity)
         }
         val packages = shadowOf(app.packageManager)
         packages.installPackage(info)
+        // installPackage alone does not make the activity one an intent filter can be added to; this does
+        packages.addOrUpdateActivity(activity)
         packages.addIntentFilterForActivity(
             ComponentName(SHOP, main),
             IntentFilter(Intent.ACTION_MAIN).apply { addCategory(Intent.CATEGORY_LAUNCHER) },
