@@ -33,6 +33,11 @@ class MacroFileTest {
         MacroStep.ClearField("p", "Name", find, 6),
         MacroStep.Check("p", "OK", find, absent = true),
         MacroStep.HideKeyboard("p"),
+        MacroStep.WakeScreen,
+        MacroStep.UnlockPhone(lockAgain = false),
+        MacroStep.LockPhone,
+        MacroStep.Speak("Done {total}"),
+        MacroStep.Vibrate("1.5"),
         MacroStep.CopyToClipboard("x"),
         MacroStep.ReadClipboard("clip"),
         MacroStep.SetVolume("ring", 30),
@@ -59,7 +64,7 @@ class MacroFileTest {
 
     @Test
     fun `given every kind of step when written and read then nothing changes`() {
-        assertEquals(29, everyStep.map { it::class }.toSet().size)
+        assertEquals(34, everyStep.map { it::class }.toSet().size)
         assertEquals(macro, MacroFile.read(MacroFile.write(macro)))
     }
 

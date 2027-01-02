@@ -40,7 +40,13 @@ class AudioPowerProviderTest {
             return true
         }
         override fun dndState() = false to 0
+        var engineStarted = true
+        var startsWhenWaitedFor = false
+        override suspend fun awaitSpeechReady() {
+            if (startsWhenWaitedFor) engineStarted = true
+        }
         override fun speak(text: String, language: String?, queue: Boolean): Boolean {
+            if (!engineStarted) return false
             tts.add(text)
             return true
         }
@@ -127,6 +133,18 @@ class AudioPowerProviderTest {
         assertEquals(listOf(150L), audio.vibrations)
         assertTrue(provider.call("play_sound", buildJsonObject { put("tone", "confirm") }).result!!.jsonObject["played"]!!.jsonPrimitive.content.toBooleanStrict())
         assertEquals("confirm", audio.tones.single())
+    }
+
+    @Test fun `speak waits for an engine that is still starting`() {
+        val audio = FakeAudio().apply { engineStarted = false; startsWhenWaitedFor = true }
+        AudioProvider(audio).call("speak", buildJsonObject { put("text", "hello") })
+        assertEquals(listOf("hello"), audio.tts)
+    }
+
+    @Test fun `speak says so when the engine never starts`() {
+        val audio = FakeAudio().apply { engineStarted = false }
+        val refused = AudioProvider(audio).call("speak", buildJsonObject { put("text", "hello") })
+        assertEquals(ErrorCode.CAPABILITY_UNAVAILABLE.name, refused.error?.code)
     }
 
     @Test fun `flashlight unavailable is honest when the torch is not`() {

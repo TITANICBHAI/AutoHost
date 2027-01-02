@@ -32,6 +32,9 @@ internal object CommandExecutors {
     /** INT-G1: one clearNotifications step dismisses at most this many, so a phone with a flooded shade cannot keep a run busy. */
     private const val MAX_CLEARED = 100
 
+    /** S06-06: how long `vibrate` buzzes when the step does not say. */
+    private const val DEFAULT_VIBRATE_MS = 500
+
     private val registry: Map<String, CommandExecutor> = mapOf(
         "launchApp" to ::launchApp,
         "stopApp" to ::stopApp,
@@ -71,6 +74,11 @@ internal object CommandExecutors {
         "clearNotifications" to ::clearNotifications,
         "mediaKey" to ::mediaKey,
         "wait" to ::pauseFor,
+        "wakeScreen" to ::wakeScreen,
+        "unlockScreen" to ::unlockScreen,
+        "lockScreen" to ::lockScreen,
+        "speak" to ::speak,
+        "vibrate" to ::vibrate,
     )
 
     suspend fun execute(step: app.autohost.core.model.FlowStep, scope: FlowScope, ex: FlowExec,
@@ -451,6 +459,41 @@ internal object CommandExecutors {
     private suspend fun flashlight(step: app.autohost.core.model.FlowStep, scope: FlowScope, ex: FlowExec, state: RunState, label: String) {
         val on = JsonValues.bool(body(step).getValue("on")) == true
         FlowInterpreter.call(ex, "device.audio", "flashlight", buildJsonObject { put("on", on) }, label)
+    }
+
+    /** S06-02: turns the screen on. It does not unlock. */
+    private suspend fun wakeScreen(step: app.autohost.core.model.FlowStep, scope: FlowScope, ex: FlowExec, state: RunState, label: String) {
+        FlowInterpreter.call(ex, "device.screen", "wake", buildJsonObject {}, label)
+    }
+
+    /** S06-02: asks the app to open the lock with the PIN saved there; the flow never holds the PIN. */
+    private suspend fun unlockScreen(step: app.autohost.core.model.FlowStep, scope: FlowScope, ex: FlowExec, state: RunState, label: String) {
+        val lockAgain = body(step)["lockAgain"]?.let { JsonValues.bool(it) } ?: true
+        FlowInterpreter.call(ex, "device.unlock", "open", buildJsonObject { put("lock_again", lockAgain) }, label)
+    }
+
+    private suspend fun lockScreen(step: app.autohost.core.model.FlowStep, scope: FlowScope, ex: FlowExec, state: RunState, label: String) {
+        val out = FlowInterpreter.call(ex, "device.screen", "lock", buildJsonObject {}, label)
+        // The phone answers that it did not lock (the accessibility service is off): that is a failed step, not a done one.
+        if ((out["locked"] as? JsonPrimitive)?.content == "false") {
+            throw FlowFailure("CAPABILITY_UNAVAILABLE", "the phone did not lock", false, null, label)
+        }
+    }
+
+    /** S06-06: reads the text aloud. The phone answers that it queued it, not that anyone heard it. */
+    private suspend fun speak(step: app.autohost.core.model.FlowStep, scope: FlowScope, ex: FlowExec, state: RunState, label: String) {
+        val text = argString(step, "text", scope, label)
+        // Queued, so a second speak step waits for the first instead of cutting it off.
+        val args = buildJsonObject { put("text", text); put("queue", true) }
+        FlowInterpreter.call(ex, "device.audio", "speak", args, label)
+    }
+
+    private suspend fun vibrate(step: app.autohost.core.model.FlowStep, scope: FlowScope, ex: FlowExec, state: RunState, label: String) {
+        val ms = body(step)["ms"]?.let { JsonValues.int(it) } ?: DEFAULT_VIBRATE_MS
+        val out = FlowInterpreter.call(ex, "device.audio", "vibrate", buildJsonObject { put("ms", ms) }, label)
+        if ((out["vibrated"] as? JsonPrimitive)?.content == "false") {
+            throw FlowFailure("CAPABILITY_UNAVAILABLE", "the phone did not vibrate", false, null, label)
+        }
     }
 
     /** INT-G2: one media button (play/pause, next, ...). The phone answers that the key was sent, not that a player reacted. */

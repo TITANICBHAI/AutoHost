@@ -44,6 +44,7 @@ data class StartRequest(
     val triggerPayload: JsonObject = JsonObject(emptyMap()),
     val attempt: Int = 1,
     val checkpoint: JsonObject? = null,
+    val mayUnlock: Boolean = false,
 )
 
 /**
@@ -167,6 +168,7 @@ class RunOrchestrator(
             attempt = request.attempt,
             triggerType = request.triggerType,
             startedAtMs = clock.nowMs(),
+            mayUnlock = request.mayUnlock,
         )
         store.create(record)
         requests[runId] = request

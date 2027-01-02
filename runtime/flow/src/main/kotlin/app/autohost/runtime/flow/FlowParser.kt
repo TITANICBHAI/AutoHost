@@ -29,11 +29,14 @@ object FlowParser {
         "takeScreenshot", "notify", "runFlow", "runTask", "repeat", "retry", "log", "setResult", "nextRun",
         "ask", "defineVariables", "waitForNotification",
         "getClipboard", "setVolume", "setRinger", "flashlight", "clearNotifications",
-        "mediaKey", "wait",
+        "mediaKey", "wait", "wakeScreen", "unlockScreen", "lockScreen", "speak", "vibrate",
     )
 
     /** The longest one `wait` step may be: an hour. The run's own time limits still apply. */
     const val MAX_WAIT_MS = 3_600_000L
+
+    /** The longest one `vibrate` step may buzz, the audio capability's own limit. */
+    const val MAX_VIBRATE_MS = 10_000
     val SELECTOR_KEYS: Set<String> = setOf(
         "text", "id", "desc", "class", "package", "index", "enabled", "checked", "selected",
         "focused", "clickable", "visible", "bounds",
@@ -274,6 +277,32 @@ object FlowParser {
         // fell into the selector-shaped `else` below and every `{"hideKeyboard": {}}` was refused as "needs a selector".
         "hideKeyboard" -> {
             reject(body, MODIFIER_KEYS, where)
+            Extras()
+        }
+        // S06-02: the screen itself. Only unlockScreen has an argument: whether to lock again when the run ends.
+        "wakeScreen", "lockScreen" -> {
+            reject(body, MODIFIER_KEYS, where)
+            Extras()
+        }
+        // S06-06: the phone says something or buzzes (device.audio.speak / vibrate).
+        "speak" -> {
+            requireStr(body, "text", where)
+            reject(body, setOf("text") + MODIFIER_KEYS, where)
+            Extras()
+        }
+        "vibrate" -> {
+            if (body["ms"] != null) {
+                requireInt(body, "ms", where, minimum = 1)
+                if (JsonValues.int(body.getValue("ms")) > MAX_VIBRATE_MS) die("$where: ms must be at most $MAX_VIBRATE_MS")
+            }
+            reject(body, setOf("ms") + MODIFIER_KEYS, where)
+            Extras()
+        }
+        "unlockScreen" -> {
+            if (body["lockAgain"] != null && JsonValues.bool(body.getValue("lockAgain")) == null) {
+                die("$where: lockAgain must be a boolean")
+            }
+            reject(body, setOf("lockAgain") + MODIFIER_KEYS, where)
             Extras()
         }
         "waitUntil" -> {

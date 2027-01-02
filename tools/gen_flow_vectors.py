@@ -647,6 +647,51 @@ parse_error_case("parse_error_clear_notifications_needs_an_app", {
     "schema": 1, "steps": [{"clearNotifications": {}}],
 })
 
+# S06-02: the screen itself. unlockScreen never carries a PIN: the app holds it, and locks again unless told not to.
+run_case("screen_wake_unlock_and_lock", {
+    "schema": 1, "steps": [
+        {"wakeScreen": {}},
+        {"unlockScreen": {}},
+        {"unlockScreen": {"lockAgain": False}},
+        {"lockScreen": {}},
+    ],
+}, PRESS_DEVICE)
+
+run_case("unlock_without_a_saved_pin_fails_the_step", {
+    "schema": 1, "steps": [{"unlockScreen": {}}],
+}, {**PRESS_DEVICE,
+    "fail_first": {"device.unlock.open": [{"code": "NEEDS_SETUP", "message": "the phone has a lock and no PIN is saved"}]}})
+
+parse_error_case("parse_error_unlock_lock_again_is_not_a_boolean", {
+    "schema": 1, "steps": [{"unlockScreen": {"lockAgain": "no"}}],
+})
+
+parse_error_case("parse_error_wake_takes_nothing", {
+    "schema": 1, "steps": [{"wakeScreen": {"text": "x"}}],
+})
+
+# S06-06: the phone says something or buzzes.
+run_case("speak_and_vibrate", {
+    "schema": 1, "steps": [
+        {"speak": {"text": "Done"}},
+        {"vibrate": {}},
+        {"vibrate": {"ms": 1500}},
+    ],
+}, PRESS_DEVICE)
+
+run_case("speak_without_a_voice_engine_fails_the_step", {
+    "schema": 1, "steps": [{"speak": {"text": "Done"}}],
+}, {**PRESS_DEVICE,
+    "fail_first": {"device.audio.speak": [{"code": "CAPABILITY_UNAVAILABLE", "message": "no TTS engine available"}]}})
+
+parse_error_case("parse_error_speak_needs_text", {
+    "schema": 1, "steps": [{"speak": {}}],
+})
+
+parse_error_case("parse_error_vibrate_too_long", {
+    "schema": 1, "steps": [{"vibrate": {"ms": 10001}}],
+})
+
 # ---------------------------------------------------------------------------
 # K. media keys (INT-G2): one media button per step. The phone says the key was sent, not that a player reacted.
 # ---------------------------------------------------------------------------

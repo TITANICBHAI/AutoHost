@@ -18,16 +18,25 @@ class AndroidAudio(private val appContext: Context) : AudioProvider.System {
     @Volatile
     var ttsReady = false
 
+    /** Completed when the engine has answered, ready or not. */
+    private val ttsAnswered = kotlinx.coroutines.CompletableDeferred<Unit>()
+
+    override suspend fun awaitSpeechReady() {
+        kotlinx.coroutines.withTimeoutOrNull(SPEECH_START_WAIT_MS) { ttsAnswered.await() }
+    }
+
     /** Called once from AppGraph init: TTS warms up asynchronously and honestly reports readiness. */
     fun initTts(onReady: (Boolean) -> Unit = {}) {
         try {
             tts = android.speech.tts.TextToSpeech(appContext) { status ->
                 ttsReady = status == android.speech.tts.TextToSpeech.SUCCESS
+                ttsAnswered.complete(Unit)
                 onReady(ttsReady)
             }
         } catch (e: Exception) {
             app.autohost.core.common.AhLog.w("audio", "tts init failed: ${e.message}")
             ttsReady = false
+            ttsAnswered.complete(Unit)
         }
     }
 
@@ -181,5 +190,10 @@ class AndroidAudio(private val appContext: Context) : AudioProvider.System {
         "notification" -> AudioManager.STREAM_NOTIFICATION
         "alarm" -> AudioManager.STREAM_ALARM
         else -> AudioManager.STREAM_MUSIC
+    }
+
+    private companion object {
+        /** A cold engine takes a moment; a missing one never answers. */
+        const val SPEECH_START_WAIT_MS = 5_000L
     }
 }

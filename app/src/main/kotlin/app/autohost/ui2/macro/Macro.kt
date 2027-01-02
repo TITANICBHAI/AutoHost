@@ -384,6 +384,24 @@ sealed interface MacroStep {
     /** Hide the on-screen keyboard when it is showing (the phone does it with the Back key; nothing happens when it is hidden). INT-N3b. */
     data class HideKeyboard(val pkg: String) : MacroStep { override val label get() = "Hide the keyboard" }
 
+    /** Read [text] aloud (it can use {name} values) with the phone's speech engine. S06-08. */
+    data class Speak(val text: String) : MacroStep { override val label get() = "Say text out loud" }
+
+    /** Buzz for [seconds], 0.1 to 10, kept the way the person typed it. S06-08. */
+    data class Vibrate(val seconds: String = "0.5") : MacroStep { override val label get() = "Vibrate" }
+
+    /** Turn the screen on; the lock stays as it is. S06-04. */
+    data object WakeScreen : MacroStep { override val label get() = "Wake the screen" }
+
+    /**
+     * Turn the screen on and get past the lock with the PIN saved under "Unlock for timed runs". With [lockAgain] the phone is
+     * locked when the macro ends, if this step is what opened it. Only a start by hand or by a time may (S06-03).
+     */
+    data class UnlockPhone(val lockAgain: Boolean = true) : MacroStep { override val label get() = "Unlock the phone" }
+
+    /** Lock the phone now. S06-04. */
+    data object LockPhone : MacroStep { override val label get() = "Lock the phone" }
+
     /** Put [text] (it can use {name} values) on the phone's clipboard, for a later step or another app to paste. INT-G1. */
     data class CopyToClipboard(val text: String) : MacroStep { override val label get() = "Copy to the clipboard" }
 
@@ -531,38 +549,40 @@ object MacroSteps {
         else -> key
     }
 
-    /** The steps the editor offers, in menu order, each with its starting values. */
-    fun menu(): List<MacroStep> = listOf(
-        MacroStep.OpenApp(""),
-        MacroStep.OpenLink(""),
-        MacroStep.WaitFor("", "", 10),
-        MacroStep.Wait(),
-        MacroStep.WaitNotification(""),
-        MacroStep.Check("", ""),
-        MacroStep.Tap("", ""),
-        MacroStep.LongPress("", ""),
-        MacroStep.TapSpot(""),
-        MacroStep.TypeText("", "", ""),
-        MacroStep.ClearField("", ""),
-        MacroStep.Scroll("", "down"),
-        MacroStep.Swipe(""),
-        MacroStep.ScrollTo("", ""),
-        MacroStep.PressKey("", "back"),
-        MacroStep.HideKeyboard(""),
-        MacroStep.ReadText("", "", ""),
-        MacroStep.CopyToClipboard(""),
-        MacroStep.ReadClipboard(""),
-        MacroStep.ClearNotifications(""),
-        MacroStep.SetVolume(),
-        MacroStep.SetRinger(),
-        MacroStep.Flashlight(),
-        MacroStep.MediaKey(),
-        MacroStep.RunTask("", emptyList(), 60, ""),
-        MacroStep.Finish("DONE", emptyList()),
-        MacroStep.Notify("", ""),
-        MacroStep.Ask("", ""),
-        MacroStep.Log(""),
+    /** The steps the editor offers, under the headings it shows them by, each with its starting values. */
+    fun menuGroups(): List<Pair<String, List<MacroStep>>> = listOf(
+        "Apps and links" to listOf(MacroStep.OpenApp(""), MacroStep.OpenLink("")),
+        "Waiting" to listOf(MacroStep.WaitFor("", "", 10), MacroStep.Wait(), MacroStep.WaitNotification("")),
+        "Touching the screen" to listOf(
+            MacroStep.Tap("", ""),
+            MacroStep.LongPress("", ""),
+            MacroStep.TapSpot(""),
+            MacroStep.TypeText("", "", ""),
+            MacroStep.ClearField("", ""),
+            MacroStep.Scroll("", "down"),
+            MacroStep.Swipe(""),
+            MacroStep.ScrollTo("", ""),
+            MacroStep.PressKey("", "back"),
+            MacroStep.HideKeyboard(""),
+        ),
+        "Reading the screen" to listOf(MacroStep.Check("", ""), MacroStep.ReadText("", "", "")),
+        "Screen lock" to listOf(MacroStep.WakeScreen, MacroStep.UnlockPhone(), MacroStep.LockPhone),
+        "Phone controls" to listOf(
+            MacroStep.CopyToClipboard(""),
+            MacroStep.ReadClipboard(""),
+            MacroStep.ClearNotifications(""),
+            MacroStep.SetVolume(),
+            MacroStep.SetRinger(),
+            MacroStep.Flashlight(),
+            MacroStep.MediaKey(),
+            MacroStep.Vibrate(),
+        ),
+        "Messages and log" to listOf(MacroStep.Notify("", ""), MacroStep.Ask("", ""), MacroStep.Speak(""), MacroStep.Log("")),
+        "Other tasks and results" to listOf(MacroStep.RunTask("", emptyList(), 60, ""), MacroStep.Finish("DONE", emptyList())),
     )
+
+    /** Every step the editor offers, in menu order. */
+    fun menu(): List<MacroStep> = menuGroups().flatMap { it.second }
 
     /** The app a step names, or null when the step does not name one. */
     fun packageOf(step: MacroStep): String? = when (step) {
@@ -586,6 +606,8 @@ object MacroSteps {
         is MacroStep.Notify, is MacroStep.Ask, is MacroStep.Log, is MacroStep.RunTask, is MacroStep.Finish -> null
         is MacroStep.CopyToClipboard, is MacroStep.ReadClipboard, is MacroStep.SetVolume, is MacroStep.SetRinger,
         is MacroStep.Flashlight, is MacroStep.MediaKey, is MacroStep.Wait -> null
+        is MacroStep.WakeScreen, is MacroStep.UnlockPhone, is MacroStep.LockPhone -> null
+        is MacroStep.Speak, is MacroStep.Vibrate -> null
     }
 
     /**
@@ -612,6 +634,8 @@ object MacroSteps {
         is MacroStep.OpenLink, is MacroStep.Notify, is MacroStep.Ask, is MacroStep.Log, is MacroStep.RunTask, is MacroStep.Finish -> step
         is MacroStep.CopyToClipboard, is MacroStep.ReadClipboard, is MacroStep.SetVolume, is MacroStep.SetRinger,
         is MacroStep.Flashlight, is MacroStep.MediaKey, is MacroStep.Wait -> step
+        is MacroStep.WakeScreen, is MacroStep.UnlockPhone, is MacroStep.LockPhone -> step
+        is MacroStep.Speak, is MacroStep.Vibrate -> step
     }
 
     /** What a step's find options are before anyone changes them: a field label matches part of the words, the others all of them. */

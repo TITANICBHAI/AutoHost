@@ -16,8 +16,8 @@ class MacroStepsTargetTest {
         val offering = MacroSteps.menu().filter { MacroSteps.looksForElement(it) }.map { it.label }
         assertEquals(
             listOf(
-                "Wait for text", "Check the screen", "Tap a button", "Press and hold", "Type text", "Clear a field",
-                "Scroll until you see it", "Read text from the screen",
+                "Wait for text", "Tap a button", "Press and hold", "Type text", "Clear a field", "Scroll until you see it",
+                "Check the screen", "Read text from the screen",
             ),
             offering,
         )

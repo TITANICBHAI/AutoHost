@@ -82,6 +82,8 @@ Semantics the vectors pin down:
   (device.audio), clearNotifications {package} (device.notifications list then dismiss, at most MAX_CLEARED).
 - INT-G2: mediaKey {key: play_pause|play|pause|next|previous|stop} presses one media button (device.audio.media_key).
   The phone says the key was sent; it cannot say whether a player reacted.
+- S06-06: speak {text} reads it aloud (device.audio.speak) and vibrate {ms?: 1 to MAX_VIBRATE_MS, default
+  DEFAULT_VIBRATE_MS} buzzes (device.audio.vibrate). A secret is never spoken.
 - INT-M1: wait {duration: milliseconds, 0 to MAX_WAIT_MS} pauses the flow (Exec.sleep), so the next step does not race a
   screen that is still loading. It makes no broker call; the run's own time and idle limits still apply.
 """
@@ -98,10 +100,12 @@ COMMANDS = frozenset({
     "takeScreenshot", "notify", "runFlow", "runTask", "repeat", "retry", "log", "setResult", "nextRun",
     "ask", "defineVariables", "waitForNotification",
     "getClipboard", "setVolume", "setRinger", "flashlight", "clearNotifications",
-    "mediaKey", "wait",
+    "mediaKey", "wait", "wakeScreen", "unlockScreen", "lockScreen", "speak", "vibrate",
 })
 
 MAX_WAIT_MS = 3_600_000
+MAX_VIBRATE_MS = 10_000  # S06-06: the audio capability's own limit
+DEFAULT_VIBRATE_MS = 500
 
 SELECTOR_KEYS = frozenset({
     "text", "id", "desc", "class", "package", "index", "enabled", "checked", "selected",
@@ -474,6 +478,12 @@ def _v_set_ringer(body: dict, step: dict, where: str) -> None:
     _reject(body, {"mode"} | MODIFIER_KEYS, where)
 
 
+def _v_unlock_screen(body: dict, step: dict, where: str) -> None:
+    if "lockAgain" in body and not isinstance(body["lockAgain"], bool):
+        _die(f"{where}: lockAgain must be a boolean")
+    _reject(body, {"lockAgain"} | MODIFIER_KEYS, where)
+
+
 def _v_flashlight(body: dict, step: dict, where: str) -> None:
     if not isinstance(body.get("on"), bool):
         _die(f"{where}: on must be true or false")
@@ -485,6 +495,19 @@ def _v_media_key(body: dict, step: dict, where: str) -> None:
     if body["key"] not in MEDIA_KEYS:
         _die(f"{where}: key must be one of {sorted(MEDIA_KEYS)}")
     _reject(body, {"key"} | MODIFIER_KEYS, where)
+
+
+def _v_speak(body: dict, step: dict, where: str) -> None:
+    _require_str(body, "text", where)
+    _reject(body, {"text"} | MODIFIER_KEYS, where)
+
+
+def _v_vibrate(body: dict, step: dict, where: str) -> None:
+    if body.get("ms") is not None:
+        _require_int(body, "ms", where, minimum=1)
+        if body["ms"] > MAX_VIBRATE_MS:
+            _die(f"{where}: ms must be at most {MAX_VIBRATE_MS}")
+    _reject(body, {"ms"} | MODIFIER_KEYS, where)
 
 
 def _v_wait(body: dict, step: dict, where: str) -> None:
@@ -657,6 +680,11 @@ _VALIDATORS = {
     "clearNotifications": _v_clear_notifications,
     "mediaKey": _v_media_key,
     "wait": _v_wait,
+    "wakeScreen": lambda body, step, where: _reject(body, MODIFIER_KEYS, where),
+    "unlockScreen": _v_unlock_screen,
+    "lockScreen": lambda body, step, where: _reject(body, MODIFIER_KEYS, where),
+    "speak": _v_speak,
+    "vibrate": _v_vibrate,
 }
 
 # Commands whose body IS a selector plus modifiers (the executor splits the two apart).
@@ -1545,6 +1573,31 @@ def _x_flashlight(step: dict, scope: Scope, ex: Exec, state: dict, label: str) -
     _call(ex, "device.audio", "flashlight", {"on": step["body"]["on"]}, label)
 
 
+def _x_wake_screen(step: dict, scope: Scope, ex: Exec, state: dict, label: str) -> None:
+    _call(ex, "device.screen", "wake", {}, label)
+
+
+def _x_unlock_screen(step: dict, scope: Scope, ex: Exec, state: dict, label: str) -> None:
+    _call(ex, "device.unlock", "open", {"lock_again": step["body"].get("lockAgain", True)}, label)
+
+
+def _x_lock_screen(step: dict, scope: Scope, ex: Exec, state: dict, label: str) -> None:
+    if _call(ex, "device.screen", "lock", {}, label).get("locked") is False:
+        raise StepFailure("CAPABILITY_UNAVAILABLE", "the phone did not lock", label=label)
+
+
+def _x_speak(step: dict, scope: Scope, ex: Exec, state: dict, label: str) -> None:
+    """S06-06: the phone answers that it queued the words, not that anyone heard them."""
+    # Queued, so a second speak step waits for the first instead of cutting it off.
+    _call(ex, "device.audio", "speak", {"text": _arg_str(step, "text", scope, label), "queue": True}, label)
+
+
+def _x_vibrate(step: dict, scope: Scope, ex: Exec, state: dict, label: str) -> None:
+    ms = step["body"].get("ms", DEFAULT_VIBRATE_MS)
+    if _call(ex, "device.audio", "vibrate", {"ms": ms}, label).get("vibrated") is False:
+        raise StepFailure("CAPABILITY_UNAVAILABLE", "the phone did not vibrate", label=label)
+
+
 def _x_wait(step: dict, scope: Scope, ex: Exec, state: dict, label: str) -> None:
     ex.sleep(step["body"]["duration"] / 1000.0)
 
@@ -1790,4 +1843,9 @@ _EXECUTORS = {
     "clearNotifications": _x_clear_notifications,
     "mediaKey": _x_media_key,
     "wait": _x_wait,
+    "wakeScreen": _x_wake_screen,
+    "unlockScreen": _x_unlock_screen,
+    "lockScreen": _x_lock_screen,
+    "speak": _x_speak,
+    "vibrate": _x_vibrate,
 }

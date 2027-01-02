@@ -92,7 +92,12 @@
           "flashlight",
           "clearNotifications",
           "mediaKey",
-          "wait"
+          "wait",
+          "wakeScreen",
+          "unlockScreen",
+          "lockScreen",
+          "speak",
+          "vibrate"
         ]
       },
       "description": "Exactly one command per step. Common modifiers inside the command object: optional, label, timeout, when, waitToSettle, retryTapIfNoChange.",

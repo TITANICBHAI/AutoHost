@@ -502,10 +502,60 @@ class MacroCompilerTest {
         )
     }
 
+    @Test fun `lock steps compile to their commands, ask for their grants and open the app only after unlocking`() {
+        val steps = listOf(MacroStep.UnlockPhone(lockAgain = false), MacroStep.Tap(video, "Create"), MacroStep.LockPhone)
+        val c = ok(Macro("Night", "daily", mapOf("time" to "07:30"), steps, pauseSeconds = "0", openFirst = true))
+
+        val doc = FlowParser.parse(c.flowJson)
+        assertEquals(listOf("unlockScreen", "launchApp", "tapOn", "lockScreen"), doc.steps.map { it.command })
+        assertEquals("false", flowStep(c, 0, "unlockScreen")["lockAgain"]!!.jsonPrimitive.content)
+        val manifest = AhJson.json.decodeFromString(TaskManifest.serializer(), c.taskJson)
+        assertEquals(
+            listOf("device.app.launch", "device.ui.observe", "device.ui.act", "device.screen.control", "device.unlock"),
+            manifest.needs.capabilities.map { it.id },
+        )
+    }
+
+    @Test fun `say and vibrate compile to their commands and ask only for the sound permission`() {
+        val macro = macroOf(MacroStep.Speak("Time to stop"), MacroStep.Vibrate("1.5")).copy(pauseSeconds = "0")
+
+        val c = ok(macro)
+
+        val doc = FlowParser.parse(c.flowJson)
+        assertEquals(listOf("speak", "vibrate"), doc.steps.map { it.command })
+        assertEquals("Time to stop", flowStep(c, 0, "speak")["text"]!!.jsonPrimitive.content)
+        assertEquals("1500", flowStep(c, 1, "vibrate")["ms"]!!.jsonPrimitive.content)
+        assertEquals(listOf("device.audio"), grants(c).map { it.id })
+    }
+
+    @Test fun `say needs words and vibrate a sensible time`() {
+        val macro = macroOf(MacroStep.Speak("  "), MacroStep.Vibrate("11"))
+
+        val problems = (MacroCompiler.compile(macro, 1) as MacroResult.Invalid).problems
+
+        assertEquals(2, problems.size)
+        assertTrue(problems[0], problems[0].contains("needs the words to say"))
+        assertTrue(problems[1], problems[1].contains("between 0.1 and 10 seconds"))
+    }
+
+    @Test fun `an unlock step is refused for a start that is not a time`() {
+        val macro = macroOf(MacroStep.WakeScreen, MacroStep.UnlockPhone())
+
+        val problems = (MacroCompiler.compile(macro, 1) as MacroResult.Invalid).problems
+
+        assertEquals(1, problems.size)
+        assertTrue(problems.single(), problems.single().startsWith("Step 2 (Unlock the phone) only works"))
+        ok(macro.copy(whenId = "delay", whenValues = mapOf("seconds" to "60")))
+    }
+
     @Test fun `the step menu offers every kind of step once and a new step can start with the last app`() {
         val menu = MacroSteps.menu()
-        assertEquals(29, menu.map { it.javaClass }.toSet().size)
+        assertEquals(34, menu.map { it.javaClass }.toSet().size)
         assertEquals(menu.size, menu.map { it.label }.toSet().size)
+        // a heading that reads like a step would be two things to tap with one name
+        val headings = MacroSteps.menuGroups().map { it.first }
+        assertEquals(headings.size, headings.toSet().size)
+        assertTrue(headings.none { heading -> menu.any { it.label == heading } })
         listOf(
             MacroStep.LongPress("", ""), MacroStep.ScrollTo("", ""), MacroStep.ClearField("", ""), MacroStep.Check("", ""),
             MacroStep.HideKeyboard(""), MacroStep.WaitNotification(""), MacroStep.ClearNotifications(""),

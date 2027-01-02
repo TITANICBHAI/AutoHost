@@ -59,6 +59,10 @@ object MacroCompiler {
     private const val MAX_WAIT_STEP_MS = 3_600_000L
     private const val MAX_PAUSE_MS = 60_000L
 
+    /** The audio capability's own limits for one step (S06-08). */
+    private const val MAX_SPEECH_CHARS = 4_000
+    private const val MAX_VIBRATE_STEP_MS = 10_000L
+
     /** The task manifest allows 1 to 1440 minutes (schemas/task.schema.json). */
     private const val MAX_TIMEOUT_MINUTES = 1440
 
@@ -237,6 +241,12 @@ object MacroCompiler {
                     checkFind(n, step, step.text, step.find, problems)
                 }
                 is MacroStep.HideKeyboard -> if (!PACKAGE.matches(step.pkg)) problems += "$n needs an app: choose one from the list."
+                // S06-04: waking and locking need nothing filled in. The host refuses to unlock for other starts (S06-03),
+                // so say it now instead of letting the macro fail when it runs.
+                is MacroStep.WakeScreen, is MacroStep.LockPhone -> Unit
+                is MacroStep.UnlockPhone -> if (kind != null && !kind.source.startsWith("time.")) {
+                    problems += "$n only works for a macro that runs at a time or after a delay. Change when it runs, or remove the step."
+                }
                 // INT-G1: the phone controls.
                 is MacroStep.CopyToClipboard -> {
                     if (step.text.isEmpty()) problems += "$n needs the text to copy."
@@ -258,6 +268,15 @@ object MacroCompiler {
                 }
                 is MacroStep.SetRinger -> if (step.mode !in MacroSteps.RINGER_MODES) problems += "$n needs a mode."
                 is MacroStep.Flashlight -> Unit
+                is MacroStep.Speak -> {
+                    if (step.text.isBlank()) problems += "$n needs the words to say."
+                    if (step.text.length > MAX_SPEECH_CHARS) problems += "$n: keep the words to $MAX_SPEECH_CHARS characters or fewer."
+                    checkText(n, step.text, known, problems)
+                }
+                is MacroStep.Vibrate -> {
+                    val ms = MacroSteps.millisOf(step.seconds)
+                    if (ms == null || ms !in 100..MAX_VIBRATE_STEP_MS) problems += "$n: vibrate for between 0.1 and 10 seconds."
+                }
                 is MacroStep.MediaKey -> if (step.key !in MacroSteps.MEDIA_KEYS) problems += "$n needs a button."
                 // INT-M1: the gestures.
                 is MacroStep.Swipe -> {
@@ -447,12 +466,14 @@ object MacroCompiler {
         macro.inputs.forEach { known += it.name.trim() }
         putJsonArray("steps") {
             val between = pauseMs(macro)
-            openedFirst(macro)?.let { pkg ->
-                add(step(MacroStep.OpenApp(pkg), known))
-                if (needsSettle(macro)) add(waitStep(OPEN_SETTLE_MS))
-            }
+            val first = openedFirst(macro)
+            val openAt = openIndex(macro.steps)
             macro.steps.forEachIndexed { i, s ->
                 if (between > 0 && pauseBefore(macro.steps, i)) add(waitStep(between))
+                if (first != null && i == openAt) {
+                    add(step(MacroStep.OpenApp(first), known))
+                    if (needsSettle(macro)) add(waitStep(OPEN_SETTLE_MS))
+                }
                 add(step(s, known))
                 if (s is MacroStep.RunTask && s.into.isNotBlank()) known += s.into.trim()
                 if (s is MacroStep.ReadText) known += s.into.trim()
@@ -466,6 +487,14 @@ object MacroCompiler {
         i > 0 && steps[i] !is MacroStep.Wait && steps[i - 1] !is MacroStep.Wait
 
     private fun pauseMs(macro: Macro): Long = MacroSteps.millisOf(macro.pauseSeconds) ?: 0L
+
+    // S06-04: an app cannot be brought up over the lock, so "open the app first" comes after the last step that wakes or
+    // unlocks the phone before anything touches the screen.
+    private fun openIndex(steps: List<MacroStep>): Int {
+        val screenStep = steps.indexOfFirst { MacroSteps.appToOpenFirst(listOf(it)) != null }
+        return steps.take(screenStep.coerceAtLeast(0))
+            .indexOfLast { it is MacroStep.WakeScreen || it is MacroStep.UnlockPhone } + 1
+    }
 
     private fun waitStep(ms: Long): JsonObject = buildJsonObject { putJsonObject("wait") { put("duration", ms) } }
 
@@ -623,6 +652,9 @@ object MacroCompiler {
             putJsonObject(if (s.absent) "assertNotVisible" else "assertVisible") { putFind(s.text, s.find) }
         }
         is MacroStep.HideKeyboard -> buildJsonObject { putJsonObject("hideKeyboard") { } }
+        is MacroStep.WakeScreen -> buildJsonObject { putJsonObject("wakeScreen") { } }
+        is MacroStep.UnlockPhone -> buildJsonObject { putJsonObject("unlockScreen") { put("lockAgain", s.lockAgain) } }
+        is MacroStep.LockPhone -> buildJsonObject { putJsonObject("lockScreen") { } }
         // INT-G1. setClipboard writes through the system clipboard (it always works); getClipboard reads through the AutoHost
         // keyboard, the one reader Android allows while another app is in front. The volume is a percentage of the stream's range.
         is MacroStep.CopyToClipboard -> buildJsonObject { putJsonObject("setClipboard") { put("text", expand(s.text, known)) } }
@@ -631,6 +663,10 @@ object MacroCompiler {
         is MacroStep.SetRinger -> buildJsonObject { putJsonObject("setRinger") { put("mode", s.mode) } }
         is MacroStep.Flashlight -> buildJsonObject { putJsonObject("flashlight") { put("on", s.on) } }
         is MacroStep.MediaKey -> buildJsonObject { putJsonObject("mediaKey") { put("key", s.key) } }
+        is MacroStep.Speak -> buildJsonObject { putJsonObject("speak") { put("text", expand(s.text, known)) } }
+        is MacroStep.Vibrate -> buildJsonObject {
+            putJsonObject("vibrate") { put("ms", requireNotNull(MacroSteps.millisOf(s.seconds))) } // checked by validate
+        }
         is MacroStep.ClearNotifications -> buildJsonObject { putJsonObject("clearNotifications") { put("package", s.pkg.trim()) } }
         // INT-M1. The points are written as shares of the screen, so the macro lands on the same place on any phone and after
         // the phone is turned. A spot is a swipe from a point to itself; a double tap is two of them, one after the other.
@@ -682,6 +718,8 @@ object MacroCompiler {
         var clipboardWrite = false // INT-G1: the phone controls, each a capability of its own with nothing to scope
         var clipboardRead = false
         var audio = false
+        var screenControl = false // S06-04: wake and lock
+        var unlock = false
         // The phone side refuses swipe gestures without allow_coordinates and every key except Back without allow_global
         // (CallContext.scopeFlag reads an absent flag as false for a grant that lists packages), and the flow runtime
         // scrolls with swipes. Without these flags a Scroll or a Home/Enter step failed on a phone. Asked for only when used.
@@ -714,6 +752,7 @@ object MacroCompiler {
                 is MacroStep.CopyToClipboard -> clipboardWrite = true
                 is MacroStep.ReadClipboard -> clipboardRead = true
                 is MacroStep.SetVolume, is MacroStep.SetRinger, is MacroStep.Flashlight, is MacroStep.MediaKey -> audio = true
+                is MacroStep.Speak, is MacroStep.Vibrate -> audio = true
                 is MacroStep.ClearNotifications -> watched += it.pkg.trim() // the notifications grant lists the apps it may see
                 is MacroStep.Swipe -> {
                     ui += it.pkg.trim()
@@ -754,6 +793,8 @@ object MacroCompiler {
                     waitTotal += it.waitSeconds
                 }
                 is MacroStep.Finish -> Unit
+                is MacroStep.WakeScreen, is MacroStep.LockPhone -> screenControl = true
+                is MacroStep.UnlockPhone -> unlock = true
             }
         }
         openedFirst(macro)?.let { launch += it.trim() }
@@ -804,6 +845,8 @@ object MacroCompiler {
                     if (clipboardWrite) add(buildJsonObject { put("id", "device.clipboard"); put("scope", buildJsonObject { }) })
                     if (clipboardRead) add(buildJsonObject { put("id", "device.ime"); put("scope", buildJsonObject { }) })
                     if (audio) add(buildJsonObject { put("id", "device.audio"); put("scope", buildJsonObject { }) })
+                    if (screenControl) add(buildJsonObject { put("id", "device.screen.control"); put("scope", buildJsonObject { }) })
+                    if (unlock) add(buildJsonObject { put("id", "device.unlock"); put("scope", buildJsonObject { }) })
                 }
                 putJsonArray("optional") { }
                 putJsonArray("apps") { (launch + ui + see + links + watched).forEach { add(buildJsonObject { put("package", it) }) } }

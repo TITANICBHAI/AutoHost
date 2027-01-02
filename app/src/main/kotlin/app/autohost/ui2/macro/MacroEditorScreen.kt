@@ -246,16 +246,24 @@ fun MacroEditorScreen(graph: AppGraph, devRoot: File?, onDone: (taskId: String?)
         Box {
             OutlinedButton(onClick = { stepMenu = true }) { Text("+ Add step") }
             DropdownMenu(expanded = stepMenu, onDismissRequest = { stepMenu = false }) {
-                MacroSteps.menu().forEach { s ->
-                    DropdownMenuItem(
-                        text = { Text(s.label) },
-                        onClick = {
-                            // A new step starts with the app the last step used, so the person types it once.
-                            val pkg = MacroSteps.lastPackage(steps)
-                            steps.add(if (pkg.isNotBlank()) MacroSteps.withPackage(s, pkg) else s)
-                            stepMenu = false
-                        },
+                MacroSteps.menuGroups().forEach { (heading, offered) ->
+                    Text(
+                        heading,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.primary,
                     )
+                    offered.forEach { s ->
+                        DropdownMenuItem(
+                            text = { Text(s.label) },
+                            onClick = {
+                                // A new step starts with the app the last step used, so the person types it once.
+                                val pkg = MacroSteps.lastPackage(steps)
+                                steps.add(if (pkg.isNotBlank()) MacroSteps.withPackage(s, pkg) else s)
+                                stepMenu = false
+                            },
+                        )
+                    }
                 }
             }
         }
@@ -513,6 +521,39 @@ private fun StepFields(
             app(step.pkg) { onChange(step.copy(pkg = it)) }
             Text("Does nothing when the keyboard is already hidden.", style = MaterialTheme.typography.bodySmall)
         }
+        is MacroStep.Speak -> {
+            field("What to say", step.text) { onChange(step.copy(text = it)) }
+            Text(
+                "Your phone's speech engine says it, at the media volume. Use {name} to say a value an earlier step kept. " +
+                    "The next step starts while it is still speaking.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+        is MacroStep.Vibrate -> {
+            field("Vibrate for (seconds)", step.seconds) { onChange(step.copy(seconds = it)) }
+            Text("From 0.1 to 10 seconds.", style = MaterialTheme.typography.bodySmall)
+        }
+        // S06-04: the lock. None of these names an app.
+        is MacroStep.WakeScreen -> Text(
+            "Turns the screen on. The lock stays as it is.",
+            style = MaterialTheme.typography.bodySmall,
+        )
+        is MacroStep.UnlockPhone -> {
+            Text(
+                "Turns the screen on and gets past the lock. If your phone has a PIN, save it first under Settings, " +
+                    "Unlock for timed runs. Works when the macro runs at a time, after a delay, or when you press Run.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Toggle("Lock again when the macro ends", step.lockAgain) { onChange(step.copy(lockAgain = it)) }
+            Text(
+                "A phone that was already open is left open. Anyone who can change or run this macro can open your phone with it.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+        is MacroStep.LockPhone -> Text(
+            "Locks the phone now. Needs AutoHost switched on under Accessibility.",
+            style = MaterialTheme.typography.bodySmall,
+        )
         // INT-G1: the phone controls.
         is MacroStep.CopyToClipboard -> {
             field("Text to copy", step.text) { onChange(step.copy(text = it)) }

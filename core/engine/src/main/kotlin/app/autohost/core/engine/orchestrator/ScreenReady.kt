@@ -64,11 +64,22 @@ class ScreenReady(private val port: ScreenPort, private val saved: UnlockPin) {
     private var opened = false
 
     suspend fun open(): Result = mutex.withLock {
+        val wasLocked = port.locked()
         port.wake()
-        val result = unlock()
-        if (result == Result.Ready) holders += 1 else if (holders == 0) port.rest(lockAgain = false)
-        result
+        var ready = false
+        try {
+            val result = unlock()
+            ready = result == Result.Ready
+            if (ready) holders += 1
+            result
+        } finally {
+            // Also when the call is cancelled half way: nothing stays held on, and a phone this opened is locked again.
+            if (!ready && holders == 0) port.rest(lockAgain = wasLocked && !port.locked())
+        }
     }
+
+    /** The person asked for the phone to stay open: the last [close] lets the screen go without locking it. */
+    suspend fun keepUnlocked() = mutex.withLock { opened = false }
 
     suspend fun close() = mutex.withLock {
         if (holders == 0) return@withLock

@@ -45,7 +45,7 @@ class SimError(Exception):
         self.reason = reason  # a reason code from schemas/errors.json (INT-L1: the model failures carry one)
 
 
-_CAPABILITIES = ["device.ui", "device.app", "device.screenshot", "device.screen", "device.ime", "net.http",
+_CAPABILITIES = ["device.ui", "device.app", "device.screenshot", "device.screen", "device.unlock", "device.ime", "net.http",
                  "notify.post", "ui.prompt", "store", "state", "files.private", "system",
                  "device.notifications", "device.clipboard", "device.intent", "device.events"]
 
@@ -1137,6 +1137,7 @@ class FakeDevice:
         handlers: dict[str, Callable] = {
             "device.ui": self._device_ui, "device.app": self._device_app,
             "device.screenshot": self._device_screenshot, "device.screen": self._device_screen,
+            "device.unlock": self._device_unlock,
             "device.ime": self._device_ime, "net.http": self._net_http, "notify.post": self._notify_post,
             "ui.prompt": self._ui_prompt, "store": self._store, "state": self._state,
             "files.private": self._files_private, "system": self._system,
@@ -1287,6 +1288,15 @@ class FakeDevice:
         path = f"/sim/evidence/shot_{len(self.screenshots)}.png"
         self.screenshots.append({"path": path, "screen": self.current, "tag": a.get("tag")})
         return {"path": path, "width": 1080, "height": 2400, "provider": "sim"}
+
+    def _device_unlock(self, method: str, a: dict) -> Any:
+        if method != "open":
+            raise SimError("INVALID_ARGS", f"unknown device.unlock method '{method}'")
+        # The simulator has no saved PIN: a secure lock stays shut, as on a phone without one.
+        if self.keyguard_secured:
+            raise SimError("NEEDS_SETUP", "the phone has a lock and no PIN is saved")
+        self.screen_on = True
+        return {"unlocked": True}
 
     def _device_screen(self, method: str, a: dict) -> Any:
         if method == "is_on":
