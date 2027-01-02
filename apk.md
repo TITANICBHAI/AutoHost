@@ -1,5 +1,10 @@
-# APK build - run 384 - branch work/s07-owner-fixes - commit f0db6c4
+# APK build - run 386 - branch main - commit 2697248
 
-## Verdict: BUILT - app-core-py-debug.apk is 103M
+## Verdict: FAILED - the debug APK did not build (build step: cancelled)
 
-sha256 36c77873e6ab0f59382d6d9ad7d7f411648579972b401bb3a7a877c261ca4ee4
+### Kotlin compile errors
+
+### What went wrong
+
+### Last lines of the log
+Starting a Gradle Daemon (subsequent builds will be faster)
