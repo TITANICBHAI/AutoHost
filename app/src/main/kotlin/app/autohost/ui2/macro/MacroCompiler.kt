@@ -1,5 +1,6 @@
 package app.autohost.ui2.macro
 
+import app.autohost.schedule.RepeatTimes
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -410,18 +411,25 @@ object MacroCompiler {
                     out += "${p.label} must be a number from 1 to 100."
                 }
                 ParamKind.TEXT -> Unit
+                ParamKind.REPEAT_MODE -> if (v != RepeatTimes.DAILY && v != RepeatTimes.NONSTOP) {
+                    out += "Choose how it repeats."
+                }
             }
         }
         if (kind.source == REPEAT_SOURCE && out.isEmpty()) {
             val every = repeatMinutes(values)
             if (every == 0L) out += "Say how often: hours, minutes or both."
             if (every > MAX_REPEAT_MINUTES) out += "Repeating can wait one week (168 hours) at most."
+            if (every >= MINUTES_IN_A_DAY && values["mode"]?.trim() != RepeatTimes.NONSTOP) {
+                out += "Starting again every day needs a gap under 24 hours. For longer gaps choose Keep counting."
+            }
         }
         return out
     }
 
     private const val REPEAT_SOURCE = "time.interval"
     private const val MAX_REPEAT_MINUTES = 7L * 24 * 60
+    private const val MINUTES_IN_A_DAY = 24L * 60
 
     private fun repeatMinutes(values: Map<String, String>): Long {
         fun number(key: String) = values[key]?.trim()?.toIntOrNull()?.toLong() ?: 0L
@@ -471,7 +479,12 @@ object MacroCompiler {
     private fun rulesFor(kind: WhenKind, values: Map<String, String>): List<TriggerRuleSpec> {
         // two boxes on the screen, one number in the rule
         if (kind.source == REPEAT_SOURCE) {
-            return listOf(ruleSpec(kind.source, buildJsonObject { put("minutes", repeatMinutes(values).toInt()) }))
+            val body = buildJsonObject {
+                put("minutes", repeatMinutes(values).toInt())
+                put("start", values["start"]?.trim().orEmpty())
+                put("mode", if (values["mode"]?.trim() == RepeatTimes.NONSTOP) RepeatTimes.NONSTOP else RepeatTimes.DAILY)
+            }
+            return listOf(ruleSpec(kind.source, body))
         }
         val many = kind.params.firstOrNull { it.kind == ParamKind.TIMES }
             ?: return listOf(ruleSpec(kind.source, params(kind, values)))

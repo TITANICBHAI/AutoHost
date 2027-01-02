@@ -18,6 +18,9 @@ enum class ParamKind {
 
     /** A battery level from 1 to 100. */
     PERCENT,
+
+    /** How "Repeat every" goes on after midnight: one of [app.autohost.schedule.RepeatTimes.DAILY] and `NONSTOP`. */
+    REPEAT_MODE,
 }
 
 data class WhenParam(val key: String, val label: String, val kind: ParamKind, val required: Boolean = true, val hint: String = "")
@@ -67,8 +70,10 @@ object WhenKinds {
         WhenKind(
             "repeat", "Repeat every few hours or minutes", "time.interval",
             listOf(
-                WhenParam("hours", "Every so many hours", ParamKind.NUMBER, required = false, hint = "2"),
+                WhenParam("start", "Start at (24 h)", ParamKind.TIME, hint = "05:00"),
+                WhenParam("hours", "Every so many hours", ParamKind.NUMBER, required = false, hint = "5"),
                 WhenParam("minutes", "and so many minutes", ParamKind.NUMBER, required = false, hint = "30"),
+                WhenParam("mode", "After the last time of the day", ParamKind.REPEAT_MODE, required = false),
             ),
         ),
         WhenKind("charger_on", "Charger plugged in", "power.connected"),

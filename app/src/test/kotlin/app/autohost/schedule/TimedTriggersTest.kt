@@ -6,7 +6,10 @@ import app.autohost.core.engine.schedule.ScheduleEngine
 import app.autohost.core.model.TriggerRule
 import java.time.Instant
 import java.util.TimeZone
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class TimedTriggersTest {
@@ -75,6 +78,75 @@ class TimedTriggersTest {
     fun `given a repeating rule when it is switched back on then it counts from that moment`() {
         val repeat = delayRule.copy(source = "time.interval", paramsJson = """{"minutes":5}""", enabled = false)
         assertEquals(3_000_000L, TimedTriggers.switched(repeat, on = true, nowMs = 3_000_000).createdAt)
+    }
+
+    // "Repeat every" with a start time: every 5 hours from 05:00, on a UTC phone.
+
+    private fun at(text: String) = Instant.parse("2026-03-$text:00Z").toEpochMilli()
+
+    private fun fromFive(daily: Boolean, savedAt: Long, nowMs: Long, n: Int): List<Long> = ScheduleEngine(FakeClock()).nextFires(
+        TimedTriggers.repeatFrom("trig-r4", "t", 300, "05:00", daily, startedAtMs = savedAt, nowMs = nowMs, zone = "UTC"),
+        nowMs,
+        n = n,
+    )
+
+    @Test
+    fun `given a repeat that starts again each day then nothing runs at 1am and the next day begins at the start time`() {
+        assertEquals(
+            listOf(at("01T05:00"), at("01T10:00"), at("01T15:00"), at("01T20:00"), at("02T05:00"), at("02T10:00")),
+            fromFive(daily = true, savedAt = at("01T00:00"), nowMs = at("01T00:00"), n = 6),
+        )
+    }
+
+    @Test
+    fun `given a repeat that keeps counting then 1am is followed by 6am`() {
+        assertEquals(
+            listOf(at("01T10:00"), at("01T15:00"), at("01T20:00"), at("02T01:00"), at("02T06:00")),
+            fromFive(daily = false, savedAt = at("01T00:00"), nowMs = at("01T05:00"), n = 5),
+        )
+    }
+
+    @Test
+    fun `given a repeat that keeps counting when saved before its start then the first run is the start time`() {
+        assertEquals(listOf(at("01T05:00")), fromFive(daily = false, savedAt = at("01T03:00"), nowMs = at("01T03:00"), n = 1))
+    }
+
+    @Test
+    fun `given a repeat saved after its start then it joins at the next time of the sequence`() {
+        val saved = at("01T15:30")
+        assertEquals(listOf(at("01T20:00"), at("02T05:00")), fromFive(daily = true, savedAt = saved, nowMs = saved, n = 2))
+        assertEquals(listOf(at("01T20:00"), at("02T01:00")), fromFive(daily = false, savedAt = saved, nowMs = saved, n = 2))
+    }
+
+    private fun stored(params: String) = TimedTriggers.intervalOf(
+        "trig-r5", "t", Json.parseToJsonElement(params).jsonObject, startedAtMs = 1_000_000, nowMs = 1_000_000, zone = "UTC",
+    )
+
+    @Test
+    fun `given a stored repeat then its start and mode are read and an old one without a start is unchanged`() {
+        assertEquals(TimedTriggers.repeatOf("trig-r5", "t", 5, startedAtMs = 1_000_000), stored("""{"minutes":5}"""))
+        assertEquals(listOf("05:00", "17:00"), stored("""{"minutes":720,"start":"05:00","mode":"daily"}""")!!.times)
+        assertEquals("interval", stored("""{"minutes":720,"start":"00:00","mode":"nonstop"}""")!!.type)
+        assertNull(stored("""{"minutes":0,"start":"05:00"}"""))
+        assertNull(stored("{}"))
+    }
+
+    @Test
+    fun `given what is typed then the editor names the times that will run`() {
+        assertEquals(
+            "Runs at 05:00, 10:00, 15:00, 20:00, then 05:00 again the next day.",
+            RepeatTimes.preview("05:00", 300, daily = true),
+        )
+        assertEquals(
+            "Runs at 05:00, 10:00, 15:00, 20:00, 01:00, 06:00, and keeps counting.",
+            RepeatTimes.preview("05:00", 300, daily = false),
+        )
+        assertEquals(
+            "Runs at 00:00, 01:00, 02:00, 03:00, 04:00, 05:00 ... 23:00, then 00:00 again the next day.",
+            RepeatTimes.preview("00:00", 60, daily = true),
+        )
+        assertEquals("", RepeatTimes.preview("5", 300, daily = true))
+        assertEquals("", RepeatTimes.preview("05:00", 0, daily = false))
     }
 
     @Test

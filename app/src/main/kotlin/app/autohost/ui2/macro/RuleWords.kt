@@ -1,6 +1,7 @@
 package app.autohost.ui2.macro
 
 import app.autohost.core.common.AhJson
+import app.autohost.schedule.RepeatTimes
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -21,10 +22,13 @@ object RuleWords {
         val days = (params?.get("days") as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content?.toIntOrNull() }
         val level = (params?.get("percent") as? JsonPrimitive)?.content
         val every = (params?.get("minutes") as? JsonPrimitive)?.content?.toIntOrNull()
+        val start = (params?.get("start") as? JsonPrimitive)?.content
+        val nonstop = (params?.get("mode") as? JsonPrimitive)?.content == RepeatTimes.NONSTOP
         val detail = when {
             every != null -> listOfNotNull(
                 (every / 60).takeIf { it > 0 }?.let { "$it h" },
                 (every % 60).takeIf { it > 0 }?.let { "$it min" },
+                start?.let { "from $it, " + if (nonstop) "keeps counting" else "starts again each day" },
             ).joinToString(" ")
             days != null -> listOfNotNull(Weekdays.words(days), said).joinToString(" at ")
             level != null -> "$level%"

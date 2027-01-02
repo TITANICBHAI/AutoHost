@@ -104,16 +104,29 @@ class MacroCompilerTest {
 
     @Test fun `repeating is stored as one number of minutes and said back in hours`() {
         fun of(values: Map<String, String>) = Macro("One", "repeat", values, listOf(MacroStep.Log("x")))
-        val both = ok(of(mapOf("hours" to "2", "minutes" to "30")))
+        val both = ok(of(mapOf("start" to "05:00", "hours" to "2", "minutes" to "30")))
         assertEquals("time.interval", both.rule.source)
-        assertEquals("""{"minutes":150}""", both.rule.params.toString())
-        assertEquals("Repeat every few hours or minutes: 2 h 30 min", RuleWords.of("time.interval", both.rule.params.toString()))
-        assertEquals("180", ok(of(mapOf("hours" to "3"))).rule.params["minutes"].toString())
-        assertEquals("45", ok(of(mapOf("minutes" to "45"))).rule.params["minutes"].toString())
+        assertEquals("""{"minutes":150,"start":"05:00","mode":"daily"}""", both.rule.params.toString())
+        assertEquals(
+            "Repeat every few hours or minutes: 2 h 30 min from 05:00, starts again each day",
+            RuleWords.of("time.interval", both.rule.params.toString()),
+        )
+        val through = ok(of(mapOf("start" to "05:00", "hours" to "30", "mode" to "nonstop")))
+        assertEquals("""{"minutes":1800,"start":"05:00","mode":"nonstop"}""", through.rule.params.toString())
+        assertEquals(
+            "Repeat every few hours or minutes: 30 h from 05:00, keeps counting",
+            RuleWords.of("time.interval", through.rule.params.toString()),
+        )
+        assertEquals("180", ok(of(mapOf("start" to "05:00", "hours" to "3"))).rule.params["minutes"].toString())
+        assertEquals("45", ok(of(mapOf("start" to "05:00", "minutes" to "45"))).rule.params["minutes"].toString())
         fun problems(values: Map<String, String>) = (MacroCompiler.compile(of(values), 1) as MacroResult.Invalid).problems
-        assertTrue(problems(emptyMap()).any { it.contains("how often") })
-        assertTrue(problems(mapOf("hours" to "200")).any { it.contains("one week") })
-        assertTrue(problems(mapOf("minutes" to "0")).any { it.contains("1 or more") })
+        val at = "start" to "05:00"
+        assertTrue(problems(mapOf(at)).any { it.contains("how often") })
+        assertTrue(problems(mapOf("hours" to "3")).any { it.contains("is required") })
+        assertTrue(problems(mapOf(at, "hours" to "200")).any { it.contains("one week") })
+        assertTrue(problems(mapOf(at, "minutes" to "0")).any { it.contains("1 or more") })
+        assertTrue(problems(mapOf(at, "hours" to "24")).any { it.contains("under 24 hours") })
+        assertTrue(problems(mapOf(at, "hours" to "3", "mode" to "sometimes")).any { it.contains("how it repeats") })
     }
 
     @Test fun `every when kind compiles to a source the trigger schema knows`() {
@@ -172,6 +185,7 @@ class MacroCompilerTest {
                     ParamKind.PACKAGE -> "com.example.app"
                     ParamKind.DAYS -> "1,5"
                     ParamKind.PERCENT -> "80"
+                    ParamKind.REPEAT_MODE -> "nonstop"
                     else -> "word"
                 }
             }

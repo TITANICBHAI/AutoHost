@@ -163,6 +163,15 @@ fun MacroEditorScreen(graph: AppGraph, devRoot: File?, onDone: (taskId: String?)
                 ) { whenValues[p.key] = it }
             } else if (p.kind == ParamKind.DAYS) {
                 DayPicker(whenValues[p.key].orEmpty()) { whenValues[p.key] = it }
+            } else if (p.kind == ParamKind.REPEAT_MODE) {
+                val hours = whenValues["hours"]?.trim()?.toIntOrNull() ?: 0
+                val minutes = whenValues["minutes"]?.trim()?.toIntOrNull() ?: 0
+                RepeatModePicker(
+                    label = p.label,
+                    mode = whenValues[p.key].orEmpty(),
+                    start = whenValues["start"]?.trim().orEmpty(),
+                    gapMinutes = hours * 60 + minutes,
+                ) { whenValues[p.key] = it }
             } else {
                 OutlinedTextField(
                     value = whenValues[p.key].orEmpty(), onValueChange = { whenValues[p.key] = it },
