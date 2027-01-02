@@ -1,4 +1,4 @@
-# CI digest - run 232 - branch work/s07-owner-fixes - commit 7fa0cac
+# CI digest - run 233 - branch work/s07-owner-fixes - commit f0db6c4
 tests step outcome: success
 
 ## Verdict: GREEN - 2928 tests ran, 0 failed, 0 Kotlin compile errors, 0 failed Gradle tasks, 4 modules with no results
@@ -40,7 +40,7 @@ tests step outcome: success
 - runtime/js: 41 / 0 / 0
 
 ## Where the time went (finished tasks only; a task stopped by the timeout leaves no timings)
-- app: 104 s of test time
+- app: 102 s of test time
 - core/llm: 32 s of test time
 - capabilities/browser: 20 s of test time
 - capabilities/shell: 3 s of test time
@@ -51,7 +51,7 @@ tests step outcome: success
 - slowest: 11.4 s ScreenshotsTest.the key screens of a returning person on a phone sized screen are photographed [app]
 - slowest: 10.1 s CdpBrowserProviderTest.navigate forwards through the shell then evaluates the page [capabilities/browser]
 - slowest: 10.0 s CdpBrowserProviderTest.close removes the forward [capabilities/browser]
-- slowest: 6.6 s ScreenSizeTest.turned on its side the two swap [app]
+- slowest: 5.4 s ScreenSizeTest.turned on its side the two swap [app]
 - slowest: 3.0 s UnlockProviderTest.a lock that does not open says why [app]
 
 ## Calls an older phone's Android does not have (lint NewApi)
