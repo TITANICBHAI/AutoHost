@@ -1,4 +1,4 @@
-# CI digest - run 236 - branch work/s07-owner-fixes - commit 4231193
+# CI digest - run 238 - branch work/s07-owner-fixes - commit 8b2e895
 tests step outcome: success
 
 ## Verdict: GREEN - 2936 tests ran, 0 failed, 0 Kotlin compile errors, 0 failed Gradle tasks, 4 modules with no results
@@ -40,19 +40,19 @@ tests step outcome: success
 - runtime/js: 41 / 0 / 0
 
 ## Where the time went (finished tasks only; a task stopped by the timeout leaves no timings)
-- app: 101 s of test time
+- app: 85 s of test time
 - core/llm: 32 s of test time
 - capabilities/browser: 20 s of test time
 - capabilities/shell: 3 s of test time
 - capabilities/notifications: 3 s of test time
 - slowest: 30.0 s HttpUrlConnectionEngineTest.given a hung server when the call is cancelled then it returns within about a second [core/llm]
-- slowest: 18.7 s ScreenshotsTest.the key screens on a small screen with large system text are photographed [app]
-- slowest: 11.3 s AddTaskDialogJourneyTest.Add a task opens a pop-up with three ways to add one and Close shuts it [app]
+- slowest: 19.1 s ScreenshotsTest.the key screens on a small screen with large system text are photographed [app]
+- slowest: 10.9 s ScreenshotsTest.the key screens of a returning person on a phone sized screen are photographed [app]
 - slowest: 10.1 s CdpBrowserProviderTest.navigate forwards through the shell then evaluates the page [capabilities/browser]
 - slowest: 10.0 s CdpBrowserProviderTest.close removes the forward [capabilities/browser]
-- slowest: 9.4 s ScreenshotsTest.the key screens of a returning person on a phone sized screen are photographed [app]
-- slowest: 9.3 s ScreenSizeTest.turned on its side the two swap [app]
-- slowest: 3.1 s ScreenshotsTest.the main screens in dark mode are photographed [app]
+- slowest: 7.8 s AddTaskDialogJourneyTest.Add a task opens a pop-up with three ways to add one and Close shuts it [app]
+- slowest: 5.0 s ScreenSizeTest.turned on its side the two swap [app]
+- slowest: 3.3 s ScreenshotsTest.the main screens in dark mode are photographed [app]
 
 ## Calls an older phone's Android does not have (lint NewApi)
 - No issues found.
