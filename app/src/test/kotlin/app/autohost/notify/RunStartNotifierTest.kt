@@ -43,11 +43,19 @@ class RunStartNotifierTest {
     }
 
     @Test
-    fun `the notice goes when the run is over`() {
+    fun `the notice stays after the run is over, so a short run is not missed`() {
         notifier.onRuns(listOf(run(RunStatus.RUNNING, trigger = "event")))
         notifier.onRuns(listOf(run(RunStatus.SUCCEEDED, trigger = "event")))
 
-        assertEquals(emptyList<String>(), titles())
+        assertEquals(listOf("Morning started"), titles())
+    }
+
+    @Test
+    fun `the next run of the same task takes the place of the last notice`() {
+        notifier.onRuns(listOf(run(RunStatus.RUNNING)))
+        notifier.onRuns(listOf(run(RunStatus.RUNNING).copy(runId = "r2")))
+
+        assertEquals(listOf("Morning started"), titles())
     }
 
     @Test
