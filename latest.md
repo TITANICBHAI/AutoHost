@@ -1,16 +1,7 @@
-# CI digest - run 240 - branch work/s07-owner-fixes - commit 0a97f5b
-tests step outcome: failure
+# CI digest - run 241 - branch work/s07-owner-fixes - commit b7aaba9
+tests step outcome: success
 
-## Verdict: RED - 2959 tests ran, 3 failed, 0 Kotlin compile errors, 2 failed Gradle tasks, 4 modules with no results
-
-## Failed Gradle tasks
-- :app:testCorePyDebugUnitTest
-- :app:testCoreLiteDebugUnitTest
-
-## Failing tests (first 40 of 3)
-- [app] MacroEditorJourneyTest.every kind of step the menu offers is added by one of the tests of this block - java.lang.AssertionError: expected:<[Open app, Open a web link, Wait for text, Wait for words seen on screen, Wait for a picture on screen, Wait, Wait for a notification, Tap a button, Tap words seen on screen, Tap a pi…
-- [app] MacroFileTest.given every kind of step when written and read then nothing changes - java.lang.AssertionError: expected:<37> but was:<39>
-- [app] MacroFileTest.given every kind of step when written and read then nothing changes - java.lang.AssertionError: expected:<37> but was:<39>
+## Verdict: GREEN - 2962 tests ran, 0 failed, 0 Kotlin compile errors, 0 failed Gradle tasks, 4 modules with no results
 
 ## Modules that produced no test results (compile error, timeout, or no tests)
 - runtime/api
@@ -19,7 +10,7 @@ tests step outcome: failure
 - testing/fixture-app
 
 ## Per module (tests / failed / skipped)
-- app: 1304 / 3 / 0
+- app: 1307 / 0 / 0
 - capabilities/a11y: 149 / 0 / 0
 - capabilities/app: 35 / 0 / 0
 - capabilities/audio: 13 / 0 / 0
@@ -49,24 +40,24 @@ tests step outcome: failure
 - runtime/js: 41 / 0 / 0
 
 ## Where the time went (finished tasks only; a task stopped by the timeout leaves no timings)
-- app: 123 s of test time
+- app: 127 s of test time
 - core/llm: 32 s of test time
 - capabilities/browser: 20 s of test time
 - capabilities/shell: 3 s of test time
 - capabilities/notifications: 3 s of test time
 - slowest: 30.0 s HttpUrlConnectionEngineTest.given a hung server when the call is cancelled then it returns within about a second [core/llm]
-- slowest: 19.4 s ScreenshotsTest.the key screens on a small screen with large system text are photographed [app]
-- slowest: 15.5 s AddTaskDialogJourneyTest.Add a task opens a pop-up with three ways to add one and Close shuts it [app]
-- slowest: 13.0 s ScreenshotsTest.the key screens of a returning person on a phone sized screen are photographed [app]
+- slowest: 20.2 s ScreenshotsTest.the key screens on a small screen with large system text are photographed [app]
+- slowest: 18.0 s ScreenshotsTest.the key screens of a returning person on a phone sized screen are photographed [app]
+- slowest: 15.4 s AddTaskDialogJourneyTest.Add a task opens a pop-up with three ways to add one and Close shuts it [app]
 - slowest: 10.1 s CdpBrowserProviderTest.navigate forwards through the shell then evaluates the page [capabilities/browser]
 - slowest: 10.0 s CdpBrowserProviderTest.close removes the forward [capabilities/browser]
-- slowest: 9.9 s ScreenSizeTest.turned on its side the two swap [app]
-- slowest: 3.3 s ScreenshotsTest.the main screens in dark mode are photographed [app]
+- slowest: 9.5 s ScreenSizeTest.turned on its side the two swap [app]
+- slowest: 3.2 s ScreenshotsTest.the main screens in dark mode are photographed [app]
 
 ## Calls an older phone's Android does not have (lint NewApi)
 - No issues found.
 
-## Style baseline (report only): 29338 ktlint/detekt findings
+## Style baseline (report only): 29340 ktlint/detekt findings
 - capabilities/a11y/src/androidTest/kotlin/app/autohost/capabilities/a11y/A11yUiProviderTestHarness.kt:3:1 Imports must be ordered in lexicographic order without any empty lines in-between with "java", 
 - capabilities/a11y/src/androidTest/kotlin/app/autohost/capabilities/a11y/A11yUiProviderTestHarness.kt:21:1 Class body should not start with blank line
 - capabilities/a11y/src/androidTest/kotlin/app/autohost/capabilities/a11y/A11yUiProviderTestHarness.kt:22:25 A multiline expression should start on a new line
