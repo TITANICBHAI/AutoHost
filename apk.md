@@ -1,11 +1,5 @@
-# APK build - run 391 - branch main - commit 3b67292
+# APK build - run 390 - branch work/s07-owner-fixes - commit 4231193
 
-## Verdict: FAILED - the debug APK did not build (build step: skipped)
+## Verdict: BUILT - app-core-py-debug.apk is 103M
 
-### Kotlin compile errors
-
-### What went wrong
-
-### Last lines of the log
-Loading package information...                                                  Loading local repository...                                                     [                                       ] 3% Loading local repository...        [                                       ] 3% Fetch remote
-
+sha256 edb6433e90716c90b25065edc97b3ed7bb50fef1bd65f131a55065b7fdd410e0
