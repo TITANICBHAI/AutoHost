@@ -431,6 +431,21 @@ private fun StepFields(
             Toggle("Part of a word is enough", step.part) { onChange(step.copy(part = it)) }
             Toggle("Carry on if the time runs out", step.optional) { onChange(step.copy(optional = it)) }
         }
+        is MacroStep.TapPicture -> {
+            app(step.pkg) { onChange(step.copy(pkg = it)) }
+            PicturePicker(step.image, screen) { onChange(step.copy(image = it)) }
+            Choice("How close a match", step.match, MacroSteps.PICTURE_MATCHES) { onChange(step.copy(match = it)) }
+            lookFor(step.seconds) { onChange(step.copy(seconds = it)) }
+            field("Which one (1 is the first)", step.nth.toString()) { onChange(step.copy(nth = it.toIntOrNull() ?: 0)) }
+            Toggle("Skip this step if the picture is not there", step.optional) { onChange(step.copy(optional = it)) }
+        }
+        is MacroStep.WaitPicture -> {
+            app(step.pkg) { onChange(step.copy(pkg = it)) }
+            PicturePicker(step.image, screen) { onChange(step.copy(image = it)) }
+            Choice("How close a match", step.match, MacroSteps.PICTURE_MATCHES) { onChange(step.copy(match = it)) }
+            field("Seconds (1-120)", step.seconds.toString()) { onChange(step.copy(seconds = it.toIntOrNull() ?: 0)) }
+            Toggle("Carry on if the time runs out", step.optional) { onChange(step.copy(optional = it)) }
+        }
         // INT-N6c: a signal only. The phone waits for a notification newer than any the app already showed (ADR-104).
         is MacroStep.WaitNotification -> {
             app(step.pkg) { onChange(step.copy(pkg = it)) }

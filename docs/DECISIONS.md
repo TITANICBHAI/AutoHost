@@ -574,3 +574,8 @@ ADR format: **Context → Decision → Consequences**. Add new ADRs at the botto
 - **Context:** the words steps (ADR-114) cannot find a button that has neither a name nor words, such as a bare icon.
 - **Decision:** (a) `tapPicture {image, match?, nth?}` and `waitPicture {image, match?, nth?}` look with `vision.template_match` (`needle_png`) once every 1.1 s until the picture shows or the step's `timeout` (default 10 s) is up. (b) `match` is `exact` (0.95), `close` (0.9, the default) or `loose` (0.8), so a person never types a number. (c) `image` is the picture as base64 inside the flow; no template or secret is resolved in it and it is not put in events or messages. (d) Places count top to bottom, and `tapPicture` taps the middle of the nth.
 - **Consequences:** a flow needs `vision.read`, and `tapPicture` also the coordinates allowance. The picture must be the size it appears at on this phone. Not run on a phone.
+
+### ADR-119 — A picture step's picture is cut from a screenshot the person chooses
+- **Context:** the picture steps (ADR-118) need a small picture of the button, and a person should not have to prepare a file.
+- **Decision:** the macro editor has the person take a screenshot with the phone's own buttons, choose it, and drag a box round the button. Only the box is kept, as PNG in base64 inside the macro (`PicturePicker`, rules in `PictureCrop`). A box under 24 px, of one plain colour or over the finder's size limit is refused, and a screenshot that is not this screen's size is pointed out.
+- **Consequences:** no storage permission and no capture service. The kept picture can show whatever was inside the box, and it travels with the macro when the macro is shared. A countdown capture from inside AutoHost is not built.

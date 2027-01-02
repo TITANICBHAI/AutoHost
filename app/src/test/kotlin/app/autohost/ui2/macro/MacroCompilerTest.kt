@@ -643,9 +643,58 @@ class MacroCompilerTest {
         assertEquals(6, p.size)
     }
 
+    @Test fun `picture steps read the screen and only tapping may tap by place`() {
+        val c = ok(
+            macroOf(
+                MacroStep.TapPicture(video, "AAAA", match = "loose", nth = 2, seconds = 7, optional = true),
+                MacroStep.TapPicture(video, "AAAA"),
+                MacroStep.WaitPicture(video, "BBBB", seconds = 30),
+            ),
+        )
+        assertEquals(listOf("tapPicture", "tapPicture", "waitPicture"), FlowParser.parse(c.flowJson).steps.map { it.command })
+        val first = flowStep(c, 0, "tapPicture")
+        assertEquals("AAAA", first["image"]!!.jsonPrimitive.content)
+        assertEquals("loose", first["match"]!!.jsonPrimitive.content)
+        assertEquals(2, first["nth"]!!.jsonPrimitive.content.toInt())
+        assertEquals(7, first["timeout"]!!.jsonPrimitive.content.toInt())
+        assertEquals("true", first["optional"]!!.jsonPrimitive.content)
+        val plain = flowStep(c, 1, "tapPicture")
+        assertNull(plain["match"])
+        assertNull(plain["nth"])
+        assertNull(plain["optional"])
+        assertEquals("BBBB", flowStep(c, 2, "waitPicture")["image"]!!.jsonPrimitive.content)
+        val manifest = AhJson.json.decodeFromString(TaskManifest.serializer(), c.taskJson)
+        assertEquals(listOf("device.ui.observe", "device.ui.act", "vision.read"), manifest.needs.capabilities.map { it.id })
+
+        val waiting = ok(macroOf(MacroStep.WaitPicture(video, "BBBB")))
+        val only = AhJson.json.decodeFromString(TaskManifest.serializer(), waiting.taskJson)
+        assertEquals(listOf("vision.read"), only.needs.capabilities.map { it.id })
+        assertTrue(only.execution.needsUnlockedScreen)
+    }
+
+    @Test fun `a picture step without a usable picture is refused in plain words`() {
+        val p = MacroCompiler.validate(
+            macroOf(
+                MacroStep.TapPicture(video, ""),
+                MacroStep.TapPicture(video, "A".repeat(600_000)),
+                MacroStep.TapPicture(video, "AAAA", match = "near"),
+                MacroStep.TapPicture(video, "AAAA", nth = 0),
+                MacroStep.WaitPicture(video, "AAAA", seconds = 500),
+                MacroStep.TapPicture("", "AAAA"),
+            ),
+        )
+        assertTrue(p.any { it.startsWith("Step 1") && it.contains("needs a picture") })
+        assertTrue(p.any { it.startsWith("Step 2") && it.contains("too big") })
+        assertTrue(p.any { it.startsWith("Step 3") && it.contains("how close") })
+        assertTrue(p.any { it.startsWith("Step 4") && it.contains("which one") })
+        assertTrue(p.any { it.startsWith("Step 5") && it.contains("between 1 and 120 seconds") })
+        assertTrue(p.any { it.startsWith("Step 6") && it.contains("needs an app") })
+        assertEquals(6, p.size)
+    }
+
     @Test fun `the step menu offers every kind of step once and a new step can start with the last app`() {
         val menu = MacroSteps.menu()
-        assertEquals(37, menu.map { it.javaClass }.toSet().size)
+        assertEquals(39, menu.map { it.javaClass }.toSet().size)
         assertEquals(menu.size, menu.map { it.label }.toSet().size)
         // a heading that reads like a step would be two things to tap with one name
         val headings = MacroSteps.menuGroups().map { it.first }
@@ -655,6 +704,7 @@ class MacroCompilerTest {
             MacroStep.LongPress("", ""), MacroStep.ScrollTo("", ""), MacroStep.ClearField("", ""), MacroStep.Check("", ""),
             MacroStep.HideKeyboard(""), MacroStep.WaitNotification(""), MacroStep.ClearNotifications(""),
             MacroStep.Swipe(""), MacroStep.TapSpot(""), MacroStep.TapSeen("", ""), MacroStep.WaitSeen("", ""),
+            MacroStep.TapPicture("", ""), MacroStep.WaitPicture("", ""),
         ).forEach { step ->
             assertEquals(step.label, video, MacroSteps.packageOf(MacroSteps.withPackage(step, video)))
         }

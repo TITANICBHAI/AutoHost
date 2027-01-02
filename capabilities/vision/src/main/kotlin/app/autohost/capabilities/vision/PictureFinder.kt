@@ -101,6 +101,9 @@ object PictureFinder {
         return Outcome.Looked(kept.sortedWith(compareBy<Found> { it.top }.thenBy { it.left }), best)
     }
 
+    /** Whether [picture] is so much one colour that it would be "found" in many places. */
+    fun isPlain(picture: IntArray, width: Int, height: Int): Boolean = contrast(gray(picture, width, height)) < MIN_CONTRAST
+
     private fun gray(argb: IntArray, w: Int, h: Int): Gray =
         Gray(FloatArray(w * h) { TemplateMatcher.grayscale(argb[it]).toFloat() }, w, h)
 

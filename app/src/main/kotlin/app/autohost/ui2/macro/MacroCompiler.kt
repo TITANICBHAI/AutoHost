@@ -1,5 +1,6 @@
 package app.autohost.ui2.macro
 
+import app.autohost.capabilities.vision.VisionPolicy
 import app.autohost.schedule.RepeatTimes
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -189,6 +190,17 @@ object MacroCompiler {
                     checkSeen(n, step.text, known, problems)
                     if (step.seconds !in 1..120) problems += "$n: wait between 1 and 120 seconds."
                 }
+                is MacroStep.TapPicture -> {
+                    if (!PACKAGE.matches(step.pkg)) problems += "$n needs an app: choose one from the list."
+                    checkPicture(n, step.image, step.match, problems)
+                    if (step.nth !in 1..MAX_NTH) problems += "$n: which one must be from 1 to $MAX_NTH."
+                    checkFindSeconds(n, step.seconds, problems)
+                }
+                is MacroStep.WaitPicture -> {
+                    if (!PACKAGE.matches(step.pkg)) problems += "$n needs an app: choose one from the list."
+                    checkPicture(n, step.image, step.match, problems)
+                    if (step.seconds !in 1..120) problems += "$n: wait between 1 and 120 seconds."
+                }
                 is MacroStep.WaitNotification -> {
                     if (!PACKAGE.matches(step.pkg)) problems += "$n needs an app: choose one from the list."
                     if (step.seconds !in 1..MAX_NOTIFICATION_WAIT_SECONDS) {
@@ -363,6 +375,13 @@ object MacroCompiler {
     /** Words to look for on the screen need a letter or a digit: punctuation alone is never matched. */
     private fun checkSeen(n: String, text: String, known: Set<String>, problems: MutableList<String>) {
         if (text.none { it.isLetterOrDigit() }) problems += "$n needs the words to look for." else checkText(n, text, known, problems)
+    }
+
+    /** S10-04: a picture step carries its picture; the finder takes no bigger one than this. */
+    private fun checkPicture(n: String, image: String, match: String, problems: MutableList<String>) {
+        if (image.isBlank()) problems += "$n needs a picture: choose a screenshot and mark the button."
+        if (image.length > VisionPolicy.MAX_NEEDLE_BYTES) problems += "$n: the picture is too big. Mark a smaller area."
+        if (MacroSteps.PICTURE_MATCHES.none { it.first == match }) problems += "$n: choose how close the picture must be."
     }
 
     /** What a step looks for must be there, an element name must look like one, and "which one" must count something real. */
@@ -574,6 +593,8 @@ object MacroCompiler {
         is MacroStep.WaitFor -> step.seconds
         is MacroStep.TapSeen -> step.seconds
         is MacroStep.WaitSeen -> step.seconds
+        is MacroStep.TapPicture -> step.seconds
+        is MacroStep.WaitPicture -> step.seconds
         is MacroStep.RunTask -> step.waitSeconds
         else -> 0
     }
@@ -678,6 +699,24 @@ object MacroCompiler {
             putJsonObject("waitSeen") {
                 put("text", expand(s.text.trim(), known))
                 if (s.part) put("part", true)
+                put("timeout", s.seconds)
+                if (s.optional) put("optional", true)
+            }
+        }
+        // S10-04: the picture goes into the flow as it is; nothing in it is a saved value.
+        is MacroStep.TapPicture -> buildJsonObject {
+            putJsonObject("tapPicture") {
+                put("image", s.image)
+                if (s.match != "close") put("match", s.match)
+                if (s.nth > 1) put("nth", s.nth)
+                put("timeout", s.seconds)
+                if (s.optional) put("optional", true)
+            }
+        }
+        is MacroStep.WaitPicture -> buildJsonObject {
+            putJsonObject("waitPicture") {
+                put("image", s.image)
+                if (s.match != "close") put("match", s.match)
                 put("timeout", s.seconds)
                 if (s.optional) put("optional", true)
             }
@@ -865,6 +904,17 @@ object MacroCompiler {
                     readsPicture = true
                 }
                 is MacroStep.WaitSeen -> {
+                    pictured += it.pkg.trim()
+                    waitTotal += it.seconds
+                    readsPicture = true
+                }
+                is MacroStep.TapPicture -> {
+                    ui += it.pkg.trim()
+                    coordinates = true // the place the picture was found is tapped by its position
+                    waitTotal += it.seconds
+                    readsPicture = true
+                }
+                is MacroStep.WaitPicture -> {
                     pictured += it.pkg.trim()
                     waitTotal += it.seconds
                     readsPicture = true

@@ -326,6 +326,28 @@ sealed interface MacroStep {
         val optional: Boolean = false,
     ) : MacroStep { override val label get() = "Wait for words seen on screen" }
 
+    /**
+     * S10-04: tap the [nth] place on the screen that looks like [image], a small picture (PNG as base64) cut from a screenshot,
+     * for a button with no name and no words. [match] is how close it must be, one of [MacroSteps.PICTURE_MATCHES].
+     */
+    data class TapPicture(
+        val pkg: String,
+        val image: String,
+        val match: String = "close",
+        val nth: Int = 1,
+        val seconds: Int = MacroSteps.DEFAULT_FIND_SECONDS,
+        val optional: Boolean = false,
+    ) : MacroStep { override val label get() = "Tap a picture seen on screen" }
+
+    /** S10-04: wait up to [seconds] for [image] to show on the screen. With [optional] the macro carries on if it does not. */
+    data class WaitPicture(
+        val pkg: String,
+        val image: String,
+        val match: String = "close",
+        val seconds: Int = 10,
+        val optional: Boolean = false,
+    ) : MacroStep { override val label get() = "Wait for a picture on screen" }
+
     /** Do nothing for [seconds] (a number such as 2 or 0.5), for an app that needs a moment. INT-M1i. */
     data class Wait(val seconds: String = "2") : MacroStep { override val label get() = "Wait" }
 
@@ -527,6 +549,9 @@ object MacroSteps {
     /** The volumes a step can set, as the phone's audio capability names them (INT-G1). */
     val STREAMS = listOf("music", "ring", "notification", "alarm")
 
+    /** How close a picture step's match must be (S10-04): the flow's names and what the person reads. */
+    val PICTURE_MATCHES = listOf("exact" to "Exact", "close" to "Close", "loose" to "Loose")
+
     /** The ringer modes a step can switch to, as the phone's audio capability names them (INT-G1). */
     val RINGER_MODES = listOf("normal", "vibrate", "silent")
 
@@ -593,11 +618,13 @@ object MacroSteps {
     fun menuGroups(): List<Pair<String, List<MacroStep>>> = listOf(
         "Apps and links" to listOf(MacroStep.OpenApp(""), MacroStep.OpenLink("")),
         "Waiting" to listOf(
-            MacroStep.WaitFor("", "", 10), MacroStep.WaitSeen("", ""), MacroStep.Wait(), MacroStep.WaitNotification(""),
+            MacroStep.WaitFor("", "", 10), MacroStep.WaitSeen("", ""), MacroStep.WaitPicture("", ""), MacroStep.Wait(),
+            MacroStep.WaitNotification(""),
         ),
         "Touching the screen" to listOf(
             MacroStep.Tap("", ""),
             MacroStep.TapSeen("", ""),
+            MacroStep.TapPicture("", ""),
             MacroStep.LongPress("", ""),
             MacroStep.TapSpot(""),
             MacroStep.TypeText("", "", ""),
@@ -650,6 +677,8 @@ object MacroSteps {
         is MacroStep.TapSpot -> step.pkg
         is MacroStep.TapSeen -> step.pkg
         is MacroStep.WaitSeen -> step.pkg
+        is MacroStep.TapPicture -> step.pkg
+        is MacroStep.WaitPicture -> step.pkg
         is MacroStep.Notify, is MacroStep.Ask, is MacroStep.Log, is MacroStep.RunTask, is MacroStep.Finish -> null
         is MacroStep.CopyToClipboard, is MacroStep.ReadClipboard, is MacroStep.SetVolume, is MacroStep.SetRinger,
         is MacroStep.Flashlight, is MacroStep.MediaKey, is MacroStep.Wait -> null
@@ -681,6 +710,8 @@ object MacroSteps {
         is MacroStep.TapSpot -> step.copy(pkg = pkg)
         is MacroStep.TapSeen -> step.copy(pkg = pkg)
         is MacroStep.WaitSeen -> step.copy(pkg = pkg)
+        is MacroStep.TapPicture -> step.copy(pkg = pkg)
+        is MacroStep.WaitPicture -> step.copy(pkg = pkg)
         is MacroStep.OpenLink, is MacroStep.Notify, is MacroStep.Ask, is MacroStep.Log, is MacroStep.RunTask, is MacroStep.Finish -> step
         is MacroStep.CopyToClipboard, is MacroStep.ReadClipboard, is MacroStep.SetVolume, is MacroStep.SetRinger,
         is MacroStep.Flashlight, is MacroStep.MediaKey, is MacroStep.Wait -> step
@@ -736,6 +767,7 @@ object MacroSteps {
                 is MacroStep.Tap, is MacroStep.LongPress, is MacroStep.TapSpot, is MacroStep.TypeText,
                 is MacroStep.ClearField, is MacroStep.Scroll, is MacroStep.ScrollTo, is MacroStep.Swipe,
                 is MacroStep.WaitFor, is MacroStep.Check, is MacroStep.ReadText, is MacroStep.TapSeen, is MacroStep.WaitSeen,
+                is MacroStep.TapPicture, is MacroStep.WaitPicture,
                 -> return packageOf(step)?.takeIf { it.isNotBlank() }
                 else -> Unit
             }

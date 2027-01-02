@@ -52,6 +52,8 @@ class MacroFileTest {
         MacroStep.PressKey("p", "back"),
         MacroStep.TapSeen("p", "Play", part = true, nth = 2, seconds = 7, optional = true),
         MacroStep.WaitSeen("p", "Done", seconds = 30, part = true, optional = true),
+        MacroStep.TapPicture("p", "AAAA", match = "loose", nth = 2, seconds = 7, optional = true),
+        MacroStep.WaitPicture("p", "BBBB", match = "exact", seconds = 30, optional = true),
         MacroStep.RunTask("other", values, 60, "out"),
         MacroStep.Finish("done", values),
     )

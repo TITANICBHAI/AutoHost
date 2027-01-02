@@ -38,6 +38,12 @@ class PictureFinderTest {
     private val button = icon(60, 48, seed = 7)
 
     @Test
+    fun `given one plain colour then it is called plain and a drawn button is not`() {
+        assertTrue(PictureFinder.isPlain(IntArray(60 * 48) { argb(40, 90, 200) }, 60, 48))
+        assertTrue(!PictureFinder.isPlain(button, 60, 48))
+    }
+
+    @Test
     fun `given the button once on the screen then it is found where it is`() {
         val screen = screen(360, 640).apply { put(360, button, 60, 137, 403) }
 

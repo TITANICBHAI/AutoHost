@@ -117,6 +117,8 @@ object RunLog {
         "vibrate" to R.string.step_name_vibrate,
         "tapSeen" to R.string.step_name_tap_seen,
         "waitSeen" to R.string.step_name_wait_seen,
+        "tapPicture" to R.string.step_name_tap_picture,
+        "waitPicture" to R.string.step_name_wait_picture,
     )
 
     private fun JsonObject.text(key: String): String? = (this[key] as? JsonPrimitive)?.content

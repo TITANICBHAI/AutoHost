@@ -143,6 +143,8 @@
     <string name="step_name_vibrate">Vibrate</string>
     <string name="step_name_tap_seen">Tap words seen on screen</string>
     <string name="step_name_wait_seen">Wait for words seen on screen</string>
+    <string name="step_name_tap_picture">Tap a picture seen on screen</string>
+    <string name="step_name_wait_picture">Wait for a picture on screen</string>
     <string name="step_name_other">Step</string>
     <string name="step_log_started">%1$s…</string>
     <string name="step_log_done">%1$s: done</string>

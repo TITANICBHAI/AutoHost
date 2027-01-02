@@ -76,6 +76,14 @@ object MacroFile {
                 put("kind", "wait_seen"); put("pkg", step.pkg); put("text", step.text); put("seconds", step.seconds)
                 put("part", step.part); put("optional", step.optional)
             }
+            is MacroStep.TapPicture -> {
+                put("kind", "tap_picture"); put("pkg", step.pkg); put("image", step.image); put("match", step.match)
+                put("nth", step.nth); put("seconds", step.seconds); put("optional", step.optional)
+            }
+            is MacroStep.WaitPicture -> {
+                put("kind", "wait_picture"); put("pkg", step.pkg); put("image", step.image); put("match", step.match)
+                put("seconds", step.seconds); put("optional", step.optional)
+            }
             is MacroStep.Wait -> { put("kind", "wait"); put("seconds", step.seconds) }
             is MacroStep.WaitNotification -> {
                 put("kind", "wait_notification"); put("pkg", step.pkg); put("words", step.words); put("seconds", step.seconds)
@@ -151,6 +159,12 @@ object MacroFile {
             o.text("pkg"), o.text("text"), o.flag("part"), o.number("nth"), o.number("seconds"), o.flag("optional"),
         )
         "wait_seen" -> MacroStep.WaitSeen(o.text("pkg"), o.text("text"), o.number("seconds"), o.flag("part"), o.flag("optional"))
+        "tap_picture" -> MacroStep.TapPicture(
+            o.text("pkg"), o.text("image"), o.text("match"), o.number("nth"), o.number("seconds"), o.flag("optional"),
+        )
+        "wait_picture" -> MacroStep.WaitPicture(
+            o.text("pkg"), o.text("image"), o.text("match"), o.number("seconds"), o.flag("optional"),
+        )
         "wait" -> MacroStep.Wait(o.text("seconds"))
         "wait_notification" -> MacroStep.WaitNotification(o.text("pkg"), o.text("words"), o.number("seconds"))
         "ask" -> MacroStep.Ask(o.text("title"), o.text("message"))
