@@ -162,6 +162,9 @@ private class FakeImages(
     override fun screenshotArgb() = screenshot
     override fun loadArgb(path: String) = files[path]
     override fun loadNeedleArgb(path: String) = files[path]
+
+    /** Stands in for the phone's decoder: one byte says which picture was sent. */
+    override fun decodePicture(bytes: ByteArray) = files["sent:${bytes.singleOrNull()}"]
 }
 
 class VisionProviderTest {
@@ -249,6 +252,33 @@ class VisionProviderTest {
         val result = ok.result!!.jsonObject
         assertTrue(result["hint"]!!.jsonPrimitive.content.toBoolean())
         assertFalse(result["found"]!!.jsonPrimitive.content.toBoolean()) // flat gray vs flat dark: below 0.92
+    }
+
+    @Test fun `a picture sent with the call is found and every place is answered`() = kotlinx.coroutines.runBlocking {
+        val patch = IntArray(30 * 30) { if ((it % 30 / 5 + it / 30 / 5) % 2 == 0) 0xFFE02020.toInt() else 0xFF2020E0.toInt() }
+        val screen = IntArray(100 * 100) { 0xFF808080.toInt() }
+        patch.forEachIndexed { i, p -> screen[(52 + i / 30) * 100 + 41 + i % 30] = p }
+        val provider = VisionProvider(FakeOcr(), FakeQr(null), FakeImages(
+            VisionProvider.Images.Screenshot(VisionProvider.Images.Pixels(screen, 100, 100), "a11y"),
+            mapOf(
+                "sent:1" to VisionProvider.Images.Pixels(patch, 30, 30),
+                "sent:2" to VisionProvider.Images.Pixels(IntArray(30 * 30) { 0xFF202020.toInt() }, 30, 30),
+            ),
+        ), { 0 })
+        suspend fun ask(encoded: String) = provider.invoke(ctx(), "template_match", buildJsonObject {
+            put("needle_png", kotlinx.serialization.json.JsonPrimitive(encoded))
+        })
+
+        val found = ask("AQ==") // the byte 1
+
+        assertTrue(found.ok)
+        val result = found.result!!.jsonObject
+        assertTrue(result["found"]!!.jsonPrimitive.content.toBoolean())
+        assertTrue(result["matches"].toString().contains("\"left\":41,\"top\":52,\"width\":30,\"height\":30"))
+        assertEquals("100", result["width"]!!.jsonPrimitive.content)
+        assertEquals(ErrorCode.INVALID_ARGS, ErrorCode.valueOf(ask("Ag==").error!!.code)) // one plain colour
+        assertEquals(ErrorCode.INVALID_ARGS, ErrorCode.valueOf(ask("Aw==").error!!.code)) // not a picture
+        assertEquals(ErrorCode.INVALID_ARGS, ErrorCode.valueOf(ask("%%%").error!!.code))
     }
 
     private fun buildJsonObject(block: kotlinx.serialization.json.JsonObjectBuilder.() -> Unit) =

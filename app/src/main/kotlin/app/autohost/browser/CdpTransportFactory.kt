@@ -161,6 +161,9 @@ class VisionImages(
 
     override fun loadNeedleArgb(path: String): VisionProvider.Images.Pixels? = loadArgb(path)
 
+    override fun decodePicture(bytes: ByteArray): VisionProvider.Images.Pixels? =
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.let(::pixelsOf)
+
     private fun contained(path: String): File? {
         val file = File(path)
         val canonical = runCatching { file.canonicalFile }.getOrDefault(file)

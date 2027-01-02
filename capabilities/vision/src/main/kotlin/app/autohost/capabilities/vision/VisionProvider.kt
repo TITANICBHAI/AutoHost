@@ -43,6 +43,9 @@ class VisionProvider(
         /** Loads the needle image for template_match (same containment rules). */
         fun loadNeedleArgb(path: String): Pixels?
 
+        /** The pixels of a PNG or JPEG given as bytes; null when it is not a picture. */
+        fun decodePicture(bytes: ByteArray): Pixels? = null
+
         data class Pixels(val argb: IntArray, val width: Int, val height: Int)
 
         data class Screenshot(val pixels: Pixels, val provider: String)
@@ -187,6 +190,8 @@ class VisionProvider(
         if (threshold < 0) {
             return Envelope.err(ErrorCode.INVALID_ARGS, "threshold must be within ${VisionPolicy.MIN_THRESHOLD}..1.0")
         }
+        val inline = (args["needle_png"] as? JsonPrimitive)?.content
+        if (inline != null) return findPicture(ctx, args, inline, threshold)
         val stride = VisionPolicy.strideVerdict((args["stride"] as? JsonPrimitive)?.content?.toIntOrNull())
         if (stride < 0) {
             return Envelope.err(ErrorCode.INVALID_ARGS, "stride must be within 1..32")
@@ -230,6 +235,61 @@ class VisionProvider(
                 })
                 put("threshold", threshold)
                 put("stride", stride)
+                put("source", source)
+                put("duration_ms", clockNowMs() - started)
+            },
+        )
+    }
+
+    /** S10-01: the picture comes with the call (a macro keeps it in its own file) and every place it shows is answered. */
+    private fun findPicture(ctx: CallContext, args: JsonObject, encoded: String, threshold: Double): Envelope {
+        if (encoded.length > VisionPolicy.MAX_NEEDLE_BYTES) {
+            return Envelope.err(ErrorCode.INVALID_ARGS, "needle image exceeds ${VisionPolicy.MAX_NEEDLE_BYTES} characters")
+        }
+        val picture = runCatching { java.util.Base64.getDecoder().decode(encoded) }.getOrNull()
+            ?.let { images.decodePicture(it) }
+            ?: return Envelope.err(ErrorCode.INVALID_ARGS, "\"needle_png\" is not a picture")
+        val (pixels, source) = try {
+            sourcePixels(ctx, args)
+        } catch (e: HostError) {
+            return e.envelope()
+        }
+        val cropped = try {
+            crop(pixels, regionOf(args))
+        } catch (e: HostError) {
+            return e.envelope()
+        }
+        val tooSmall = picture.width < PictureFinder.MIN_SIDE || picture.height < PictureFinder.MIN_SIDE
+        if (tooSmall || picture.width > cropped.width || picture.height > cropped.height) {
+            return Envelope.err(ErrorCode.INVALID_ARGS, "the picture is too small or larger than the screen")
+        }
+        val started = clockNowMs()
+        val outcome = PictureFinder.find(
+            cropped.argb, cropped.width, cropped.height, picture.argb, picture.width, picture.height, threshold,
+        )
+        val looked = outcome as? PictureFinder.Outcome.Looked
+            ?: return Envelope.err(ErrorCode.INVALID_ARGS, "the picture is one plain colour")
+        return Envelope.ok(
+            buildJsonObject {
+                put("hint", true)
+                put("found", looked.matches.isNotEmpty())
+                put("score", looked.best)
+                putJsonArray("matches") {
+                    looked.matches.forEach { match ->
+                        add(
+                            buildJsonObject {
+                                put("score", match.score)
+                                put("box", buildJsonObject {
+                                    put("left", match.left); put("top", match.top)
+                                    put("width", picture.width); put("height", picture.height)
+                                })
+                            },
+                        )
+                    }
+                }
+                put("width", cropped.width)
+                put("height", cropped.height)
+                put("threshold", threshold)
                 put("source", source)
                 put("duration_ms", clockNowMs() - started)
             },

@@ -3058,14 +3058,15 @@
           "name": "template_match",
           "description": "Zero-mean NCC of a needle image over the source (pure, dependency-free; coarse stride + refine). Not rotation/scale invariant — documented hint semantics.",
           "params": {
-            "needle_path": "string (run/task-scoped image)",
+            "needle_path": "string? (run/task-scoped image)",
+            "needle_png": "string? (base64 picture instead of needle_path: all matches, with a colour check; stride is not used)",
             "source": "'screen'|'file'",
             "path": "string?",
             "region": "{left,top,width,height}?",
             "threshold": "double? (default 0.92, min 0.5)",
             "stride": "int? (default 4, 1..32)"
           },
-          "returns": "{hint:true, found:bool, score:double, box:{left,top,width,height}, threshold:double, stride:int, source:string, duration_ms:int}",
+          "returns": "{hint:true, found:bool, score:double, box:{left,top,width,height}, threshold:double, stride:int, source:string, duration_ms:int}; with needle_png {hint:true, found:bool, score:double, matches:[{score,box}], width:int, height:int, threshold:double, source:string, duration_ms:int}",
           "errors": [
             "INVALID_ARGS",
             "SCOPE_VIOLATION",

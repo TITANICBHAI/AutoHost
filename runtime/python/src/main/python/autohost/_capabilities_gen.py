@@ -3044,7 +3044,8 @@ CATALOG = [
         ],
         "name": "template_match",
         "params": {
-          "needle_path": "string (run/task-scoped image)",
+          "needle_path": "string? (run/task-scoped image)",
+          "needle_png": "string? (base64 picture instead of needle_path: all matches, with a colour check; stride is not used)",
           "path": "string?",
           "region": "{left,top,width,height}?",
           "source": "'screen'|'file'",
@@ -3052,7 +3053,7 @@ CATALOG = [
           "threshold": "double? (default 0.92, min 0.5)"
         },
         "requires": "vision.read",
-        "returns": "{hint:true, found:bool, score:double, box:{left,top,width,height}, threshold:double, stride:int, source:string, duration_ms:int}",
+        "returns": "{hint:true, found:bool, score:double, box:{left,top,width,height}, threshold:double, stride:int, source:string, duration_ms:int}; with needle_png {hint:true, found:bool, score:double, matches:[{score,box}], width:int, height:int, threshold:double, source:string, duration_ms:int}",
         "risk": "low",
         "timeoutMs": 60000
       },
