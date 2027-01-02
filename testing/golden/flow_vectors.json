@@ -6773,6 +6773,169 @@
       }
     },
     {
+      "kind": "run",
+      "name": "tap_picture_taps_the_middle_of_the_picture",
+      "flow": {
+        "schema": 1,
+        "steps": [
+          {
+            "tapPicture": {
+              "image": "AAAA"
+            }
+          }
+        ]
+      },
+      "expected": {
+        "outcome": {
+          "status": "SUCCEEDED",
+          "result": {
+            "code": "OK",
+            "data": {}
+          }
+        },
+        "calls": [
+          [
+            "vision",
+            "template_match",
+            {
+              "needle_png": "AAAA",
+              "threshold": 0.9
+            }
+          ],
+          [
+            "device.ui",
+            "tap",
+            {
+              "x": 140,
+              "y": 543
+            }
+          ]
+        ],
+        "events": []
+      },
+      "device": {
+        "picture_matches": [
+          {
+            "score": 0.93,
+            "box": {
+              "left": 100,
+              "top": 500,
+              "width": 80,
+              "height": 60
+            }
+          }
+        ]
+      }
+    },
+    {
+      "kind": "run",
+      "name": "tap_picture_exact_does_not_accept_a_close_one",
+      "flow": {
+        "schema": 1,
+        "steps": [
+          {
+            "tapPicture": {
+              "image": "AAAA",
+              "match": "exact",
+              "timeout": 3
+            }
+          }
+        ]
+      },
+      "expected": {
+        "outcome": {
+          "status": "FAILED",
+          "reason": "TIMEOUT",
+          "message": "the picture did not show on the screen in time"
+        },
+        "calls": [
+          [
+            "vision",
+            "template_match",
+            {
+              "needle_png": "AAAA",
+              "threshold": 0.95
+            }
+          ],
+          [
+            "vision",
+            "template_match",
+            {
+              "needle_png": "AAAA",
+              "threshold": 0.95
+            }
+          ],
+          [
+            "vision",
+            "template_match",
+            {
+              "needle_png": "AAAA",
+              "threshold": 0.95
+            }
+          ]
+        ],
+        "events": [
+          {
+            "type": "evidence",
+            "data": {
+              "step": "tapPicture",
+              "command": "tapPicture",
+              "code": "TIMEOUT",
+              "retryable": true,
+              "message": "the picture did not show on the screen in time",
+              "selector": null
+            }
+          }
+        ]
+      },
+      "device": {
+        "picture_matches": [
+          {
+            "score": 0.93,
+            "box": {
+              "left": 100,
+              "top": 500,
+              "width": 80,
+              "height": 60
+            }
+          }
+        ]
+      }
+    },
+    {
+      "kind": "parse_error",
+      "name": "parse_error_tap_picture_needs_a_picture",
+      "flow": {
+        "schema": 1,
+        "steps": [
+          {
+            "tapPicture": {}
+          }
+        ]
+      },
+      "expected": {
+        "error": "flow invalid: steps[0]: image must be a non-empty string, got nothing"
+      }
+    },
+    {
+      "kind": "parse_error",
+      "name": "parse_error_picture_match_must_be_known",
+      "flow": {
+        "schema": 1,
+        "steps": [
+          {
+            "waitPicture": {
+              "image": "AAAA",
+              "match": "near"
+            }
+          }
+        ]
+      },
+      "expected": {
+        "error": "flow invalid: steps[0]: match must be one of exact, close, loose"
+      }
+    },
+    {
       "kind": "parse_error",
       "name": "parse_error_wait_needs_a_duration",
       "flow": {

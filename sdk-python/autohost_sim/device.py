@@ -174,6 +174,7 @@ class FakeDevice:
         self.ocr_lines: list[dict] = []
         self.qr_value: str | None = None
         self.template_result: dict | None = None      # canned {found, score, box}
+        self.picture_matches: list[dict] = []         # S10-03: canned [{score, box}] for an inline picture
         self._web_registry: dict[str, dict] = {}      # url -> page definition (add_web_page)
         self._web_page_seq = 0                        # monotonic page-id allocator (ULID on device)
         # P10 part 2: personal data, hardware, sms/telephony, net riders.
@@ -719,11 +720,17 @@ class FakeDevice:
                     "lines": [dict(line) for line in self.ocr_lines]}
         if method == "template_match":
             needle = a.get("needle_path", "")
-            if not needle:
-                raise SimError("INVALID_ARGS", '"needle_path" is required')
+            inline = a.get("needle_png", "")
+            if not needle and not inline:
+                raise SimError("INVALID_ARGS", '"needle_path" or "needle_png" is required')
             threshold = a.get("threshold", 0.92)
             if not 0.5 <= float(threshold) <= 1.0:
                 raise SimError("INVALID_ARGS", "threshold must be within 0.5..1.0")
+            if inline:
+                hits = [dict(hit) for hit in self.picture_matches if hit["score"] >= float(threshold)]
+                return {"hint": True, "found": bool(hits), "score": max((hit["score"] for hit in hits), default=0.0),
+                        "matches": hits, "width": 1080, "height": 2340, "threshold": float(threshold),
+                        "source": source, "duration_ms": 1}
             stride = a.get("stride", 4)
             if not 1 <= int(stride) <= 32:
                 raise SimError("INVALID_ARGS", "stride must be within 1..32")

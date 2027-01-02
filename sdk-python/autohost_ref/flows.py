@@ -92,6 +92,11 @@ Semantics the vectors pin down:
   (one look every SEEN_POLL_MS). By default the words must be whole words, in order, on one line; `part` also matches
   inside words. tapSeen taps the middle of the matched words (device.ui.tap), scaled from the picture to Exec.viewport.
   What was read is never logged or kept.
+- S10-03, a picture seen on the screen (a button with no name and no words): tapPicture {image, match?, nth?} and
+  waitPicture {image, match?, nth?} look with vision.template_match for `image`, a small picture as base64, until it shows
+  or the step's `timeout` is up (one look every SEEN_POLL_MS). `match` is how close it must be: exact, close (the
+  default) or loose (PICTURE_MATCHES). tapPicture taps the middle of the place found, scaled to Exec.viewport. `image` is
+  taken as it stands: no templates or secrets are resolved in it, and it is never put in an event.
 """
 from __future__ import annotations
 
@@ -107,13 +112,14 @@ COMMANDS = frozenset({
     "ask", "defineVariables", "waitForNotification",
     "getClipboard", "setVolume", "setRinger", "flashlight", "clearNotifications",
     "mediaKey", "wait", "wakeScreen", "unlockScreen", "lockScreen", "speak", "vibrate",
-    "tapSeen", "waitSeen",
+    "tapSeen", "waitSeen", "tapPicture", "waitPicture",
 })
 
 MAX_WAIT_MS = 3_600_000
 MAX_VIBRATE_MS = 10_000  # S06-06: the audio capability's own limit
 DEFAULT_VIBRATE_MS = 500
 SEEN_POLL_MS = 1100  # S09-06: Android hands out about one screenshot a second
+PICTURE_MATCHES = {"exact": 0.95, "close": 0.9, "loose": 0.8}  # S10-03
 
 SELECTOR_KEYS = frozenset({
     "text", "id", "desc", "class", "package", "index", "enabled", "checked", "selected",
@@ -499,6 +505,16 @@ def _v_seen(body: dict, step: dict, where: str) -> None:
     _reject(body, {"text", "part", "nth"} | MODIFIER_KEYS, where)
 
 
+def _v_picture(body: dict, step: dict, where: str) -> None:
+    _require_str(body, "image", where)
+    match = body.get("match", "close")
+    if not isinstance(match, str) or match not in PICTURE_MATCHES:
+        _die(f"{where}: match must be one of {', '.join(PICTURE_MATCHES)}")
+    if "nth" in body:
+        _require_int(body, "nth", where, minimum=1)
+    _reject(body, {"image", "match", "nth"} | MODIFIER_KEYS, where)
+
+
 def _v_unlock_screen(body: dict, step: dict, where: str) -> None:
     if "lockAgain" in body and not isinstance(body["lockAgain"], bool):
         _die(f"{where}: lockAgain must be a boolean")
@@ -711,6 +727,8 @@ _VALIDATORS = {
     "vibrate": _v_vibrate,
     "tapSeen": _v_seen,
     "waitSeen": _v_seen,
+    "tapPicture": _v_picture,
+    "waitPicture": _v_picture,
 }
 
 # Commands whose body IS a selector plus modifiers (the executor splits the two apart).
@@ -1590,10 +1608,45 @@ def _x_tap_seen(step: dict, scope: Scope, ex: Exec, state: dict, label: str) -> 
     box, shot_width, shot_height = _look_for_words(step, scope, ex, label)
     if box is None or shot_width <= 0 or shot_height <= 0:
         raise StepFailure("CAPABILITY_UNAVAILABLE", "the words were seen but not where they are", label=label)
+    _tap_middle(ex, box, shot_width, shot_height, label)
+
+
+def _tap_middle(ex: Exec, box: dict, shot_width: int, shot_height: int, label: str) -> None:
+    """Taps the middle of a box seen in a picture of this size, as a place on the screen."""
     width, height = ex.viewport
     x = min((box["left"] + box["width"] // 2) * width // shot_width, width - 1)
     y = min((box["top"] + box["height"] // 2) * height // shot_height, height - 1)
     _call(ex, "device.ui", "tap", {"x": x, "y": y}, label)
+
+
+def _look_for_picture(step: dict, ex: Exec, label: str) -> tuple[dict, int, int]:
+    """Looks at the screen until the picture shows. Returns its box and the screenshot's width and height."""
+    body = step["body"]
+    nth = body.get("nth", 1)
+    args = {"needle_png": body["image"], "threshold": PICTURE_MATCHES[body.get("match", "close")]}
+    budget = _timeout_ms(step)
+    spent = 0
+    while True:
+        out = _call(ex, "vision", "template_match", dict(args), label)
+        hits = out.get("matches") or []
+        shot_width, shot_height = int(out.get("width") or 0), int(out.get("height") or 0)
+        if len(hits) >= nth and shot_width > 0 and shot_height > 0:
+            return hits[nth - 1]["box"], shot_width, shot_height
+        spent += int(out.get("duration_ms") or 0)
+        if spent + SEEN_POLL_MS > budget:
+            raise StepFailure("TIMEOUT", "the picture did not show on the screen in time", retryable=True, label=label)
+        ex.sleep(SEEN_POLL_MS / 1000.0)
+        spent += SEEN_POLL_MS
+        ex.check()
+
+
+def _x_wait_picture(step: dict, scope: Scope, ex: Exec, state: dict, label: str) -> None:
+    _look_for_picture(step, ex, label)
+
+
+def _x_tap_picture(step: dict, scope: Scope, ex: Exec, state: dict, label: str) -> None:
+    box, shot_width, shot_height = _look_for_picture(step, ex, label)
+    _tap_middle(ex, box, shot_width, shot_height, label)
 
 
 def _x_wait_for_notification(step: dict, scope: Scope, ex: Exec, state: dict, label: str) -> None:
@@ -1971,4 +2024,6 @@ _EXECUTORS = {
     "vibrate": _x_vibrate,
     "tapSeen": _x_tap_seen,
     "waitSeen": _x_wait_seen,
+    "tapPicture": _x_tap_picture,
+    "waitPicture": _x_wait_picture,
 }

@@ -30,8 +30,11 @@ object FlowParser {
         "ask", "defineVariables", "waitForNotification",
         "getClipboard", "setVolume", "setRinger", "flashlight", "clearNotifications",
         "mediaKey", "wait", "wakeScreen", "unlockScreen", "lockScreen", "speak", "vibrate",
-        "tapSeen", "waitSeen",
+        "tapSeen", "waitSeen", "tapPicture", "waitPicture",
     )
+
+    /** S10-03: how close a found picture must be to the one in the step. */
+    val PICTURE_MATCHES: Map<String, Double> = linkedMapOf("exact" to 0.95, "close" to 0.9, "loose" to 0.8)
 
     /** The longest one `wait` step may be: an hour. The run's own time limits still apply. */
     const val MAX_WAIT_MS = 3_600_000L
@@ -299,6 +302,17 @@ object FlowParser {
             }
             if (body["nth"] != null) requireInt(body, "nth", where, minimum = 1)
             reject(body, setOf("text", "part", "nth") + MODIFIER_KEYS, where)
+            Extras()
+        }
+        // S10-03: a small picture looked for on the screen (vision.template_match).
+        "tapPicture", "waitPicture" -> {
+            requireStr(body, "image", where)
+            val match = body["match"]
+            if (match != null && !(JsonValues.isStr(match) && JsonValues.str(match) in PICTURE_MATCHES)) {
+                die("$where: match must be one of ${PICTURE_MATCHES.keys.joinToString(", ")}")
+            }
+            if (body["nth"] != null) requireInt(body, "nth", where, minimum = 1)
+            reject(body, setOf("image", "match", "nth") + MODIFIER_KEYS, where)
             Extras()
         }
         "vibrate" -> {

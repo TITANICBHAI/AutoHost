@@ -90,6 +90,8 @@ internal object CommandExecutors {
         "vibrate" to ::vibrate,
         "tapSeen" to ::tapSeen,
         "waitSeen" to ::waitSeen,
+        "tapPicture" to ::tapPicture,
+        "waitPicture" to ::waitPicture,
     )
 
     suspend fun execute(step: app.autohost.core.model.FlowStep, scope: FlowScope, ex: FlowExec,
@@ -356,9 +358,68 @@ internal object CommandExecutors {
         if (box == null || seen.width <= 0 || seen.height <= 0) {
             throw FlowFailure("CAPABILITY_UNAVAILABLE", "the words were seen but not where they are", label = label)
         }
+        tapMiddle(ex, box, seen, label)
+    }
+
+    /** Taps the middle of [box], which was seen in the picture [seen] describes. */
+    private suspend fun tapMiddle(ex: FlowExec, box: SeenWords.Box, seen: Seen, label: String) {
         val (width, height) = ex.viewport()
         val (x, y) = SeenWords.tapPoint(box, seen.width, seen.height, width, height)
         FlowInterpreter.call(ex, "device.ui", "tap", buildJsonObject { put("x", x); put("y", y) }, label)
+    }
+
+    // --- a picture seen on the screen (S10-03) ------------------------------------------------
+
+    private suspend fun waitPicture(step: app.autohost.core.model.FlowStep, scope: FlowScope, ex: FlowExec, state: RunState, label: String) {
+        lookForPicture(step, ex, label)
+    }
+
+    private suspend fun tapPicture(step: app.autohost.core.model.FlowStep, scope: FlowScope, ex: FlowExec, state: RunState, label: String) {
+        val seen = lookForPicture(step, ex, label)
+        val box = seen.box
+            ?: throw FlowFailure("CAPABILITY_UNAVAILABLE", "the picture was found but not where it is", label = label)
+        tapMiddle(ex, box, seen, label)
+    }
+
+    /**
+     * Looks at the screen until the picture shows, or the step's time is up. The picture is taken as it stands (nothing in
+     * it is resolved) and is never put in an event or a message.
+     */
+    private suspend fun lookForPicture(step: app.autohost.core.model.FlowStep, ex: FlowExec, label: String): Seen {
+        val nth = body(step)["nth"]?.let { JsonValues.int(it) } ?: 1
+        val match = body(step)["match"]?.let { JsonValues.str(it) } ?: "close"
+        val args = buildJsonObject {
+            put("needle_png", JsonValues.str(body(step).getValue("image")))
+            put("threshold", FlowParser.PICTURE_MATCHES.getValue(match))
+        }
+        val budget = FlowInterpreter.timeoutMs(step)
+        var spent = 0L
+        while (true) {
+            val out = FlowInterpreter.call(ex, "vision", "template_match", args, label)
+            val hits = out["matches"] as? JsonArray
+            val width = wholeNumber(out, "width").toInt()
+            val height = wholeNumber(out, "height").toInt()
+            if (hits != null && hits.size >= nth && width > 0 && height > 0) {
+                return Seen(pictureBox(hits[nth - 1]), width, height)
+            }
+            spent += wholeNumber(out, "duration_ms")
+            if (spent + SEEN_POLL_MS > budget) {
+                throw FlowFailure("TIMEOUT", "the picture did not show on the screen in time", retryable = true, label = label)
+            }
+            ex.sleep(SEEN_POLL_MS)
+            spent += SEEN_POLL_MS
+            ex.checkCancel()
+        }
+    }
+
+    private fun pictureBox(match: kotlinx.serialization.json.JsonElement): SeenWords.Box? {
+        val box = (match as? JsonObject)?.get("box") as? JsonObject ?: return null
+        return SeenWords.Box(
+            wholeNumber(box, "left").toInt(),
+            wholeNumber(box, "top").toInt(),
+            wholeNumber(box, "width").toInt(),
+            wholeNumber(box, "height").toInt(),
+        )
     }
 
     /** Reads the screen until the words show, or the step's time is up. What was read is never logged or kept. */

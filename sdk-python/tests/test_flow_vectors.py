@@ -98,6 +98,10 @@ class FlowVectorContract(unittest.TestCase):
         if "ocr_lines" in device:
             dev.grants.add("vision.read")
             dev.ocr_lines = device["ocr_lines"]
+        # S10-03: the places a picture is found, for the steps that look for one.
+        if "picture_matches" in device:
+            dev.grants.add("vision.read")
+            dev.picture_matches = device["picture_matches"]
         broker = SimBroker(dev, device.get("fail_first"))
         events: list[dict] = []
         ex = Exec(broker, emit=events.append, check=lambda: None,

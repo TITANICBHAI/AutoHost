@@ -100,6 +100,9 @@ def run_case(name: str, flow: dict, device: dict, *, config=None, profile=None, 
     if "ocr_lines" in device:
         dev.grants.add("vision.read")
         dev.ocr_lines = device["ocr_lines"]
+    if "picture_matches" in device:
+        dev.grants.add("vision.read")
+        dev.picture_matches = device["picture_matches"]
     broker = SimBroker(dev, device.get("fail_first"))
     events: list[dict] = []
     ex = Exec(broker, emit=events.append, check=lambda: None, sleep=broker_sleep(broker),
@@ -758,6 +761,26 @@ run_case("wait_seen_times_out_when_the_words_never_show", {
 
 parse_error_case("parse_error_tap_seen_needs_words", {
     "schema": 1, "steps": [{"tapSeen": {}}],
+})
+
+PICTURE_DEVICE = {"picture_matches": [
+    {"score": 0.93, "box": {"left": 100, "top": 500, "width": 80, "height": 60}},
+]}
+
+run_case("tap_picture_taps_the_middle_of_the_picture", {
+    "schema": 1, "steps": [{"tapPicture": {"image": "AAAA"}}],
+}, PICTURE_DEVICE)
+
+run_case("tap_picture_exact_does_not_accept_a_close_one", {
+    "schema": 1, "steps": [{"tapPicture": {"image": "AAAA", "match": "exact", "timeout": 3}}],
+}, PICTURE_DEVICE)
+
+parse_error_case("parse_error_tap_picture_needs_a_picture", {
+    "schema": 1, "steps": [{"tapPicture": {}}],
+})
+
+parse_error_case("parse_error_picture_match_must_be_known", {
+    "schema": 1, "steps": [{"waitPicture": {"image": "AAAA", "match": "near"}}],
 })
 
 parse_error_case("parse_error_wait_needs_a_duration", {

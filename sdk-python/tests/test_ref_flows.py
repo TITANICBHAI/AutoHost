@@ -970,6 +970,67 @@ class SeenWordsTests(unittest.TestCase):
                     parse_flow({"schema": 1, "steps": [{command: body}]})
 
 
+def _looked(*corners, width=1080, height=2400, size=(80, 60)):
+    return {"width": width, "height": height, "duration_ms": 100,
+            "matches": [{"score": 0.99, "box": {"left": x, "top": y, "width": size[0], "height": size[1]}}
+                        for x, y in corners]}
+
+
+class PictureStepTests(unittest.TestCase):
+    """S10-03: tapPicture and waitPicture look for a small picture until it shows."""
+
+    def _run(self, step, *looks):
+        shots = list(looks)
+
+        def match(args):
+            return shots.pop(0) if len(shots) > 1 else shots[0]
+
+        runner = Runner(StubBroker(handlers={("vision", "template_match"): match}))
+        return runner, runner.run({"schema": 1, "steps": [step]})
+
+    def test_tap_picture_taps_the_middle_of_the_picture(self):
+        runner, outcome = self._run({"tapPicture": {"image": "AAAA"}}, _looked((100, 500)))
+        self.assertEqual("SUCCEEDED", outcome["status"])
+        self.assertEqual([{"x": 140, "y": 530}], runner.calls("device.ui", "tap"))
+        self.assertEqual([{"needle_png": "AAAA", "threshold": 0.9}], runner.calls("vision", "template_match"))
+
+    def test_tap_picture_scales_a_smaller_screenshot_to_the_screen(self):
+        runner, _ = self._run({"tapPicture": {"image": "AAAA"}}, _looked((100, 200), width=540, height=1200))
+        self.assertEqual([{"x": 280, "y": 460}], runner.calls("device.ui", "tap"))
+
+    def test_how_close_it_must_be_can_be_chosen(self):
+        for name, threshold in (("exact", 0.95), ("close", 0.9), ("loose", 0.8)):
+            runner, _ = self._run({"waitPicture": {"image": "AAAA", "match": name}}, _looked((1, 1)))
+            self.assertEqual(threshold, runner.calls("vision", "template_match")[0]["threshold"], name)
+
+    def test_the_second_place_is_tapped_when_asked_for(self):
+        runner, _ = self._run({"tapPicture": {"image": "AAAA", "nth": 2}}, _looked((100, 300), (100, 900)))
+        self.assertEqual([{"x": 140, "y": 930}], runner.calls("device.ui", "tap"))
+
+    def test_wait_picture_looks_again_until_it_shows_and_taps_nothing(self):
+        runner, outcome = self._run({"waitPicture": {"image": "AAAA"}}, _looked(), _looked(), _looked((1, 1)))
+        self.assertEqual("SUCCEEDED", outcome["status"])
+        self.assertEqual(3, len(runner.calls("vision", "template_match")))
+        self.assertEqual([1.1, 1.1], runner.broker.sleeps)
+        self.assertEqual([], runner.calls("device.ui", "tap"))
+
+    def test_a_picture_that_never_shows_is_a_timeout(self):
+        runner, outcome = self._run({"tapPicture": {"image": "AAAA", "timeout": 3}}, _looked())
+        self.assertEqual(("FAILED", "TIMEOUT"), (outcome["status"], outcome["reason"]))
+        self.assertEqual(3, len(runner.calls("vision", "template_match")))
+
+    def test_the_picture_is_never_in_the_events(self):
+        runner, _ = self._run({"tapPicture": {"image": "c2VjcmV0cGljdHVyZQ", "timeout": 0}}, _looked())
+        self.assertNotIn("c2VjcmV0cGljdHVyZQ", json.dumps(runner.events))
+
+    def test_shapes_that_are_refused(self):
+        for body in ({}, {"image": ""}, {"image": 3}, {"image": "A", "match": "near"},
+                     {"image": "A", "nth": 0}, {"image": "A", "text": "x"}):
+            for command in ("tapPicture", "waitPicture"):
+                with self.assertRaises(FlowError, msg=(command, body)):
+                    parse_flow({"schema": 1, "steps": [{command: body}]})
+
+
 class WakeScreenResultTests(unittest.TestCase):
     """S09-11: asking is not waking; a screen still off fails the step."""
 
