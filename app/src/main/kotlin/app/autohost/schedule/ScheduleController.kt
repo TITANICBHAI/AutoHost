@@ -20,6 +20,7 @@ import app.autohost.core.model.isHhMm
 import app.autohost.core.model.parseIsoToMs
 import app.autohost.core.model.toMinutes
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -111,9 +112,9 @@ class ScheduleController(
      * One fire delivered by a backend. Re-arms FIRST (a slow run must never push the next fire
      * later than due, §11.3), then launches the fan-out targets through the run path.
      */
-    fun onFire(fireId: String) {
+    fun onFire(fireId: String): Job {
         val scheduleId = scheduleIdOf(fireId)
-        scope.launch {
+        return scope.launch {
             val state = data.schedules.byScheduleId(scheduleId) ?: return@launch
             val rule = parseRule(state.ruleJson) ?: return@launch
             armNext(scheduleId)

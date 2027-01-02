@@ -53,6 +53,8 @@ class TriggerController(
     private val scope: CoroutineScope,
     private val hub: EventHub,
     private val fireAction: suspend (taskId: String, profileId: String?, triggerType: String, payload: JsonObject) -> String?,
+    /** A rule the person gave a time could not start its task (S04-05). */
+    private val onNotStarted: suspend (taskId: String) -> Unit = {},
 ) {
 
     private val data get() = (app as AutoHostApp).graph.data
@@ -168,7 +170,7 @@ class TriggerController(
      * window on every matching burst; at the deadline [launchAfterDebounce] re-checks the guards
      * and applies the busy gate.
      */
-    private fun deliver(entry: Entry, event: TriggerEvent, synthetic: Boolean) {
+    private fun deliver(entry: Entry, event: TriggerEvent, synthetic: Boolean): Job? {
         val rule = entry.rule
         val state = states.getOrPut(entry.entity.ruleId) {
             RuleState(lastFireAtMs = entry.entity.lastFireAt, launchCount = entry.entity.launchCount)
@@ -178,7 +180,7 @@ class TriggerController(
         // Grant gate (§11.8: delivery is scoped to what the grant names).
         if (entry.requiredGrant != null && entry.requiredGrant !in state.grants) {
             recordStatus(entry, "DROPPED_NO_GRANT", now)
-            return
+            return null
         }
 
         if (!synthetic && rule.debounceMs > 0) {
@@ -190,11 +192,11 @@ class TriggerController(
                 is TriggerDecisionEngine.Decision.Fire -> Unit // unreachable: debounce > 0 returns Debounce
                 is TriggerDecisionEngine.Decision.Cooldown -> {
                     recordStatus(entry, "COOLDOWN", now)
-                    return
+                    return null
                 }
                 TriggerDecisionEngine.Decision.LimitReached -> {
                     recordStatus(entry, "LIMIT", now)
-                    return
+                    return null
                 }
                 is TriggerDecisionEngine.Decision.Debounce -> {
                     synchronized(state) {
@@ -213,12 +215,12 @@ class TriggerController(
                         }
                     }
                     recordStatus(entry, "DEBOUNCING", now)
-                    return
+                    return null
                 }
             }
         }
 
-        launchAfterDebounce(entry, event.combinedPayload(entry))
+        return launchAfterDebounce(entry, event.combinedPayload(entry))
     }
 
     private fun guardState(state: RuleState) = TriggerDecisionEngine.RuleState(
@@ -226,7 +228,8 @@ class TriggerController(
         launchCount = state.launchCount,
     )
 
-    private fun launchAfterDebounce(entry: Entry, payload: JsonObject) {
+    /** The start of the run, when one was started; null when a guard or the busy gate held it back. */
+    private fun launchAfterDebounce(entry: Entry, payload: JsonObject): Job? {
         val rule = entry.rule
         val state = states.getOrPut(entry.entity.ruleId) {
             RuleState(lastFireAtMs = entry.entity.lastFireAt, launchCount = entry.entity.launchCount)
@@ -240,18 +243,18 @@ class TriggerController(
             is TriggerDecisionEngine.Decision.Fire -> Unit
             is TriggerDecisionEngine.Decision.Cooldown -> {
                 recordStatus(entry, "COOLDOWN", now)
-                return
+                return null
             }
             TriggerDecisionEngine.Decision.LimitReached -> {
                 recordStatus(entry, "LIMIT", now)
-                return
+                return null
             }
-            is TriggerDecisionEngine.Decision.Debounce -> return
+            is TriggerDecisionEngine.Decision.Debounce -> return null
         }
 
         // Busy gate — what happens when the target already has an active run (§11.9).
         val taskBusy = runStore.runs.value.any { it.taskId == entry.entity.taskId && it.active }
-        when (val busy = BusyGate.decide(rule.busyPolicy, taskBusy, state.queue.size, rule.queueMax)) {
+        return when (val busy = BusyGate.decide(rule.busyPolicy, taskBusy, state.queue.size, rule.queueMax)) {
             BusyGate.Decision.Fire -> fire(entry, payload)
             BusyGate.Decision.Replace -> {
                 val cancelled = (app as AutoHostApp).graph.cancelRunsOfTask(entry.entity.taskId)
@@ -260,19 +263,23 @@ class TriggerController(
                 })
                 fire(entry, payload)
             }
-            BusyGate.Decision.Drop -> recordStatus(entry, "BUSY_DROPPED", now)
+            BusyGate.Decision.Drop -> {
+                recordStatus(entry, "BUSY_DROPPED", now)
+                null
+            }
             is BusyGate.Decision.Enqueue -> {
                 synchronized(state) {
                     if (busy.droppedOldest > 0 && state.queue.isNotEmpty()) state.queue.removeFirst()
                     state.queue.addLast(payload)
                 }
                 recordStatus(entry, "QUEUED", now)
+                null
             }
         }
     }
 
-    private fun fire(entry: Entry, payload: JsonObject) {
-        scope.launch {
+    private fun fire(entry: Entry, payload: JsonObject): Job {
+        return scope.launch {
             val state = states.getOrPut(entry.entity.ruleId) { RuleState() }
             // Re-check guards with the LIVE counters (a queue drain may race the cooldown window).
             when (
@@ -298,6 +305,7 @@ class TriggerController(
                 payload,
             )
             val outcome = if (runId != null) "FIRED" else "REFUSED"
+            if (runId == null && entry.entity.source.startsWith("time.")) onNotStarted(entry.entity.taskId)
             state.lastFireAtMs = clock.nowMs()
             state.launchCount += 1
             data.triggers.touchFired(entry.entity.ruleId)
@@ -387,8 +395,8 @@ class TriggerController(
     // ------------------------------------------------------------------ time sources (§11.9)
 
     /** Arms every enabled time.* rule through the shared backends (one fire per rule). */
-    fun armTimeRules() {
-        scope.launch {
+    fun armTimeRules(): Job {
+        return scope.launch {
             val rules = data.triggers.enabledRules()
                 .filter { it.source in TriggerSource.TIMED }
             for (entity in rules) {
@@ -407,19 +415,20 @@ class TriggerController(
     }
 
     /** One armed fire delivered by a backend (AlarmReceiver routes `trig-` here). */
-    fun onTimeFire(fireId: String) {
+    fun onTimeFire(fireId: String): Job {
         val ruleId = fireId.removePrefix(FIRE_PREFIX)
-        scope.launch {
+        return scope.launch {
             val entity = data.triggers.byRuleId(ruleId) ?: return@launch
             if (!entity.enabled) return@launch
             val timed = parseTimedRule(entity) ?: return@launch
             val entry = Entry(entity, timed.rule, EventSourceCatalog.byKind(entity.source)?.requiredGrant)
-            deliver(
+            val started = deliver(
                 entry,
                 TriggerEvent(kind = entity.source, payload = buildJsonObject { put("scheduled", true) }, atMs = clock.nowMs()),
                 synthetic = true,
             )
-            armTimeRules() // re-arm for the next occurrence (§11.3 one-alarm rule)
+            armTimeRules().join() // re-arm for the next occurrence (§11.3 one-alarm rule), before waiting for the run
+            started?.join() // the caller keeps the phone awake until the run exists
         }
     }
 

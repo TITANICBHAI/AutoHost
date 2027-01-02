@@ -77,7 +77,6 @@ import app.autohost.core.engine.orchestrator.ResourceLocks
 import app.autohost.core.engine.orchestrator.RunRecord
 import app.autohost.core.engine.orchestrator.RunOrchestrator
 import app.autohost.core.engine.orchestrator.StartRequest
-import app.autohost.core.engine.schedule.AlarmBackend
 import app.autohost.core.engine.schedule.JobBackend
 import app.autohost.core.engine.schedule.ScheduleEngine
 import app.autohost.core.engine.schedule.SchedulerBackend
@@ -103,7 +102,9 @@ import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asExecutor
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -374,7 +375,7 @@ class AppGraph(val application: Application) {
 
     val scheduleBackends: Map<String, SchedulerBackend> by lazy {
         buildMap {
-            put("alarm", AlarmBackend(application))
+            put("alarm", app.autohost.receiver.AlarmReceiver.backend(application))
             put(
                 "work",
                 WorkBackend(application, app.autohost.service.ScheduleFireWorker::class.java, clock),
@@ -661,6 +662,49 @@ class AppGraph(val application: Application) {
         triggerType: String,
         triggerPayload: JsonObject = JsonObject(emptyMap()),
     ): String? {
+        val manifest = runnableTasks.find(taskId)?.manifest ?: return null
+        // S04-06: a run set for a time, on a screen, first needs the screen on and past the lock.
+        val needsScreen = manifest.execution.needsUnlockedScreen || actsOnScreen(manifest)
+        if (!needsScreen || !app.autohost.schedule.UnattendedRuns.isTimed(triggerType, triggerPayload)) {
+            return startRunNow(taskId, profileId, triggerType, triggerPayload)
+        }
+        val screen = screenReady.open()
+        if (screen is app.autohost.core.engine.orchestrator.ScreenReady.Result.Blocked) {
+            AhLog.w("app", "screen not ready", buildJsonObject { put("task_id", taskId); put("reason", screen.reason) })
+            runOutcomes.blocked(
+                taskId,
+                manifest.name,
+                screen.reason,
+                alsoNotStarted = triggerType == app.autohost.schedule.TriggerController.TRIGGER_EVENT,
+            )
+            return null
+        }
+        var runId: String? = null
+        try {
+            runId = startRunNow(taskId, profileId, triggerType, triggerPayload)
+        } finally {
+            if (runId == null) screenReady.close()
+        }
+        val started = runId ?: return null
+        appScope.launch {
+            // Let go when the run ends; a run that waits for hours does not hold the screen for hours.
+            withTimeoutOrNull(app.autohost.schedule.DeviceScreenPort.LIMIT_MS) {
+                runStore.runs.first { runs -> runs.none { it.runId == started && it.active } }
+            }
+            screenReady.close()
+        }
+        return started
+    }
+
+    private fun actsOnScreen(manifest: app.autohost.core.model.TaskManifest): Boolean =
+        manifest.execution.uiExclusive || manifest.needs.capabilities.any { it.id == "device.ui.act" }
+
+    private suspend fun startRunNow(
+        taskId: String,
+        profileId: String?,
+        triggerType: String,
+        triggerPayload: JsonObject,
+    ): String? {
         val task = runnableTasks.find(taskId) ?: return null
         val manifest = task.manifest
         // P11-04 (ADR-080): app packs referenced by the task ride the run config (`config.packs`)
@@ -670,8 +714,7 @@ class AppGraph(val application: Application) {
         val profileValues = profileRow?.valuesJson?.let {
             AhJson.json.decodeFromString(JsonObject.serializer(), it)
         } ?: JsonObject(emptyMap())
-        val uiActing = manifest.execution.uiExclusive ||
-            manifest.needs.capabilities.any { it.id == "device.ui.act" }
+        val uiActing = actsOnScreen(manifest)
 
         // P4-09 preflight — scheduled fires only (§11.5); outcomes: proceed/wait/WAITING_USER/SKIPPED
         if (triggerType == ScheduleController.TRIGGER_SCHEDULE) {
@@ -1429,7 +1472,48 @@ class AppGraph(val application: Application) {
             fireAction = { taskId, profileId, triggerType, payload ->
                 startRun(taskId, profileId, triggerType, payload)
             },
+            onNotStarted = { taskId ->
+                runOutcomes.notStarted(taskId, runnableTasks.find(taskId)?.manifest?.name ?: application.getString(R.string.app_name))
+            },
         )
+    }
+
+    /** S04-05: what the person is told about a run nobody was watching. */
+    private val runOutcomes by lazy { app.autohost.notify.RunOutcomeNotifier(application) }
+
+    /** S04-07: the saved lock PIN, if the person turned that on. */
+    val unlockPin by lazy {
+        app.autohost.schedule.UnlockPinStore(
+            application,
+            app.autohost.core.data.secrets.AndroidKeystoreAead("autohost-unlock-v1"),
+        )
+    }
+
+    /** S04-06: wakes the phone for a run set for a time, and lets it go again. */
+    private val screenReady by lazy {
+        app.autohost.core.engine.orchestrator.ScreenReady(app.autohost.schedule.DeviceScreenPort(application), unlockPin)
+    }
+
+    /** S04-07: how the last "try it" on the unlock screen ended; null before one has. */
+    val unlockTrial = kotlinx.coroutines.flow.MutableStateFlow<app.autohost.core.engine.orchestrator.ScreenReady.Result?>(null)
+
+    /** S04-07: locks the phone and opens it again, so the person finds out now and not at the set time. */
+    fun tryUnlock() {
+        appScope.launch {
+            unlockTrial.value = null
+            if (!app.autohost.capabilities.a11y.LockScreenActions.lockNow()) {
+                unlockTrial.value =
+                    app.autohost.core.engine.orchestrator.ScreenReady.Result.Blocked("A11Y_SERVICE_DISABLED")
+                return@launch
+            }
+            kotlinx.coroutines.delay(UNLOCK_TRY_PAUSE_MS)
+            val result = screenReady.open()
+            if (result == app.autohost.core.engine.orchestrator.ScreenReady.Result.Ready) {
+                kotlinx.coroutines.delay(UNLOCK_TRY_PAUSE_MS) // long enough to see it open before it locks again
+                screenReady.close()
+            }
+            unlockTrial.value = result
+        }
     }
 
     /** P7-06: floating control bubble (auto-shows for UI-acting runs, plan §10.3). */
@@ -1724,8 +1808,11 @@ class AppGraph(val application: Application) {
         // the same stream releases scheduled runs' UI locks on terminal transitions (P4-08),
         // closes open prompts (P5-06) and closes remaining incidents (P5-07).
         var previousStatuses = emptyMap<String, String>()
+        val runAwake = app.autohost.schedule.RunAwake(application)
         appScope.launch {
             runStore.runs.collect { runs ->
+                runAwake.update(runs)
+                runOutcomes.onRuns(runs)
                 if (runs.any { it.active }) {
                     RunForegroundService.start(application)
                 } else {
@@ -2011,6 +2098,9 @@ class AppGraph(val application: Application) {
 
         /** Give the DB and providers a beat before the first reconcile pass after process start. */
         const val RECONCILE_STARTUP_DELAY_MS = 4_000L
+
+        /** S04-07: the gap between the steps of "try it" on the unlock screen. */
+        const val UNLOCK_TRY_PAUSE_MS = 3_000L
     }
 }
 

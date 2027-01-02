@@ -2,6 +2,7 @@ package app.autohost.runtime.python
 
 import app.autohost.broker.ICapabilityBroker
 import app.autohost.core.common.AhJson
+import app.autohost.core.common.WorkerSlots
 import app.autohost.core.model.RunSpec
 import app.autohost.runtime.api.RunHandle
 import app.autohost.runtime.api.RuntimeProvider
@@ -13,7 +14,6 @@ import android.os.IBinder
 import app.autohost.broker.ITaskWorker
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.withTimeoutOrNull
-import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Runs Python tasks in worker processes (`:w0`…`:w3`, HANDOFF §3). Each start binds one TaskWorkerService,
@@ -31,8 +31,6 @@ class PythonRuntimeProvider(
     @Volatile
     private var deathListener: ((String) -> Unit)? = null
 
-    private val nextSlot = AtomicInteger(0)
-
     override fun setDeathListener(listener: ((String) -> Unit)?) {
         deathListener = listener
     }
@@ -44,27 +42,41 @@ class PythonRuntimeProvider(
         app.autohost.runtime.python.worker.TaskWorkerService3::class.java,
     )
 
+    /** AH-D3: one run per worker process; see [WorkerSlots]. */
+    private val slots = WorkerSlots(serviceClasses.size)
+
     override suspend fun start(spec: RunSpec): RunHandle {
-        val serviceClass = serviceClasses[Math.floorMod(nextSlot.getAndIncrement(), serviceClasses.size)]
-        val intent = Intent(context, serviceClass)
-        val connection = WorkerConnection(spec.runId)
-        val bound = context.bindService(intent, connection, Context.BIND_AUTO_CREATE)
-        if (!bound) {
-            deathListener?.invoke(spec.runId) // report as death so the run is INTERRUPTED, not assumed running
-            throw IllegalStateException("could not bind worker service ${serviceClass.simpleName}")
+        val lease = slots.take()
+            ?: throw IllegalStateException("all ${serviceClasses.size} Python workers are busy")
+        var started = false
+        try {
+            val serviceClass = serviceClasses[lease.slot]
+            val intent = Intent(context, serviceClass)
+            val connection = WorkerConnection(spec.runId, lease)
+            val bound = context.bindService(intent, connection, Context.BIND_AUTO_CREATE)
+            if (!bound) {
+                deathListener?.invoke(spec.runId) // report as death so the run is INTERRUPTED, not assumed running
+                throw IllegalStateException("could not bind worker service ${serviceClass.simpleName}")
+            }
+            val worker = withTimeoutOrNull(startTimeoutMs) { connection.awaitWorker() }
+            if (worker == null) {
+                runCatching { context.unbindService(connection) }
+                deathListener?.invoke(spec.runId)
+                throw IllegalStateException("worker ${serviceClass.simpleName} did not connect within ${startTimeoutMs}ms")
+            }
+            // start() returns immediately; the run executes on the worker's own thread (AIDL contract).
+            worker.start(AhJson.json.encodeToString(RunSpec.serializer(), spec), brokerBinder)
+            started = true
+            return WorkerRunHandle(spec.runId, worker, connection, lease, context, deathListener)
+        } finally {
+            if (!started) lease.release()
         }
-        val worker = withTimeoutOrNull(startTimeoutMs) { connection.awaitWorker() }
-        if (worker == null) {
-            runCatching { context.unbindService(connection) }
-            deathListener?.invoke(spec.runId)
-            throw IllegalStateException("worker ${serviceClass.simpleName} did not connect within ${startTimeoutMs}ms")
-        }
-        // start() returns immediately; the run executes on the worker's own thread (AIDL contract).
-        worker.start(AhJson.json.encodeToString(RunSpec.serializer(), spec), brokerBinder)
-        return WorkerRunHandle(spec.runId, worker, connection, context, deathListener)
     }
 
-    private inner class WorkerConnection(private val runId: String) : ServiceConnection {
+    private inner class WorkerConnection(
+        private val runId: String,
+        private val lease: WorkerSlots.Lease,
+    ) : ServiceConnection {
         @Volatile
         private var worker: ITaskWorker? = null
 
@@ -83,11 +95,13 @@ class PythonRuntimeProvider(
 
         override fun onServiceDisconnected(name: ComponentName?) {
             worker = null
+            lease.release()
             deathListener?.invoke(runId)
         }
 
         override fun onBindingDied(name: ComponentName?) {
             worker = null
+            lease.release()
             deathListener?.invoke(runId)
         }
     }
@@ -96,6 +110,7 @@ class PythonRuntimeProvider(
         override val runId: String,
         private val worker: ITaskWorker,
         private val connection: ServiceConnection,
+        private val lease: WorkerSlots.Lease,
         private val appContext: Context,
         private val deathListener: ((String) -> Unit)?,
     ) : RunHandle {
@@ -122,8 +137,12 @@ class PythonRuntimeProvider(
                 val activityManager = appContext.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
                 activityManager.killBackgroundProcesses(appContext.packageName)
             }
+            lease.release()
         }
 
-        override fun release() = guarded { appContext.unbindService(connection) }
+        override fun release() {
+            guarded { appContext.unbindService(connection) }
+            lease.release()
+        }
     }
 }

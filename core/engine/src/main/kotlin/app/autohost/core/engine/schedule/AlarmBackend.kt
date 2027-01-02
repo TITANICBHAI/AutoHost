@@ -2,6 +2,7 @@ package app.autohost.core.engine.schedule
 
 import android.app.AlarmManager
 import android.app.PendingIntent
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.os.Build
@@ -12,7 +13,7 @@ import android.os.Build
  * checked per API (§3.5): implicit on 29–30, `SCHEDULE_EXACT_ALARM` on 31–32, `USE_EXACT_ALARM`/
  * user grant on 33+; refusal degrades to the Work backend with the "timing may be late" badge.
  */
-class AlarmBackend(private val context: Context) : SchedulerBackend {
+class AlarmBackend(private val context: Context, private val receiver: ComponentName) : SchedulerBackend {
 
     override val kind: String = "alarm"
 
@@ -43,8 +44,9 @@ class AlarmBackend(private val context: Context) : SchedulerBackend {
     }
 
     private fun pendingIntent(fireId: String): PendingIntent {
+        // The receiver is named: it has no intent filter, so an action alone would be delivered to nobody (S04-02).
         val intent = Intent(ACTION_FIRE)
-            .setPackage(context.packageName)
+            .setComponent(receiver)
             .putExtra(EXTRA_FIRE_ID, fireId)
         return PendingIntent.getBroadcast(
             context,

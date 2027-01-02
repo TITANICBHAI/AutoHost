@@ -35,6 +35,9 @@ abstract class BaseTaskWorkerService : Service() {
         override fun start(runSpecJson: String?, broker: ICapabilityBroker?) {
             val specJson = runSpecJson ?: return
             val capabilityBroker = broker ?: return
+            // A process serves one run. A second start means a script outlived its kill (or the process is about
+            // to recycle), so end the process rather than share globals with it; the caller sees the start fail.
+            if (runThread.get() != null) Process.killProcess(Process.myPid())
             val bridge = PyBridge(capabilityBroker, runToken = runSpecToken(specJson))
             launchRun(specJson, bridge)
         }

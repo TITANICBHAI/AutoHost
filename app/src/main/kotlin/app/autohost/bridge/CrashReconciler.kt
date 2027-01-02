@@ -3,6 +3,7 @@ package app.autohost.bridge
 import app.autohost.AppGraph
 import app.autohost.core.common.AhJson
 import app.autohost.core.common.AhLog
+import app.autohost.core.engine.orchestrator.RunStore
 import app.autohost.core.model.RunStatus
 import app.autohost.core.model.TaskManifest
 import kotlinx.coroutines.runBlocking
@@ -28,7 +29,7 @@ class CrashReconciler(private val graph: AppGraph) {
                 rows += graph.data.runDao.byStatus(status)
             }
             rows
-        }
+        }.filter { isOrphan(it.runId, graph.runStore) }
         if (orphans.isEmpty()) return
         AhLog.i(TAG, "reconciling orphaned runs", buildJsonObject { put("why", why); put("count", orphans.size) })
         for (row in orphans) {
@@ -77,5 +78,11 @@ class CrashReconciler(private val graph: AppGraph) {
 
         /** Everything that implies a live worker — impossible right after process start (plan §12.4). */
         val ORPHAN_STATUSES = listOf("STARTING", "RUNNING", "PAUSED", "WAITING_USER")
+
+        /**
+         * A row for a run this process holds is not an orphan. An alarm that had to start the app starts its run before
+         * this pass gets there, and the pass used to mark that new run interrupted (S04-04).
+         */
+        fun isOrphan(runId: String, live: RunStore): Boolean = live.get(runId) == null
     }
 }
