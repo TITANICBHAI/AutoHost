@@ -18,6 +18,14 @@ class NodeIdentityGuardTest {
     )
 
     @Test
+    fun `given a password field with a description and content when refreshed then it still looks the same`() {
+        val seen = node(text = "") // password words are never stored
+        assertTrue(NodeRegistry.looksLike(seen, password = true, text = "••••", desc = "Password", left = 10, top = 20))
+        assertEquals(false, NodeRegistry.looksLike(seen, password = false, text = "other", desc = "", left = 10, top = 20))
+        assertEquals(false, NodeRegistry.looksLike(seen, password = true, text = "", desc = "", left = 10, top = 99))
+    }
+
+    @Test
     fun `given the same node when verified then Match`() {
         assertEquals(NodeIdentityGuard.Verdict.Match, NodeIdentityGuard.verify(node(), node()))
     }

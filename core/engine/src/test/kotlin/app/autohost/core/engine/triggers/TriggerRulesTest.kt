@@ -93,6 +93,20 @@ class EventMatcherTest {
     }
 
     @Test
+    fun `battery level with crossing fires only on the change that reaches the level`() {
+        val r = rule("battery.level", """{"op":"gte","percent":80,"crossing":"true"}""")
+        fun level(now: Int, before: Int?) = event(
+            "battery.level",
+            payload = buildJsonObject { put("level", now); if (before != null) put("previous", before) },
+        )
+        assertEquals(true, EventMatcher.matches(level(80, 79), r))
+        assertEquals("a skipped level still counts", true, EventMatcher.matches(level(81, 79), r))
+        assertEquals(false, EventMatcher.matches(level(81, 80), r))
+        assertEquals(false, EventMatcher.matches(level(80, 81), r))
+        assertEquals(false, EventMatcher.matches(level(85, null), r))
+    }
+
+    @Test
     fun `network type filter is optional`() {
         val r = rule("network.connected", """{"type":"wifi"}""")
         assertEquals(true, EventMatcher.matches(event("network.connected", payload = buildJsonObject { put("type", "wifi") }), r))

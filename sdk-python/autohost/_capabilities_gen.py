@@ -146,13 +146,14 @@ CATALOG = [
         "name": "click",
         "params": {
           "expect": "Selector?",
+          "fallback": "{x:int, y:int}?",
           "retry_if_no_change": "bool?",
           "strategy": "'auto|node|ancestor|coordinate'?",
           "target": "NodeRef|Selector",
           "timeout_ms": "int?"
         },
         "requires": "device.ui.act",
-        "returns": "{method:'NODE_ACTION|ANCESTOR_ACTION|COORDINATE', verified:bool, effect?:'changed|unchanged|unverifiable', warnings?:[string]}",
+        "returns": "{method:'NODE_ACTION|ANCESTOR_ACTION|COORDINATE', verified:bool, effect?:'changed|unchanged|unverifiable', warnings?:[string], fallback_used?:bool}",
         "risk": "low",
         "timeoutMs": 10000
       },
@@ -170,12 +171,13 @@ CATALOG = [
         ],
         "name": "long_click",
         "params": {
+          "fallback": "{x:int, y:int}?",
           "retry_if_no_change": "bool?",
           "target": "NodeRef|Selector",
           "timeout_ms": "int?"
         },
         "requires": "device.ui.act",
-        "returns": "{method:string, verified?:bool, effect?:'changed|unchanged|unverifiable', warnings?:[string]}",
+        "returns": "{method:string, verified?:bool, effect?:'changed|unchanged|unverifiable', warnings?:[string], fallback_used?:bool}",
         "risk": "low",
         "timeoutMs": 10000
       },

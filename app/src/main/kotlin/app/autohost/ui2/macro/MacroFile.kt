@@ -59,6 +59,7 @@ object MacroFile {
             is MacroStep.Tap -> {
                 put("kind", "tap"); put("pkg", step.pkg); put("text", step.text); put("find", find(step.find))
                 put("optional", step.optional); put("find_seconds", step.findSeconds)
+                step.backup?.let { put("backup", spot(it)) }
             }
             is MacroStep.WaitFor -> {
                 put("kind", "wait_for"); put("pkg", step.pkg); put("text", step.text); put("seconds", step.seconds)
@@ -81,6 +82,7 @@ object MacroFile {
             is MacroStep.LongPress -> {
                 put("kind", "long_press"); put("pkg", step.pkg); put("text", step.text); put("find", find(step.find))
                 put("optional", step.optional); put("find_seconds", step.findSeconds)
+                step.backup?.let { put("backup", spot(it)) }
             }
             is MacroStep.ScrollTo -> {
                 put("kind", "scroll_to"); put("pkg", step.pkg); put("text", step.text); put("direction", step.direction)
@@ -124,7 +126,9 @@ object MacroFile {
         "notify" -> MacroStep.Notify(o.text("title"), o.text("text"))
         "open_app" -> MacroStep.OpenApp(o.text("pkg"))
         "open_link" -> MacroStep.OpenLink(o.text("url"), o.text("pkg"))
-        "tap" -> MacroStep.Tap(o.text("pkg"), o.text("text"), readFind(o), o.flag("optional"), o.number("find_seconds"))
+        "tap" -> MacroStep.Tap(
+            o.text("pkg"), o.text("text"), readFind(o), o.flag("optional"), o.number("find_seconds"), readBackup(o),
+        )
         "wait_for" -> MacroStep.WaitFor(o.text("pkg"), o.text("text"), o.number("seconds"), readFind(o), o.flag("gone"), o.flag("optional"))
         "wait" -> MacroStep.Wait(o.text("seconds"))
         "wait_notification" -> MacroStep.WaitNotification(o.text("pkg"), o.text("words"), o.number("seconds"))
@@ -132,7 +136,9 @@ object MacroFile {
         "log" -> MacroStep.Log(o.text("message"))
         "type_text" -> MacroStep.TypeText(o.text("pkg"), o.text("field"), o.text("text"), readFind(o), o.number("find_seconds"))
         "read_text" -> MacroStep.ReadText(o.text("pkg"), o.text("target"), o.text("into"), readFind(o))
-        "long_press" -> MacroStep.LongPress(o.text("pkg"), o.text("text"), readFind(o), o.flag("optional"), o.number("find_seconds"))
+        "long_press" -> MacroStep.LongPress(
+            o.text("pkg"), o.text("text"), readFind(o), o.flag("optional"), o.number("find_seconds"), readBackup(o),
+        )
         "scroll_to" -> MacroStep.ScrollTo(o.text("pkg"), o.text("text"), o.text("direction"), readFind(o), o.flag("optional"))
         "clear_field" -> MacroStep.ClearField(o.text("pkg"), o.text("field"), readFind(o), o.number("find_seconds"))
         "check" -> MacroStep.Check(o.text("pkg"), o.text("text"), readFind(o), o.flag("absent"))
@@ -177,6 +183,9 @@ object MacroFile {
         val s = o.getValue(key).jsonObject
         return Spot(s.number("x"), s.number("y"), s.number("x_fine"), s.number("y_fine"))
     }
+
+    // Macros saved before this existed have no saved spot, which is what a missing key means.
+    private fun readBackup(o: JsonObject): Spot? = if (o.containsKey("backup")) readSpot(o, "backup") else null
 
     private fun named(values: List<NamedValue>): JsonArray = buildJsonArray {
         values.forEach { add(buildJsonObject { put("name", it.name); put("value", it.value) }) }

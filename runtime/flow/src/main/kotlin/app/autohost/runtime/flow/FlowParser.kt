@@ -223,12 +223,14 @@ object FlowParser {
         }
         "tapOn" -> {
             requireSelector(body, where)
-            reject(body, SELECTOR_KEYS + setOf("waitToSettle", "retryTapIfNoChange") + MODIFIER_KEYS, where)
+            requireOrAt(body, where)
+            reject(body, SELECTOR_KEYS + setOf("waitToSettle", "retryTapIfNoChange", "orAt") + MODIFIER_KEYS, where)
             Extras()
         }
         "longPressOn" -> {
             requireSelector(body, where)
-            reject(body, SELECTOR_KEYS + setOf("waitToSettle") + MODIFIER_KEYS, where)
+            requireOrAt(body, where)
+            reject(body, SELECTOR_KEYS + setOf("waitToSettle", "orAt") + MODIFIER_KEYS, where)
             Extras()
         }
         "inputText" -> {
@@ -499,6 +501,15 @@ object FlowParser {
         if (!pixels && ScreenShare.of(value) == null) {
             die("$where: $key must be an integer >= 0 or a share of the screen from \"0%\" to \"100%\"")
         }
+    }
+
+    /** `orAt: {x, y}`: where to tap if the element is never found. Both are pixels or shares, as for `swipe`. */
+    private fun requireOrAt(body: JsonObject, where: String) {
+        val raw = body["orAt"] ?: return
+        val spot = raw as? JsonObject ?: die("$where: orAt must be an object with x and y")
+        reject(spot, setOf("x", "y"), "$where: orAt")
+        requireSwipePoint(spot, "x", "$where: orAt")
+        requireSwipePoint(spot, "y", "$where: orAt")
     }
 
     private fun requireInt(body: JsonObject, key: String, where: String, minimum: Int) {

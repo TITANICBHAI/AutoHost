@@ -341,6 +341,46 @@ class A11yUiProviderTest {
         assertEquals(listOf("click", "long_click"), actions.clicks)
     }
 
+    private fun missingButtonWithSpot() = buildJsonObject {
+        put("target", buildJsonObject { put("selector", selectorFor(idTerm("fx_gone"))) })
+        put("fallback", buildJsonObject { put("x", 540); put("y", 1200) })
+    }
+
+    private fun setUpWithFrontApp(pkg: String) {
+        val front = RootResolver.WindowMeta(1, 1, "application", pkg, active = true, focused = true, hasRoot = true)
+        setUpProvider(snapshotOf(*tree().toTypedArray()).copy(windows = listOf(front)))
+    }
+
+    @Test
+    fun `given a missing element and a saved spot when its app is in front then the spot is tapped`() = runTest {
+        setUpWithFrontApp("app.autohost.fixture")
+        val clicked = provider.invoke(ctx, "click", missingButtonWithSpot())
+        assertTrue(clicked.ok)
+        assertEquals("true", (clicked.result!!.jsonObject["fallback_used"] as JsonPrimitive).content)
+        assertEquals(listOf(540f, 1200f, 540f, 1200f), actions.swipes.single().toList())
+        assertTrue(actions.clicks.isEmpty())
+    }
+
+    @Test
+    fun `given a saved spot when another app is in front then nothing is tapped`() = runTest {
+        setUpWithFrontApp("com.someone.else")
+        val clicked = provider.invoke(ctx, "click", missingButtonWithSpot())
+        assertEquals(ErrorCode.NOT_FOUND.name, clicked.error?.code)
+        assertTrue(actions.swipes.isEmpty())
+    }
+
+    @Test
+    fun `given a saved spot when the element is found then the element is clicked`() = runTest {
+        setUpWithFrontApp("app.autohost.fixture")
+        val clicked = provider.invoke(ctx, "click", buildJsonObject {
+            put("target", buildJsonObject { put("selector", selectorFor(idTerm("fx_btn_continue"))) })
+            put("fallback", buildJsonObject { put("x", 540); put("y", 1200) })
+        })
+        assertTrue(clicked.ok)
+        assertEquals(listOf("click"), actions.clicks)
+        assertTrue(actions.swipes.isEmpty())
+    }
+
     @Test
     fun `given set_text by target selector as flows send it then the field is written`() = runTest {
         setUpProvider(snapshotOf(*tree().toTypedArray()))

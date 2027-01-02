@@ -161,6 +161,7 @@ object MacroCompiler {
                     if (!PACKAGE.matches(step.pkg)) problems += "$n needs an app: choose one from the list."
                     checkFind(n, step, step.text, step.find, problems)
                     checkFindSeconds(n, step.findSeconds, problems)
+                    if (step.backup?.let { !onScreen(it) } == true) problems += "$n: pick it from the screen again."
                 }
                 is MacroStep.WaitFor -> {
                     if (!PACKAGE.matches(step.pkg)) problems += "$n needs an app: choose one from the list."
@@ -214,6 +215,7 @@ object MacroCompiler {
                     if (!PACKAGE.matches(step.pkg)) problems += "$n needs an app: choose one from the list."
                     checkFind(n, step, step.text, step.find, problems)
                     checkFindSeconds(n, step.findSeconds, problems)
+                    if (step.backup?.let { !onScreen(it) } == true) problems += "$n: pick it from the screen again."
                 }
                 is MacroStep.ScrollTo -> {
                     if (!PACKAGE.matches(step.pkg)) problems += "$n needs an app: choose one from the list."
@@ -359,6 +361,13 @@ object MacroCompiler {
                 ParamKind.NUMBER -> if (v.toIntOrNull()?.let { it >= 1 } != true) out += "${p.label} must be a whole number of 1 or more."
                 ParamKind.PACKAGE -> if (!PACKAGE.matches(v)) out += "${p.label}: choose an app from the list."
                 ParamKind.TIMES -> out += timesProblems(p.label, v)
+                ParamKind.DAYS -> {
+                    val days = Weekdays.parse(v)
+                    if (days.isEmpty() || days.any { it !in 1..7 }) out += "Pick at least one day."
+                }
+                ParamKind.PERCENT -> if (v.toIntOrNull()?.let { it in 1..100 } != true) {
+                    out += "${p.label} must be a number from 1 to 100."
+                }
                 ParamKind.TEXT -> Unit
             }
         }
@@ -418,8 +427,13 @@ object MacroCompiler {
         for (p in kind.params) {
             val v = values[p.key]?.trim().orEmpty()
             if (v.isEmpty()) continue
-            if (p.kind == ParamKind.NUMBER) put(p.key, v.toInt()) else put(p.key, v)
+            when (p.kind) {
+                ParamKind.NUMBER, ParamKind.PERCENT -> put(p.key, v.toInt())
+                ParamKind.DAYS -> putJsonArray(p.key) { Weekdays.parse(v).distinct().sorted().forEach { add(JsonPrimitive(it)) } }
+                else -> put(p.key, v)
+            }
         }
+        kind.fixed.forEach { (key, value) -> put(key, value) }
     }
 
     /** The inputs go into the flow's own `env` block: that block is what a script or another macro is allowed to override. */
@@ -488,6 +502,12 @@ object MacroCompiler {
         if (part) putJsonObject(key) { put("value", v); put("mode", "contains") } else put(key, selector(v))
     }
 
+    /** Where to tap when the element never shows up; needs the same coordinate right as a spot step. */
+    private fun JsonObjectBuilder.putBackup(spot: Spot?) {
+        if (spot == null) return
+        putJsonObject("orAt") { put("x", spot.xShare); put("y", spot.yShare) }
+    }
+
     private fun swipe(from: Spot, to: Spot, millis: Int): JsonObject = buildJsonObject {
         putJsonObject("swipe") {
             put("x1", from.xShare)
@@ -516,6 +536,7 @@ object MacroCompiler {
                 put("waitToSettle", true)
                 put("timeout", s.findSeconds) // INT-M1g: how long the phone looks for it
                 if (s.optional) put("optional", true)
+                if (s.usesBackup) putBackup(s.backup)
             }
         }
         is MacroStep.WaitFor -> buildJsonObject {
@@ -575,6 +596,7 @@ object MacroCompiler {
                 put("waitToSettle", true)
                 put("timeout", s.findSeconds)
                 if (s.optional) put("optional", true)
+                if (s.usesBackup) putBackup(s.backup)
             }
         }
         is MacroStep.ScrollTo -> buildJsonObject {
@@ -678,6 +700,7 @@ object MacroCompiler {
                 is MacroStep.Tap -> {
                     ui += it.pkg.trim()
                     waitTotal += it.findSeconds
+                    if (it.usesBackup) coordinates = true
                 }
                 is MacroStep.WaitFor -> {
                     ui += it.pkg.trim()
@@ -709,6 +732,7 @@ object MacroCompiler {
                 is MacroStep.LongPress -> {
                     ui += it.pkg.trim()
                     waitTotal += it.findSeconds
+                    if (it.usesBackup) coordinates = true
                 }
                 is MacroStep.ScrollTo -> ui += it.pkg.trim()
                 is MacroStep.ClearField -> {

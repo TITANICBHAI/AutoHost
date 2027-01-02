@@ -12,12 +12,42 @@ enum class ParamKind {
 
     /** INT-M1: one or more times of day with commas between them, like "09:00, 18:00"; the compiler makes one trigger rule per time. */
     TIMES,
+
+    /** Days of the week as numbers with commas, Monday = 1, like "1,3,5"; see [Weekdays]. */
+    DAYS,
+
+    /** A battery level from 1 to 100. */
+    PERCENT,
 }
 
 data class WhenParam(val key: String, val label: String, val kind: ParamKind, val required: Boolean = true, val hint: String = "")
 
-/** One kind of trigger a macro can start from. [source] is a value of schemas/trigger-rule.schema.json `source`. */
-data class WhenKind(val id: String, val label: String, val source: String, val params: List<WhenParam> = emptyList())
+/**
+ * One kind of trigger a macro can start from. [source] is a value of schemas/trigger-rule.schema.json `source`;
+ * [fixed] are rule params the kind always sets, which tell apart two kinds that share a source.
+ */
+data class WhenKind(
+    val id: String,
+    val label: String,
+    val source: String,
+    val params: List<WhenParam> = emptyList(),
+    val fixed: Map<String, String> = emptyMap(),
+)
+
+/** The days a weekly start is limited to, kept as "1,3,5" (Monday = 1, as the schedule engine counts them). */
+object Weekdays {
+    val names = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+
+    fun parse(text: String): List<Int> = text.split(',').mapNotNull { it.trim().toIntOrNull() }
+
+    fun toggled(text: String, day: Int): String {
+        val days = parse(text)
+        return (if (day in days) days - day else days + day).sorted().joinToString(",")
+    }
+
+    /** "Mon, Wed" for 1 and 3; numbers that are no day are left out. */
+    fun words(days: List<Int>): String = days.filter { it in 1..7 }.joinToString(", ") { names[it - 1] }
+}
 
 object WhenKinds {
     val all: List<WhenKind> = listOf(
@@ -26,12 +56,32 @@ object WhenKinds {
             "daily_many", "Several times a day", "time.daily",
             listOf(WhenParam("times", "Times (24 h, with commas)", ParamKind.TIMES, hint = "09:00, 18:00")),
         ),
+        WhenKind(
+            "weekly", "Chosen days at a time", "time.weekly",
+            listOf(
+                WhenParam("days", "Days", ParamKind.DAYS),
+                WhenParam("time", "Time (24 h)", ParamKind.TIME, hint = "07:30"),
+            ),
+        ),
         WhenKind("delay", "After a delay", "time.delay", listOf(WhenParam("seconds", "Seconds from now", ParamKind.NUMBER, hint = "60"))),
         WhenKind("charger_on", "Charger plugged in", "power.connected"),
         WhenKind("charger_off", "Charger unplugged", "power.disconnected"),
         WhenKind("battery_low", "Battery gets low", "battery.low"),
+        WhenKind(
+            "battery_reaches", "Battery charges up to a level", "battery.level",
+            listOf(WhenParam("percent", "Battery percent", ParamKind.PERCENT, hint = "80")),
+            fixed = mapOf("op" to "gte", "crossing" to "true"),
+        ),
+        WhenKind(
+            "battery_drops", "Battery drops to a level", "battery.level",
+            listOf(WhenParam("percent", "Battery percent", ParamKind.PERCENT, hint = "30")),
+            fixed = mapOf("op" to "lte", "crossing" to "true"),
+        ),
         WhenKind("unlocked", "Phone unlocked", "user.present"),
         WhenKind("screen_on", "Screen turns on", "screen.on"),
+        WhenKind("screen_off", "Screen turns off", "screen.off"),
+        WhenKind("mobile_data", "Switched to mobile data", "network.type_changed", fixed = mapOf("type" to "cellular")),
+        WhenKind("offline", "Internet goes away", "network.connected", fixed = mapOf("type" to "none")),
         WhenKind("app_opened", "An app is opened", "app.entered", listOf(WhenParam("package", "App", ParamKind.PACKAGE))),
         WhenKind("app_closed", "An app is closed", "app.exited", listOf(WhenParam("package", "App", ParamKind.PACKAGE))),
         WhenKind(
@@ -212,7 +262,8 @@ sealed interface MacroStep {
 
     /**
      * Tap the element [text] names (found the way [find] says), looking for it for up to [findSeconds] (INT-M1g). With
-     * [optional] a missing element skips the step instead of failing it.
+     * [optional] a missing element skips the step instead of failing it. [backup] is where the element was when it was picked;
+     * it is tapped when the element cannot be found, see [usesBackup].
      */
     data class Tap(
         val pkg: String,
@@ -220,8 +271,12 @@ sealed interface MacroStep {
         val find: FindOptions = FindOptions(),
         val optional: Boolean = false,
         val findSeconds: Int = MacroSteps.DEFAULT_FIND_SECONDS,
+        val backup: Spot? = null,
     ) : MacroStep {
         override val label get() = "Tap a button"
+
+        /** An optional step means "only if it is there", so it never taps a saved spot blind. */
+        val usesBackup: Boolean get() = backup != null && !optional
     }
 
     /**
@@ -277,6 +332,7 @@ sealed interface MacroStep {
     /**
      * Press and hold the element [text] names (found the way [find] says), for a menu an app hides behind a long press. With
      * [optional] a missing element skips the step instead of failing it. It is looked for for up to [findSeconds]. INT-N3b.
+     * [backup] is the saved spot, as for [Tap].
      */
     data class LongPress(
         val pkg: String,
@@ -284,8 +340,12 @@ sealed interface MacroStep {
         val find: FindOptions = FindOptions(),
         val optional: Boolean = false,
         val findSeconds: Int = MacroSteps.DEFAULT_FIND_SECONDS,
+        val backup: Spot? = null,
     ) : MacroStep {
         override val label get() = "Press and hold"
+
+        /** As for [Tap.usesBackup]. */
+        val usesBackup: Boolean get() = backup != null && !optional
     }
 
     /**
@@ -534,13 +594,13 @@ object MacroSteps {
      */
     fun withPackage(step: MacroStep, pkg: String): MacroStep = when (step) {
         is MacroStep.OpenApp -> step.copy(pkg = pkg)
-        is MacroStep.Tap -> step.copy(pkg = pkg)
+        is MacroStep.Tap -> step.copy(pkg = pkg, backup = step.backup.takeIf { pkg == step.pkg })
         is MacroStep.WaitFor -> step.copy(pkg = pkg)
         is MacroStep.TypeText -> step.copy(pkg = pkg)
         is MacroStep.Scroll -> step.copy(pkg = pkg)
         is MacroStep.PressKey -> step.copy(pkg = pkg)
         is MacroStep.ReadText -> step.copy(pkg = pkg)
-        is MacroStep.LongPress -> step.copy(pkg = pkg)
+        is MacroStep.LongPress -> step.copy(pkg = pkg, backup = step.backup.takeIf { pkg == step.pkg })
         is MacroStep.ScrollTo -> step.copy(pkg = pkg)
         is MacroStep.ClearField -> step.copy(pkg = pkg)
         is MacroStep.Check -> step.copy(pkg = pkg)
@@ -565,14 +625,25 @@ object MacroSteps {
 
     /** [step] with the element it looks for set to [value], found the way [find] says; a step that looks for nothing comes back unchanged. */
     fun withTarget(step: MacroStep, value: String, find: FindOptions): MacroStep = when (step) {
-        is MacroStep.Tap -> step.copy(text = value, find = find)
+        is MacroStep.Tap -> step.copy(text = value, find = find, backup = null)
         is MacroStep.WaitFor -> step.copy(text = value, find = find)
         is MacroStep.TypeText -> step.copy(field = value, find = find)
         is MacroStep.ReadText -> step.copy(target = value, find = find)
-        is MacroStep.LongPress -> step.copy(text = value, find = find)
+        is MacroStep.LongPress -> step.copy(text = value, find = find, backup = null)
         is MacroStep.ScrollTo -> step.copy(text = value, find = find)
         is MacroStep.ClearField -> step.copy(field = value, find = find)
         is MacroStep.Check -> step.copy(text = value, find = find)
+        else -> step
+    }
+
+    /** Whether [step] can fall back to a saved spot: the two that act on one element, when they must not be skipped. */
+    fun takesSpot(step: MacroStep): Boolean =
+        (step is MacroStep.Tap && !step.optional) || (step is MacroStep.LongPress && !step.optional)
+
+    /** [step] with [spot] saved as its backup; steps that cannot use one come back unchanged. */
+    fun withBackup(step: MacroStep, spot: Spot?): MacroStep = when (step) {
+        is MacroStep.Tap -> step.copy(backup = spot)
+        is MacroStep.LongPress -> step.copy(backup = spot)
         else -> step
     }
 

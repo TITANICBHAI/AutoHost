@@ -207,6 +207,31 @@ class PickFlowTest {
         assertEquals("the person can pick another one", video, peek.watching)
     }
 
+    @Test fun `when only the place is needed an element nothing identifies is picked by its spot`() {
+        val peek = watcher()
+        val listing = PickFlow.show(peek, waitingWithScreen(peek)).copy(screenWidth = 1000, screenHeight = 1000)
+        val choice = PickFlow.choose(peek, listing, listing.rows.first { it.node.index == 2 }, spotWillDo = true)
+        assertNull(choice.picked)
+        assertEquals(Spot.ofPixels(500, 245, 1000, 1000), choice.spot)
+        assertEquals(PickFlow.SPOT_ONLY, choice.state.note)
+        assertEquals(PickPhase.IDLE, choice.state.phase)
+        assertEquals("the watch ended", "", peek.watching)
+    }
+
+    @Test fun `a recognised element also gives the spot it was at`() {
+        val peek = watcher()
+        val listing = PickFlow.show(peek, waitingWithScreen(peek)).copy(screenWidth = 1000, screenHeight = 1000)
+        val choice = PickFlow.choose(peek, listing, listing.rows.first { it.node.index == 1 })
+        assertNotNull(choice.picked)
+        assertEquals(Spot.ofPixels(500, 145, 1000, 1000), choice.spot)
+    }
+
+    @Test fun `a spot is not made up when the screen size is unknown or the element is off the screen`() {
+        val button = screen[2]
+        assertNull(PickFlow.spotOf(button, PickState()))
+        assertNull(PickFlow.spotOf(button, PickState(screenWidth = 1000, screenHeight = 200)))
+    }
+
     @Test fun `choosing when no list is showing does nothing`() {
         val peek = watcher()
         val waiting = waitingWithScreen(peek)

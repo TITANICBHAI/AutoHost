@@ -1,6 +1,7 @@
 package app.autohost.ui2.macro
 
 import app.autohost.core.common.AhJson
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
@@ -11,9 +12,19 @@ object RuleWords {
     private val SAID = listOf("time", "seconds", "ssid", "name")
 
     fun of(source: String, paramsJson: String): String {
-        val kind = WhenKinds.all.firstOrNull { it.source == source } ?: return "Another way of starting"
         val params = runCatching { AhJson.json.parseToJsonElement(paramsJson) as? JsonObject }.getOrNull()
-        val detail = SAID.firstNotNullOfOrNull { key -> (params?.get(key) as? JsonPrimitive)?.content }
+        // Two kinds can share a source, so a kind is only the one when its fixed params are in the rule too.
+        val kind = WhenKinds.all.firstOrNull { kind ->
+            kind.source == source && kind.fixed.all { (key, value) -> (params?.get(key) as? JsonPrimitive)?.content == value }
+        } ?: return "Another way of starting"
+        val said = SAID.firstNotNullOfOrNull { key -> (params?.get(key) as? JsonPrimitive)?.content }
+        val days = (params?.get("days") as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content?.toIntOrNull() }
+        val level = (params?.get("percent") as? JsonPrimitive)?.content
+        val detail = when {
+            days != null -> listOfNotNull(Weekdays.words(days), said).joinToString(" at ")
+            level != null -> "$level%"
+            else -> said
+        }
         return if (detail.isNullOrEmpty()) kind.label else "${kind.label}: $detail"
     }
 }

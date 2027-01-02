@@ -60,11 +60,15 @@ class NodeRegistry(private val clock: Clock, private val ttlMs: Long = 60_000) {
             entries.remove(ref)
             return AhResult.err(stale("node ref '$ref' disappeared before the action"))
         }
-        val currentText = UiTreeBuilder.safeText(info)
-        val currentDesc = UiTreeBuilder.safeDesc(info)
         val rect = UiTreeBuilder.safeBounds(info)
-        val same = currentText == entry.node.text && currentDesc == entry.node.desc &&
-            rect.left == entry.node.bounds.l && rect.top == entry.node.bounds.t
+        val same = looksLike(
+            seen = entry.node,
+            password = UiTreeBuilder.safeBool { info.isPassword },
+            text = UiTreeBuilder.safeText(info),
+            desc = UiTreeBuilder.safeDesc(info),
+            left = rect.left,
+            top = rect.top,
+        )
         if (!same) {
             entries.remove(ref)
             return AhResult.err(stale("node ref '$ref' now points at different content"))
@@ -106,4 +110,14 @@ class NodeRegistry(private val clock: Clock, private val ttlMs: Long = 60_000) {
     }
 
     private fun stale(message: String): AhError = AhError.of(ErrorCode.STALE_NODE, message)
+
+    companion object {
+        /**
+         * Whether a refreshed node still reads like the one that was [seen]. A password field's words and description are
+         * never stored, so they are not compared either; comparing them made every such field look changed.
+         */
+        internal fun looksLike(seen: UiNode, password: Boolean, text: String, desc: String, left: Int, top: Int): Boolean =
+            (if (password) "" else text) == seen.text && (if (password) "" else desc) == seen.desc &&
+                left == seen.bounds.l && top == seen.bounds.t
+    }
 }

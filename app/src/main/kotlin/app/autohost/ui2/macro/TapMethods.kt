@@ -31,8 +31,10 @@ object TapMethods {
     fun switched(step: MacroStep, method: String): MacroStep = when {
         method == BUTTON && step is MacroStep.TapSpot ->
             if (step.how == "hold") MacroStep.LongPress(step.pkg, "") else MacroStep.Tap(step.pkg, "")
-        method != BUTTON && step is MacroStep.Tap -> MacroStep.TapSpot(step.pkg)
-        method != BUTTON && step is MacroStep.LongPress -> MacroStep.TapSpot(step.pkg, how = "hold")
+        // where the button was when it was picked is the obvious place to start from
+        method != BUTTON && step is MacroStep.Tap -> MacroStep.TapSpot(step.pkg, at = step.backup ?: Spot(50, 50))
+        method != BUTTON && step is MacroStep.LongPress ->
+            MacroStep.TapSpot(step.pkg, at = step.backup ?: Spot(50, 50), how = "hold")
         else -> step
     }
 

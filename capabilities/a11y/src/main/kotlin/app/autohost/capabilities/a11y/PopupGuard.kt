@@ -120,16 +120,30 @@ object PopupGuard {
         windows: List<RootResolver.WindowMeta>,
         visibleIdsOf: (windowId: Int) -> Pair<Set<String>, Set<String>>,
         mode: PopupGuardPolicy.Mode,
+        targetBounds: app.autohost.core.model.Bounds? = null,
     ): PopupGuardPolicy.Decision {
         val targetLayer = windows.firstOrNull { it.id == targetWindowId }?.layer
             ?: return PopupGuardPolicy.Decision.Clear // unknown target window: nothing proven above it
         val occluders = windows
-            .filter { it.layer > targetLayer && it.type != "input_method" }
+            .filter { it.layer > targetLayer && it.type != "input_method" && blocks(it, targetBounds) }
             .sortedByDescending { it.layer }
             .map { w ->
                 val (ids, labels) = visibleIdsOf(w.id)
                 PopupGuardPolicy.Occluder(w.id, w.pkg ?: "", w.type, ids = ids, labels = labels)
             }
         return PopupGuardPolicy.evaluate(targetWindowId, occluders, mode)
+    }
+
+    /**
+     * Whether a window stacked above the target is really in its way. The status and navigation bars are always
+     * stacked above apps without covering them, so layer alone is not enough. A window that holds focus blocks
+     * wherever it is (a dialog); any other blocks only if it sits over the middle of the target. Unknown bounds
+     * block (fail closed).
+     */
+    private fun blocks(window: RootResolver.WindowMeta, target: app.autohost.core.model.Bounds?): Boolean {
+        if (window.active || window.focused) return true
+        val area = window.bounds ?: return true
+        if (target == null) return true
+        return target.centerX in area.l until area.r && target.centerY in area.t until area.b
     }
 }

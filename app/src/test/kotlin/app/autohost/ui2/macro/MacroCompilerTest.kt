@@ -155,13 +155,32 @@ class MacroCompilerTest {
                     ParamKind.TIME -> "07:30"
                     ParamKind.NUMBER -> "60"
                     ParamKind.PACKAGE -> "com.example.app"
+                    ParamKind.DAYS -> "1,5"
+                    ParamKind.PERCENT -> "80"
                     else -> "word"
                 }
             }
             val c = ok(Macro("One", k.id, values, listOf(MacroStep.Log("x"))))
             assertEquals("${k.id} makes one rule", 1, c.rules.size)
             assertEquals("${k.id} keeps its source", k.source, c.rule.source)
+            k.fixed.forEach { (key, value) -> assertEquals(value, c.rule.params[key]!!.jsonPrimitive.content) }
+            assertEquals("${k.id} is said back", true, RuleWords.of(c.rule.source, c.rule.params.toString()).startsWith(k.label))
         }
+    }
+
+    @Test fun `chosen days and a battery level are stored as numbers and wrong ones are refused`() {
+        fun of(whenId: String, values: Map<String, String>) = Macro("One", whenId, values, listOf(MacroStep.Log("x")))
+        val weekly = ok(of("weekly", mapOf("days" to "5,1", "time" to "07:30")))
+        assertEquals("""[1,5]""", weekly.rule.params["days"].toString())
+        assertEquals("Chosen days at a time: Mon, Fri at 07:30", RuleWords.of("time.weekly", weekly.rule.params.toString()))
+        val battery = ok(of("battery_drops", mapOf("percent" to "30")))
+        assertEquals("30", battery.rule.params["percent"].toString())
+        assertEquals("Battery drops to a level: 30%", RuleWords.of("battery.level", battery.rule.params.toString()))
+        fun problems(m: Macro) = (MacroCompiler.compile(m, 1) as MacroResult.Invalid).problems
+        assertTrue(problems(of("weekly", mapOf("days" to "8", "time" to "07:30"))).any { it.contains("at least one day") })
+        assertTrue(problems(of("battery_reaches", mapOf("percent" to "101"))).any { it.contains("from 1 to 100") })
+        assertEquals("1,3", Weekdays.toggled("1", 3))
+        assertEquals("", Weekdays.toggled("1", 1))
     }
 
     // ---- INT-C1: values a macro can be given, and the steps that join macros, scripts and results ----
@@ -246,6 +265,27 @@ class MacroCompilerTest {
         assertEquals(true, flag(ok(macroOf(MacroStep.PressKey(video, "enter"))), "allow_global"))
         assertEquals(false, flag(ok(macroOf(MacroStep.PressKey(video, "back"))), "allow_global"))
         assertEquals(false, flag(ok(macroOf(MacroStep.PressKey(video, "home"))), "allow_coordinates"))
+    }
+
+    @Test fun `a saved spot reaches the flow and asks for the coordinate flag, but never for an optional step`() {
+        val spot = Spot(40, 60)
+        val c = ok(
+            macroOf(
+                MacroStep.Tap(video, "Search", backup = spot),
+                MacroStep.LongPress(video, "Create", backup = spot),
+                MacroStep.Tap(video, "Close", optional = true, backup = spot),
+            ),
+        )
+        assertEquals(listOf("tapOn", "longPressOn", "tapOn"), FlowParser.parse(c.flowJson).steps.map { it.command })
+        for ((index, command) in listOf(0 to "tapOn", 1 to "longPressOn")) {
+            val at = flowStep(c, index, command)["orAt"]!!.jsonObject
+            assertEquals("40%", at["x"]!!.jsonPrimitive.content)
+            assertEquals("60%", at["y"]!!.jsonPrimitive.content)
+        }
+        assertEquals(null, flowStep(c, 2, "tapOn")["orAt"])
+        assertEquals(true, flag(c, "allow_coordinates"))
+        val optionalOnly = ok(macroOf(MacroStep.Tap(video, "Close", optional = true, backup = spot)))
+        assertEquals(false, flag(optionalOnly, "allow_coordinates"))
     }
 
     @Test fun `a macro that only taps and types asks for no flags`() {
