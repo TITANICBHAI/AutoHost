@@ -69,7 +69,7 @@ class MacroFileTest {
 
     @Test
     fun `given every kind of step when written and read then nothing changes`() {
-        assertEquals(37, everyStep.map { it::class }.toSet().size)
+        assertEquals(39, everyStep.map { it::class }.toSet().size)
         assertEquals(macro, MacroFile.read(MacroFile.write(macro)))
     }
 
