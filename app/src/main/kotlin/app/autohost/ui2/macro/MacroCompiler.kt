@@ -399,7 +399,7 @@ object MacroCompiler {
                 continue
             }
             when (p.kind) {
-                ParamKind.TIME -> if (!TIME.matches(v)) out += "${p.label} must look like 07:30."
+                ParamKind.TIME -> if (!TIME.matches(TimeEntry.padded(v))) out += "${p.label} must look like 07:30."
                 ParamKind.NUMBER -> if (v.toIntOrNull()?.let { it >= 1 } != true) out += "${p.label} must be a whole number of 1 or more."
                 ParamKind.PACKAGE -> if (!PACKAGE.matches(v)) out += "${p.label}: choose an app from the list."
                 ParamKind.TIMES -> out += timesProblems(p.label, v)
@@ -463,7 +463,8 @@ object MacroCompiler {
     const val MAX_TIMES = 12
 
     /** INT-M1: the times in a "Several times a day" box, in the order written; commas, semicolons and spaces all separate them. */
-    fun times(text: String): List<String> = text.split(Regex("[,;\\s]+")).filter { it.isNotEmpty() }
+    fun times(text: String): List<String> =
+        text.split(Regex("[,;\\s]+")).filter { it.isNotEmpty() }.map { TimeEntry.padded(it) }
 
     private fun timesProblems(label: String, text: String): List<String> {
         val all = times(text)
@@ -481,7 +482,7 @@ object MacroCompiler {
         if (kind.source == REPEAT_SOURCE) {
             val body = buildJsonObject {
                 put("minutes", repeatMinutes(values).toInt())
-                put("start", values["start"]?.trim().orEmpty())
+                put("start", TimeEntry.padded(values["start"]?.trim().orEmpty()))
                 put("mode", if (values["mode"]?.trim() == RepeatTimes.NONSTOP) RepeatTimes.NONSTOP else RepeatTimes.DAILY)
             }
             return listOf(ruleSpec(kind.source, body))
@@ -501,6 +502,7 @@ object MacroCompiler {
             when (p.kind) {
                 ParamKind.NUMBER, ParamKind.PERCENT -> put(p.key, v.toInt())
                 ParamKind.DAYS -> putJsonArray(p.key) { Weekdays.parse(v).distinct().sorted().forEach { add(JsonPrimitive(it)) } }
+                ParamKind.TIME -> put(p.key, TimeEntry.padded(v))
                 else -> put(p.key, v)
             }
         }

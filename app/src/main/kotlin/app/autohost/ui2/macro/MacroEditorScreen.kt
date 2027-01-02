@@ -169,21 +169,17 @@ fun MacroEditorScreen(graph: AppGraph, devRoot: File?, onDone: (taskId: String?)
                 RepeatModePicker(
                     label = p.label,
                     mode = whenValues[p.key].orEmpty(),
-                    start = whenValues["start"]?.trim().orEmpty(),
+                    start = TimeEntry.padded(whenValues["start"]?.trim().orEmpty()),
                     gapMinutes = hours * 60 + minutes,
                 ) { whenValues[p.key] = it }
+            } else if (p.kind == ParamKind.TIME || p.kind == ParamKind.TIMES) {
+                TimeBox(p.label, p.hint, whenValues[p.key].orEmpty(), many = p.kind == ParamKind.TIMES) { whenValues[p.key] = it }
             } else {
                 OutlinedTextField(
                     value = whenValues[p.key].orEmpty(), onValueChange = { whenValues[p.key] = it },
                     label = { Text(p.label) }, placeholder = { if (p.hint.isNotEmpty()) Text(p.hint) },
                     singleLine = true, modifier = Modifier.fillMaxWidth(),
                 )
-                val written = whenValues[p.key].orEmpty()
-                if (p.kind == ParamKind.TIME) {
-                    ClockButton("Pick the time on a clock", written) { whenValues[p.key] = it }
-                } else if (p.kind == ParamKind.TIMES) {
-                    ClockButton("Add a time from a clock", written) { whenValues[p.key] = TimeEntry.added(written, it) }
-                }
             }
         }
 
