@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -26,7 +25,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.ui.text.style.TextAlign
@@ -48,12 +46,8 @@ import app.autohost.agent.TaskValueNames
 import app.autohost.core.common.AhResult
 import app.autohost.core.engine.orchestrator.RunRecord
 import app.autohost.core.llm.ProviderProfile
+import app.autohost.runtime.agent.AppSensitivity
 import app.autohost.ui2.ReasonCopy
-import app.autohost.ui2.pickers.AppChoice
-import app.autohost.ui2.pickers.AppPickerButton
-import app.autohost.ui2.pickers.PickerModel
-import app.autohost.ui2.pickers.TaskChoice
-import app.autohost.ui2.pickers.TaskPickerButton
 import app.autohost.ui2.pickers.rememberInstalledApps
 import app.autohost.ui2.pickers.rememberTaskChoices
 import kotlinx.coroutines.CancellationException
@@ -74,10 +68,14 @@ private val EXAMPLES = listOf(
  * The Agent tab as a chat (docs/INTEGRATION_V3.md §5, INT-F): the person types what they want, the supervised agent
  * run starts (the same `AgentRunStarter` the Ask form used, with its preflight), and its steps appear as plain lines
  * under the goal. Stop is one tap. The run store is the only source of what happened; the saved conversation only
- * remembers which goal started which run, and the apps and model last used.
+ * remembers which goal started which run, and the model last used.
+ *
+ * S09-19: the person picks no apps, tasks or switches. The agent may use every app that is not blocked
+ * ([AgentChat.usableApps]) and every saved task; it asks before opening an app, starting a task, or sending a first
+ * picture of an app (pictures only for a model whose own switch is on).
  *
  * Not in this slice (docs/INTEGRATION_V3.md): answering the agent's questions inside the chat (they still arrive as a
- * notification), screenshots to the model, a follow-up that carries the earlier answer into the next goal.
+ * notification), a follow-up that carries the earlier answer into the next goal.
  */
 @Composable
 fun AgentChatHost(
@@ -91,20 +89,13 @@ fun AgentChatHost(
     }
     var transcript by remember(store) { mutableStateOf(store.load()) }
     var goal by remember { mutableStateOf("") }
-    var packages by remember(store) { mutableStateOf(transcript.packages) }
     var profileId by remember(store) { mutableStateOf(transcript.profileId) }
-    var taskIds by remember(store) { mutableStateOf(transcript.tasks) }
     var profiles by remember { mutableStateOf(emptyList<ProviderProfile>()) }
     var aiEnabled by remember { mutableStateOf(false) }
     var refusal by remember { mutableStateOf<Refusal?>(null) }
     var starting by remember { mutableStateOf(false) }
-    var setupOpen by remember { mutableStateOf(false) }
-    // INT-AK1: Home / Recents / Enter for the NEXT message only. Never saved with the chat and put back to off after every
-    // start, so the permission cannot linger unseen behind the closed setup panel (the summary line also names it while on)
-    var systemKeys by remember { mutableStateOf(false) }
-    // INT-V3 (ADR-106): pictures of the screen for the NEXT message only, the same way: never saved with the chat, put back to
-    // off after every start, and named in the summary line while on. It only counts while the chosen model's own switch allows it
-    var pictures by remember { mutableStateOf(false) }
+    // INT-B5: the app the floating ball's question is about, for the next message only
+    var askedAbout by remember { mutableStateOf<String?>(null) }
     var tick by remember { mutableStateOf(0) }
     val scope = rememberCoroutineScope()
     val apps = rememberInstalledApps(graph)
@@ -115,16 +106,11 @@ fun AgentChatHost(
         aiEnabled = graph.aiFacts.enabled
         profiles = graph.aiProfileStore.load()
     }
-    val installed = remember(apps) { apps.map { it.pkg }.toSet() }
-    LaunchedEffect(installed) {
-        if (installed.isNotEmpty()) packages = AgentChat.stillInstalled(packages, installed)
-    }
     val appNames = remember(apps) { apps.associate { it.pkg to it.label } }
-    // a saved task that was deleted since it was ticked drops out; while the list is still empty nothing is dropped
-    val existingTasks = remember(taskChoices) { taskChoices.map { it.taskId }.toSet() }
-    LaunchedEffect(existingTasks) {
-        if (existingTasks.isNotEmpty()) taskIds = AgentChat.stillSaved(taskIds, existingTasks)
-    }
+    // S09-19: everything the agent may use: every app but AutoHost, the blocked ones and money or password apps
+    val sensitivity = remember { AppSensitivity() }
+    val usable = remember(apps) { AgentChat.usableApps(apps, graph.application.packageName, sensitivity::isBlocked) }
+    val packages = remember(usable) { usable.map { it.pkg } }
 
     // the runs this chat started that are still going; their events nudge the lines to redraw
     val activeIds = transcript.entries.map { it.runId }.filter { id -> records.firstOrNull { it.runId == id }?.active == true }
@@ -146,45 +132,37 @@ fun AgentChatHost(
     val runningId = activeIds.lastOrNull()
 
     // INT-B5: the floating ball's "Ask about this screen" asks this chat to open ready for one question about the app that was in
-    // front: that app in the list, the pictures switch on (it still only counts if the model allows it) and the setup panel open
-    // so both are seen. It sends nothing: the person types, can turn the switch off, and taps Send. The request reaches us in
-    // memory, from the ball only, and is taken once.
+    // front. It sends nothing: the person types and taps Send. The request reaches us in memory, from the ball only, and is
+    // taken once
     val screenAsk by graph.screenQuestion.request.collectAsState()
     LaunchedEffect(screenAsk) {
         if (screenAsk == null) return@LaunchedEffect
-        val asked = graph.screenQuestion.take() ?: return@LaunchedEffect
-        val model = profiles.firstOrNull { it.id == AgentChat.profileFor(profileId, profiles) }
-        val setup = AgentChat.forScreenQuestion(
-            asked = asked.pkg,
-            own = graph.application.packageName,
-            installed = installed,
-            packages = packages,
-            picturesAvailable = AgentChat.picturesAvailable(aiEnabled, model),
-        )
-        packages = setup.packages
-        if (setup.pictures) pictures = true
-        setupOpen = true
+        askedAbout = graph.screenQuestion.take()?.pkg ?: return@LaunchedEffect
     }
+    // its name, once the app list is there; null for AutoHost itself or an app the agent may not use
+    val aboutName = usable.firstOrNull { it.pkg == askedAbout }?.label
 
     val send: () -> Unit = send@{
         if (gate != AgentChat.Gate.Ready || starting || runningId != null) return@send
         val text = goal.trim()
         val chosenApps = packages
-        val chosenTasks = taskIds
         val model = chosenProfile
-        val allowKeys = systemKeys
-        val allowPictures = pictures && picturesAvailable
-        // only saved tasks that exist right now are handed over; the agent is never told about a deleted one
-        val ticked = AgentChat.allowedTasks(chosenTasks, taskChoices)
+        val allowPictures = picturesAvailable
+        val words = AgentChat.goalFor(text, aboutName)
+        // every saved task is offered; each start still asks the person
+        val offered = AgentChat.allowedTasks(taskChoices)
         val devTasks = graph.devTasks.tasks.value
         scope.launch {
             starting = true
             refusal = null
             val started: AhResult<RunRecord>? = try {
-                // each macro's value names are read from its own file: off the main thread, and not at all when no task is ticked
+                // each macro's value names are read from its own file: off the main thread, and not at all when there is none
                 val allowed: List<AgentRunStarter.AllowedTask> =
-                    if (ticked.isEmpty()) emptyList() else withContext(graph.dispatchers.io) { TaskValueNames.allowed(ticked, devTasks) }
-                graph.agentRunStarter.start(text, chosenApps, model, JsonObject(emptyMap()), allowed, allowKeys, allowPictures)
+                    if (offered.isEmpty()) emptyList() else withContext(graph.dispatchers.io) { TaskValueNames.allowed(offered, devTasks) }
+                graph.agentRunStarter.start(
+                    words, chosenApps, model, JsonObject(emptyMap()), allowed,
+                    systemKeys = true, screenshots = allowPictures, picksApps = true,
+                )
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -194,11 +172,10 @@ fun AgentChatHost(
                 is AhResult.Ok -> {
                     transcript = transcript
                         .withEntry(ChatEntry(started.value.runId, text, started.value.startedAtMs))
-                        .withSetup(chosenApps, model, chosenTasks)
+                        .withSetup(emptyList(), model, emptyList())
                     store.save(transcript)
                     goal = ""
-                    systemKeys = false // INT-AK1: it covered that one message only
-                    pictures = false // INT-V3: and so did this
+                    askedAbout = null // it covered that one message only
                 }
                 is AhResult.Err -> refusal = Refusal(
                     ReasonCopy.text(started.error.reason) ?: START_FAILED,
@@ -236,24 +213,10 @@ fun AgentChatHost(
         }
         SetupStrip(
             gate = gate,
-            apps = apps,
-            packages = packages,
-            taskChoices = taskChoices,
-            taskIds = taskIds,
             profiles = profiles,
             chosenProfile = chosenProfile,
-            open = setupOpen,
-            ownPackage = graph.application.packageName,
-            onToggle = { setupOpen = !setupOpen },
-            onAddApp = { pkg -> if (pkg.isNotBlank() && pkg !in packages) packages = packages + pkg },
-            onRemoveApp = { pkg -> packages = packages - pkg },
-            onAddTask = { id -> if (id.isNotBlank() && id !in taskIds && taskIds.size < AgentChat.MAX_TASKS) taskIds = taskIds + id },
-            onRemoveTask = { id -> taskIds = taskIds - id },
-            systemKeys = systemKeys,
-            onSystemKeys = { systemKeys = it },
-            pictures = pictures && picturesAvailable,
-            picturesAvailable = picturesAvailable,
-            onPictures = { pictures = it },
+            pictures = picturesAvailable,
+            about = aboutName,
             onPickProfile = { profileId = it },
             onOpenAiSettings = onOpenAiSettings,
         )
@@ -280,12 +243,6 @@ const val REFUSAL_TAG = "chat-refusal"
 /** Lets a journey test find the button under the "could not start" line. */
 const val REFUSAL_FIX_TAG = "chat-refusal-fix"
 
-/** INT-AK1: lets a journey test find the switch that allows Home, Recents and Enter for the next message. */
-const val SYSTEM_KEYS_TAG = "chat-system-keys"
-
-/** INT-V3: lets a journey test find the switch that allows pictures of the screen for the next message. */
-const val PICTURES_TAG = "chat-pictures"
-
 /** Why the last message could not start a run, in the catalog's words, and the button that would fix it (if any). */
 private data class Refusal(val text: String, val fix: ChatFix?)
 
@@ -297,7 +254,7 @@ private fun EmptyChat(onExample: (String) -> Unit) {
     ) {
         Text("Tell the agent what to do on your phone.", style = MaterialTheme.typography.titleMedium)
         Text(
-            "It looks at the screen and taps for you, one step at a time. You choose the apps it may use, " +
+            "It finds the apps it needs and taps for you, one step at a time. It asks before it opens an app, " +
                 "and anything risky asks you first.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -393,31 +350,16 @@ private fun OutcomeCard(line: ChatLine.Outcome, onOpen: () -> Unit, onFix: (FixT
 }
 
 /**
- * What the agent needs before it can start: a model (and AI switched on), then the apps it may use, and, once the person
- * has saved tasks, which of those it may start (INT-E2). Collapsed to one line once the model and apps are set; the person
- * can change any of them from there.
+ * What the agent needs before it can start (a model, and AI switched on), and once it has them, one line saying what a
+ * message may do. With more than one model the person can pick which; there is nothing else to choose (S09-19).
  */
 @Composable
 private fun SetupStrip(
     gate: AgentChat.Gate,
-    apps: List<AppChoice>,
-    packages: List<String>,
-    taskChoices: List<TaskChoice>,
-    taskIds: List<String>,
     profiles: List<ProviderProfile>,
     chosenProfile: String?,
-    open: Boolean,
-    ownPackage: String,
-    onToggle: () -> Unit,
-    onAddApp: (String) -> Unit,
-    onRemoveApp: (String) -> Unit,
-    onAddTask: (String) -> Unit,
-    onRemoveTask: (String) -> Unit,
-    systemKeys: Boolean,
-    onSystemKeys: (Boolean) -> Unit,
     pictures: Boolean,
-    picturesAvailable: Boolean,
-    onPictures: (Boolean) -> Unit,
+    about: String?,
     onPickProfile: (String) -> Unit,
     onOpenAiSettings: () -> Unit,
 ) {
@@ -430,112 +372,22 @@ private fun SetupStrip(
         }
         return
     }
-    val forced = gate == AgentChat.Gate.NeedsApps
-    val showPanel = open || forced
     val modelName = profiles.firstOrNull { it.id == chosenProfile }?.label
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-            Text(
-                AgentChat.summaryLine(
-                    appNames = packages.map { PickerModel.appLabel(apps, it) ?: "an app" },
-                    taskNames = taskIds.map { PickerModel.taskName(taskChoices, it) ?: "a task" },
-                    modelName = modelName,
-                    systemKeys = systemKeys,
-                    pictures = pictures,
-                ),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.weight(1f),
-            )
-            if (!forced) TextButton(onClick = onToggle) { Text(if (open) "Done" else "Change") }
-        }
-        if (showPanel) {
-            Column(
-                Modifier.fillMaxWidth().heightIn(max = 340.dp).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                AgentChat.hint(gate)?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
-                Text("Apps the agent may use", style = MaterialTheme.typography.labelLarge)
-                if (packages.isNotEmpty()) {
-                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        for (pkg in packages) {
-                            FilterChip(
-                                selected = true,
-                                onClick = { onRemoveApp(pkg) },
-                                label = { Text("${PickerModel.appLabel(apps, pkg) ?: "an app"}  ✕") },
-                            )
-                        }
-                    }
-                }
-                AppPickerButton(label = "", pkg = "", apps = apps, hide = ownPackage, blankText = "+ Add an app", onPick = onAddApp)
-                // only once there is a saved task to offer (or one already ticked): a first-time person sees no empty section
-                if (taskChoices.isNotEmpty() || taskIds.isNotEmpty()) {
-                    Text("Saved tasks the agent may start", style = MaterialTheme.typography.labelLarge)
-                    if (taskIds.isNotEmpty()) {
-                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            for (id in taskIds) {
-                                FilterChip(
-                                    selected = true,
-                                    onClick = { onRemoveTask(id) },
-                                    label = { Text("${PickerModel.taskName(taskChoices, id) ?: "a task"}  ✕") },
-                                )
-                            }
-                        }
-                    }
-                    val notYetAllowed = taskChoices.filter { it.taskId !in taskIds }
-                    if (taskIds.size >= AgentChat.MAX_TASKS) {
-                        Text("That is the most saved tasks one message can allow.", style = MaterialTheme.typography.bodySmall)
-                    } else if (notYetAllowed.isNotEmpty()) {
-                        TaskPickerButton(label = "", taskId = "", tasks = notYetAllowed, blankText = "+ Add a task", onPick = onAddTask)
-                    }
-                }
-                // INT-AK1: off unless the person turns it on, and only for the next message
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Home, Recents and Enter", style = MaterialTheme.typography.labelLarge)
-                        Text(
-                            "Let the agent press these for your next message. Off unless you turn it on.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Switch(checked = systemKeys, onCheckedChange = onSystemKeys, modifier = Modifier.testTag(SYSTEM_KEYS_TAG))
-                }
-                // INT-V3 (ADR-106): off unless the person turns it on, only for the next message, and only for a model whose own
-                // switch is on. The agent still asks before the first picture of each app.
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Let the agent look at the screen", style = MaterialTheme.typography.labelLarge)
-                        Text(
-                            if (picturesAvailable) {
-                                "Sends a picture of the screen to ${modelName ?: "the model"} when the agent needs to see it, for your " +
-                                    "next message only. It asks you first for each app. Off unless you turn it on."
-                            } else {
-                                "Off for this model. Turn on \"Let this model see screenshots\" in the AI settings first."
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        if (!picturesAvailable) TextButton(onClick = onOpenAiSettings) { Text("Open AI settings") }
-                    }
-                    Switch(
-                        checked = pictures && picturesAvailable,
-                        onCheckedChange = onPictures,
-                        enabled = picturesAvailable,
-                        modifier = Modifier.testTag(PICTURES_TAG),
+        AgentChat.hint(gate)?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+        Text(
+            AgentChat.summaryLine(modelName, pictures, about),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (profiles.size > 1) {
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (profile in profiles) {
+                    FilterChip(
+                        selected = profile.id == chosenProfile,
+                        onClick = { onPickProfile(profile.id) },
+                        label = { Text(profile.label) },
                     )
-                }
-                if (profiles.size > 1) {
-                    Text("AI model", style = MaterialTheme.typography.labelLarge)
-                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        for (profile in profiles) {
-                            FilterChip(
-                                selected = profile.id == chosenProfile,
-                                onClick = { onPickProfile(profile.id) },
-                                label = { Text(profile.label) },
-                            )
-                        }
-                    }
                 }
             }
         }

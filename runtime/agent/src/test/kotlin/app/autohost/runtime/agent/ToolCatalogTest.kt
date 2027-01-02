@@ -21,7 +21,7 @@ class ToolCatalogTest {
             "ui_snapshot", "ui_find", "ui_wait_for", "ui_wait_for_settle",
             "ui_click", "ui_long_click", "ui_set_text", "ui_scroll_until", "ui_press", "ui_hide_keyboard",
             "ui_system_key", "ui_screenshot",
-            "app_launch", "app_foreground", "app_query", "app_wait_foreground",
+            "app_launch", "app_foreground", "app_query", "app_wait_foreground", "find_app",
             "run_task", "task_status",
             "ask_user", "finish", "todo_write", "wait",
         )
@@ -153,7 +153,7 @@ class ToolCatalogTest {
     fun `given a run that was not allowed system keys when its tools are chosen then ui_system_key is not among them`() {
         val plain = catalog.forRun(savedTasks = false, systemKeys = false)
         assertEquals(
-            catalog.names() - ToolPolicy.TASK_TOOLS - ToolPolicy.SYSTEM_KEY_TOOLS - ToolPolicy.SCREENSHOT_TOOLS,
+            catalog.names() - ToolPolicy.TASK_TOOLS - ToolPolicy.SYSTEM_KEY_TOOLS - ToolPolicy.SCREENSHOT_TOOLS - ToolPolicy.FIND_APP,
             plain.names(),
         )
         assertNull(plain.find("ui_system_key"))
@@ -173,8 +173,24 @@ class ToolCatalogTest {
         assertNotNull(tasksOnly.find("run_task"))
         assertNotNull(tasksOnly.find("task_status"))
 
-        assertEquals(catalog.names(), catalog.forRun(savedTasks = true, systemKeys = true, screenshots = true).names())
+        assertEquals(catalog.names(), catalog.forRun(savedTasks = true, systemKeys = true, screenshots = true, findApps = true).names())
         assertTrue("the original is untouched", "ui_system_key" in catalog.names())
+    }
+
+    // --- S09-19: find_app, shown only to a run whose apps the person did not pick -------------------------------------
+
+    @Test
+    fun `given find_app when inspected then it is a host tool that takes a name`() {
+        val tool = catalog.find("find_app")!!
+        assertNull(tool.capability)
+        assertTrue(tool.host)
+        assertEquals(setOf("name"), tool.args.keys)
+    }
+
+    @Test
+    fun `given a run with picked apps when its tools are chosen then find_app is not among them`() {
+        assertNull(catalog.forRun(savedTasks = true, systemKeys = true, screenshots = true).find("find_app"))
+        assertNotNull(catalog.forRun(savedTasks = false, systemKeys = false, findApps = true).find("find_app"))
     }
 
     // --- INT-V2: ui_screenshot (a picture of the screen, only for a request the person allowed it for) --------------
@@ -214,7 +230,7 @@ class ToolCatalogTest {
         assertNull(picturesOnly.find("ui_system_key"))
         assertNull(picturesOnly.find("run_task"))
         assertNull(picturesOnly.find("task_status"))
-        assertEquals(catalog.names() - ToolPolicy.TASK_TOOLS - ToolPolicy.SYSTEM_KEY_TOOLS, picturesOnly.names())
+        assertEquals(catalog.names() - ToolPolicy.TASK_TOOLS - ToolPolicy.SYSTEM_KEY_TOOLS - ToolPolicy.FIND_APP, picturesOnly.names())
         assertEquals(picturesOnly.names().size, picturesOnly.wireSpecs().size)
     }
 }

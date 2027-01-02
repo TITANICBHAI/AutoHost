@@ -67,6 +67,8 @@ class AgentRunStarter(
      * @param screenshots INT-V3 (ADR-106): the person allowed pictures of the screen for this one request (default off), and
      *   the chosen model's own switches agree ([PictureRules.modelAllows]). It adds the `device.screenshot` grant, scoped to the
      *   run's apps, and shows the model the `ui_screenshot` tool. The caller decides; [AgentLoopFactory] asks again with the saved model.
+     * @param picksApps S09-19: the person picked no apps; [packages] is every app the run may use. The model looks them up
+     *   with `find_app` and opening one asks the person first.
      */
     fun start(
         goal: String,
@@ -76,8 +78,9 @@ class AgentRunStarter(
         tasks: List<AllowedTask> = emptyList(),
         systemKeys: Boolean = false,
         screenshots: Boolean = false,
+        picksApps: Boolean = false,
     ): AhResult<RunRecord> {
-        val config = configFor(goal, packages, profileId, agentOverride, tasks, systemKeys, screenshots)
+        val config = configFor(goal, packages, profileId, agentOverride, tasks, systemKeys, screenshots, picksApps)
         val agentConfig = AgentConfig.from(config)
         val manifest = AgentManifests.synthesize(
             packages, agentConfig.budgets.maxWallClockS, agentConfig.tasks, agentConfig.systemKeys, agentConfig.screenshots,
@@ -132,6 +135,7 @@ class AgentRunStarter(
             tasks: List<AllowedTask>,
             systemKeys: Boolean = false,
             screenshots: Boolean = false,
+            picksApps: Boolean = false,
         ): JsonObject {
             val agentObject = buildJsonObject {
                 put("goal", goal)
@@ -141,6 +145,8 @@ class AgentRunStarter(
                 if (systemKeys) put("system_keys", true)
                 // INT-V3: the same for pictures of the screen
                 if (screenshots) put("screenshots", true)
+                // S09-19: and this: absent means the apps were picked
+                if (picksApps) put("picks_apps", true)
                 if (tasks.isNotEmpty()) {
                     put("tasks", JsonArray(tasks.map { JsonPrimitive(it.id) }))
                     put("task_names", buildJsonObject { tasks.forEach { put(it.id, it.name) } })

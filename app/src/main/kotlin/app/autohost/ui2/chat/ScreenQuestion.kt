@@ -10,12 +10,12 @@ import kotlinx.coroutines.flow.asStateFlow
  * was in front. This holds that one request, in memory, on its way from the ball to the chat.
  *
  * It is in memory on purpose and not an extra on the intent that opens AutoHost: the activity can be started by any app, and
- * a request that turns on "Let the agent look at the screen" must come only from the ball, which is AutoHost's own code. It is
- * also only a prefill (see [AgentChat.forScreenQuestion]): nothing is sent until the person types the question and taps Send,
- * and the pictures switch stays visible and can be turned off first.
+ * what the agent is told about the screen must come only from the ball, which is AutoHost's own code. It sends nothing:
+ * the chat only remembers which app the next question is about (see [AgentChat.goalFor]) and shows it above the box, until
+ * the person types the question and taps Send.
  *
  * A request lives for [FRESH_MS] at most and can be taken once, so one that nobody picked up (the app did not come forward)
- * cannot switch anything on later, when the person opens the chat for something else.
+ * cannot colour a later question, when the person opens the chat for something else.
  */
 class ScreenQuestion(private val clock: Clock) {
 

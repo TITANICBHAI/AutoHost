@@ -51,6 +51,17 @@ class AgentRunStarterConfigTest {
         assertEquals("work", read.provider)
     }
 
+    @Test fun `a run whose apps nobody picked says so, and a run with picked apps does not`() {
+        val picked = written(emptyList())
+        assertFalse(agentPart(picked).containsKey("picks_apps"))
+        assertFalse(AgentConfig.from(picked).picksApps)
+        val config = AgentRunStarter.configFor(
+            "Go", listOf("com.example.video"), "work", none, emptyList(), picksApps = true,
+        )
+        assertTrue(AgentConfig.from(config).picksApps)
+        assertEquals(listOf("com.example.video"), AgentConfig.from(config).packages)
+    }
+
     // --- INT-AK1: Home / Recents / Enter, only when the person allowed them for this one request ---
 
     @Test fun `system keys are off in what the starter writes unless the person allowed them`() {

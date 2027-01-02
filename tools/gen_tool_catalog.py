@@ -66,10 +66,14 @@ ALLOWLIST: dict[str, dict] = {
     "finish":          {"capability": None, "method": None, "permission": None, "host": True, "args": {"status": {"enum": ["done", "blocked", "failed"]}, "summary": {}}},
     "todo_write":       {"capability": None, "method": None, "permission": None, "host": True, "args": {"items": {}}},
     "wait":             {"capability": None, "method": None, "permission": None, "host": True, "args": {"seconds": {"max": 10}}},
+    # S09-19: looks an app up by the name it shows. A host tool answered from the apps this run may already use (no broker
+    # call, no device.app.list): only the matching names reach the model, never the whole installed list.
+    "find_app":         {"capability": None, "method": None, "permission": None, "host": True, "args": {"name": {}}},
 }
 
 # Host-written descriptions for the model (NOT the spec text — written for a UI agent).
 DESCRIPTIONS: dict[str, str] = {
+    "find_app": "Find an app installed on this phone by the name it shows (for example 'gemini' or 'notes'). Gives the matching apps with the package name to pass to app_launch. Use it before app_launch when you do not already know the package name.",
     "ui_snapshot": "Capture the current screen as a compact list of visible elements with stable [n] ids for this generation.",
     "ui_find": "Search the current screen for elements whose text or description contains the selector (the words the element shows; case does not matter).",
     "ui_wait_for": "Wait until an element whose text or description contains the selector (the words it shows) appears.",

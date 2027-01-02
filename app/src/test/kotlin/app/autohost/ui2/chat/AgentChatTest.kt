@@ -5,6 +5,7 @@ import app.autohost.core.llm.ProviderProfile
 import app.autohost.core.model.BrokerEvent
 import app.autohost.core.model.RunStatus
 import app.autohost.ui2.ReasonCopy
+import app.autohost.ui2.pickers.AppChoice
 import app.autohost.ui2.pickers.TaskChoice
 import java.io.File
 import kotlinx.serialization.json.Json
@@ -357,74 +358,54 @@ class AgentChatTest {
         assertNull(AgentChat.profileFor("p1", emptyList()))
     }
 
-    @Test fun `remembered apps that were uninstalled are dropped once the list has loaded`() {
-        assertEquals(listOf("a", "c"), AgentChat.stillInstalled(listOf("a", "b", "c"), setOf("a", "c", "d")))
-        assertEquals(listOf("a", "b"), AgentChat.stillInstalled(listOf("a", "b"), emptySet()))
-    }
+    // ---- S09-19: the person picks nothing; these rules decide what the agent may use --------------------------------
 
-    // ---- INT-E2: the saved tasks the agent may start ---------------------------------------------------------------------
+    private val own = "app.autohost"
+
+    @Test fun `the agent may use every app but AutoHost, the blocked ones and money or password apps`() {
+        val installed = listOf(
+            AppChoice("com.example.video", "Video"),
+            AppChoice(own, "AutoHost"),
+            AppChoice("com.example.blocked", "Quiet Name"),
+            AppChoice("com.example.a", "My Bank"),
+            AppChoice("com.example.b", "Google Pay"),
+            AppChoice("com.example.c", "Password Safe"),
+            AppChoice("com.example.d", "BHIM UPI"),
+            AppChoice("com.example.e", "Authenticator"),
+            AppChoice("com.example.f", "Crypto Wallet"),
+            AppChoice("com.example.paint", "Paint"),
+            AppChoice("com.example.video", "Video again"),
+        )
+        val usable = AgentChat.usableApps(installed, own) { it == "com.example.blocked" }
+        assertEquals(listOf("com.example.video", "com.example.paint"), usable.map { it.pkg })
+    }
 
     private fun choice(id: String) = TaskChoice(id, "Task $id", "Macro")
 
-    @Test fun `remembered saved tasks that were deleted are dropped once the list has loaded`() {
-        assertEquals(listOf("a", "c"), AgentChat.stillSaved(listOf("a", "b", "c"), setOf("a", "c", "d")))
-        assertEquals(listOf("a", "b"), AgentChat.stillSaved(listOf("a", "b"), emptySet()))
-    }
-
-    @Test fun `only ticked tasks that exist are handed to the agent, in the order they were ticked`() {
-        val existing = listOf(choice("a"), choice("b"), choice("c"))
-        assertEquals(listOf("c", "a"), AgentChat.allowedTasks(listOf("c", "gone", "a", "c"), existing).map { it.taskId })
-        assertEquals("Task c", AgentChat.allowedTasks(listOf("c"), existing).single().name)
-        assertTrue(AgentChat.allowedTasks(emptyList(), existing).isEmpty())
-    }
-
-    @Test fun `with no list of tasks yet nothing is handed to the agent`() {
-        // the screen keeps a ticked task while the list loads, but a message never starts with one it cannot see
-        assertTrue(AgentChat.allowedTasks(listOf("a", "b"), emptyList()).isEmpty())
-    }
-
-    @Test fun `no more than the limit of tasks are handed over`() {
-        val existing = (1..30).map { choice("t$it") }
-        val handed = AgentChat.allowedTasks(existing.map { it.taskId }, existing)
+    @Test fun `every saved task is offered once, up to the limit`() {
+        assertEquals(listOf("a", "b"), AgentChat.allowedTasks(listOf(choice("a"), choice("b"), choice("a"))).map { it.taskId })
+        assertTrue(AgentChat.allowedTasks(emptyList()).isEmpty())
+        val handed = AgentChat.allowedTasks((1..30).map { choice("t$it") })
         assertEquals(AgentChat.MAX_TASKS, handed.size)
         assertEquals("t1", handed.first().taskId)
     }
 
-    @Test fun `the setup line names apps, tasks and the model and leaves out what is not there`() {
-        assertEquals("No apps picked yet", AgentChat.summaryLine(emptyList(), emptyList(), null))
-        assertEquals("Apps: YouTube, Gemini · Model: Work key", AgentChat.summaryLine(listOf("YouTube", "Gemini"), emptyList(), "Work key"))
+    @Test fun `a question from the ball tells the agent which app it is about`() {
+        assertEquals("What is this?", AgentChat.goalFor("What is this?", null))
+        assertEquals("What is this?", AgentChat.goalFor("What is this?", "  "))
         assertEquals(
-            "Apps: Gemini · Tasks: Daily clip, Upload · Model: P1",
-            AgentChat.summaryLine(listOf("Gemini"), listOf("Daily clip", "Upload"), "P1"),
+            "What is this?\n(The person was looking at the app Video when they asked this.)",
+            AgentChat.goalFor("What is this?", "Video"),
         )
-        assertEquals("Apps: Gemini · Tasks: Daily clip", AgentChat.summaryLine(listOf("Gemini"), listOf("Daily clip"), "  "))
     }
 
-    @Test fun `the setup line says when Home, Recents and Enter are on for the next message, and says nothing when they are off`() {
-        assertEquals(
-            "Apps: Gemini · Model: P1 · May press Home, Recents, Enter",
-            AgentChat.summaryLine(listOf("Gemini"), emptyList(), "P1", systemKeys = true),
-        )
-        assertEquals(
-            "No apps picked yet · May press Home, Recents, Enter",
-            AgentChat.summaryLine(emptyList(), emptyList(), null, systemKeys = true),
-        )
-        assertEquals("Apps: Gemini", AgentChat.summaryLine(listOf("Gemini"), emptyList(), null, systemKeys = false))
-        assertEquals("Apps: Gemini", AgentChat.summaryLine(listOf("Gemini"), emptyList(), null))
-    }
-
-    // --- INT-V3 (ADR-106): pictures of the screen for the next message ---
-
-    @Test fun `the setup line says when pictures of the screen are on for the next message, and says nothing when they are off`() {
-        assertEquals(
-            "Apps: Gemini · Model: P1 · May look at pictures of the screen",
-            AgentChat.summaryLine(listOf("Gemini"), emptyList(), "P1", pictures = true),
-        )
-        assertEquals(
-            "Apps: Gemini · Model: P1 · May press Home, Recents, Enter · May look at pictures of the screen",
-            AgentChat.summaryLine(listOf("Gemini"), emptyList(), "P1", systemKeys = true, pictures = true),
-        )
-        assertEquals("Apps: Gemini", AgentChat.summaryLine(listOf("Gemini"), emptyList(), null, pictures = false))
+    @Test fun `the line above the box says what a message may do, and adds the app, the model and pictures when they apply`() {
+        val base = "Asks before opening an app. Banking and password apps are left out"
+        assertEquals(base, AgentChat.summaryLine(null))
+        assertEquals(base, AgentChat.summaryLine("  ", about = "  "))
+        assertEquals("$base · Model: Work key", AgentChat.summaryLine("Work key"))
+        assertEquals("$base · About: Video · Model: P1", AgentChat.summaryLine("P1", about = "Video"))
+        assertEquals("$base · Model: P1 · May send pictures of the screen", AgentChat.summaryLine("P1", pictures = true))
     }
 
     @Test fun `pictures can be offered only when AI is on and the model's own switch and text consent agree`() {
@@ -441,42 +422,9 @@ class AgentChatTest {
 
     @Test fun `the chat names no tool and no code for pictures`() {
         // the tool's plain-words phrase is covered with the other tools; the setup line never carries a tool name
-        val line = AgentChat.summaryLine(listOf("Gemini"), emptyList(), "P1", pictures = true)
+        val line = AgentChat.summaryLine("P1", pictures = true)
         assertFalse(line.contains("ui_screenshot"))
         assertFalse(Regex("[a-z]+_[a-z]+").containsMatchIn(line))
-    }
-
-    // ---- INT-B5: the ball asks about the app that was in front ----
-
-    private val own = "app.autohost"
-
-    @Test fun `asking about the app in front adds it to the list and turns pictures on when the model allows them`() {
-        val setup = AgentChat.forScreenQuestion(
-            asked = "com.example.video", own = own, installed = setOf("com.example.video", "com.example.mail"),
-            packages = listOf("com.example.mail"), picturesAvailable = true,
-        )
-        assertEquals(listOf("com.example.mail", "com.example.video"), setup.packages)
-        assertTrue(setup.pictures)
-    }
-
-    @Test fun `AutoHost itself, a blank name and an app already listed are not added`() {
-        for (asked in listOf(own, "", "   ", "com.example.mail")) {
-            val setup = AgentChat.forScreenQuestion(asked, own, setOf(own, "com.example.mail"), listOf("com.example.mail"), true)
-            assertEquals("[$asked]", listOf("com.example.mail"), setup.packages)
-        }
-    }
-
-    @Test fun `an app known not to be installed is not added, but a list still loading rules nothing out`() {
-        val known = AgentChat.forScreenQuestion("com.example.gone", own, setOf("com.example.mail"), emptyList(), true)
-        assertEquals(emptyList<String>(), known.packages)
-        val loading = AgentChat.forScreenQuestion("com.example.video", own, emptySet(), emptyList(), true)
-        assertEquals(listOf("com.example.video"), loading.packages)
-    }
-
-    @Test fun `pictures are not switched on for a model that does not allow them, but the app is still listed`() {
-        val setup = AgentChat.forScreenQuestion("com.example.video", own, setOf("com.example.video"), emptyList(), false)
-        assertFalse(setup.pictures)
-        assertEquals(listOf("com.example.video"), setup.packages)
     }
 
     private fun repoFile(relative: String): File {

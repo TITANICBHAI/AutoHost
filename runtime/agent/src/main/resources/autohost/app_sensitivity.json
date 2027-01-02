@@ -1,5 +1,5 @@
 {
- "note": "P13-08 (RM-B1, adapted from closepaw app_tiers.json, Apache-2.0): the bundled BLOCKED set is a FLOOR \u2014 the user can add apps, never remove. India-specific payment/UPI/banking additions only after their package ids are verified (docs/AGENT_RUNTIME.md \u00a78).",
+ "note": "P13-08 (RM-B1, adapted from closepaw app_tiers.json, Apache-2.0): the bundled BLOCKED set is a FLOOR \u2014 the user can add apps, never remove. India-specific payment/UPI/banking additions only after their package ids are verified (docs/AGENT_RUNTIME.md \u00a78); the Indian ones were checked on 2027-01-01 against Razorpay's list of UPI app package names (YONO SBI against its Play listing id).",
  "apps": [
   {
    "package": "com.chase.sig.android",
@@ -160,6 +160,66 @@
   {
    "package": "com.apkmirror.helper.prod",
    "tier": "CAUTIOUS"
+  },
+  {
+   "package": "com.google.android.apps.nbu.paisa.user",
+   "tier": "BLOCKED"
+  },
+  {
+   "package": "com.phonepe.app",
+   "tier": "BLOCKED"
+  },
+  {
+   "package": "net.one97.paytm",
+   "tier": "BLOCKED"
+  },
+  {
+   "package": "in.org.npci.upiapp",
+   "tier": "BLOCKED"
+  },
+  {
+   "package": "com.sbi.lotusintouch",
+   "tier": "BLOCKED"
+  },
+  {
+   "package": "com.sbi.upi",
+   "tier": "BLOCKED"
+  },
+  {
+   "package": "com.csam.icici.bank.imobile",
+   "tier": "BLOCKED"
+  },
+  {
+   "package": "com.snapwork.hdfc",
+   "tier": "BLOCKED"
+  },
+  {
+   "package": "com.hdfcbank.payzapp",
+   "tier": "BLOCKED"
+  },
+  {
+   "package": "com.axis.mobile",
+   "tier": "BLOCKED"
+  },
+  {
+   "package": "com.upi.axispay",
+   "tier": "BLOCKED"
+  },
+  {
+   "package": "com.bankofbaroda.upi",
+   "tier": "BLOCKED"
+  },
+  {
+   "package": "com.idfcfirstbank.optimus",
+   "tier": "BLOCKED"
+  },
+  {
+   "package": "com.YesBank",
+   "tier": "BLOCKED"
+  },
+  {
+   "package": "com.freecharge.android",
+   "tier": "BLOCKED"
   }
  ]
 }

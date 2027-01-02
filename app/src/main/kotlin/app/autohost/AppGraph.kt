@@ -286,6 +286,8 @@ class AppGraph(val application: Application) {
                 },
                 // INT-V3 (ADR-106): the agent's screenshot tool hands the phone's file to this reader, which shrinks it and deletes it
                 pictureReader = app.autohost.agent.AgentPictureReader(screenshotFolder, dispatchers.io),
+                // S09-19: the names find_app searches, for a run that may choose its own apps
+                appNames = { app.autohost.ui2.pickers.InstalledApps.launchable(application).associate { it.pkg to it.label } },
             ),
         )
     }

@@ -75,6 +75,17 @@
   },
   {
    "args": {
+    "name": {}
+   },
+   "capability": null,
+   "description": "Find an app installed on this phone by the name it shows (for example 'gemini' or 'notes'). Gives the matching apps with the package name to pass to app_launch. Use it before app_launch when you do not already know the package name.",
+   "host": true,
+   "method": null,
+   "name": "find_app",
+   "permission": null
+  },
+  {
+   "args": {
     "status": {
      "enum": [
       "done",

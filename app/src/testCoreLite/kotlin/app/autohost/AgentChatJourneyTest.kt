@@ -1,7 +1,12 @@
 package app.autohost
 
+import android.content.ComponentName
 import android.content.Context
-import androidx.compose.ui.semantics.SemanticsActions
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.ActivityInfo
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageInfo
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -12,7 +17,6 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
@@ -24,10 +28,8 @@ import app.autohost.ui2.ReasonCopy
 import app.autohost.ui2.chat.ChatEntry
 import app.autohost.ui2.chat.ChatTranscript
 import app.autohost.ui2.chat.ChatTranscriptStore
-import app.autohost.ui2.chat.PICTURES_TAG
 import app.autohost.ui2.chat.REFUSAL_FIX_TAG
 import app.autohost.ui2.chat.REFUSAL_TAG
-import app.autohost.ui2.chat.SYSTEM_KEYS_TAG
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -37,7 +39,10 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+
+private const val SHOP = "com.example.shop"
 
 /**
  * Composes the real Agent tab (the chat) the way a person meets it, in small tests so a failure names the part that
@@ -74,25 +79,6 @@ class AgentChatJourneyTest {
 
     private fun clickText(text: String) = at("click [$text]") {
         compose.onAllNodes(hasText(text) and hasClickAction()).onFirst().performClick()
-    }
-
-    /**
-     * Clicks through the node's own click action instead of a touch at its centre. The task list opens inside the setup
-     * panel, which is capped at 340 dp and scrolls: a touch on a row that is partly scrolled out of view hits nothing and
-     * says nothing (CI run 53: the chip never appeared after the row was clicked).
-     */
-    private fun clickByAction(text: String) = at("click [$text]") {
-        compose.onAllNodes(hasText(text) and hasClickAction()).onFirst().performSemanticsAction(SemanticsActions.OnClick)
-    }
-
-    /** Waits for [text]; when it never comes, the failure says which of the [probes] (name to text) are on screen. */
-    private fun waitForTextOrSay(text: String, probes: Map<String, String>) = at("wait for [$text]") {
-        try {
-            compose.waitUntil(timeoutMillis = 40_000) { shown(text) }
-        } catch (e: Throwable) {
-            val seen = probes.entries.joinToString(" ") { "${it.key}=${if (shown(it.value, substring = true)) "Y" else "n"}" }
-            throw AssertionError("on screen: $seen", e)
-        }
     }
 
     private fun waitForTabBar() = at("wait for the tab bar") {
@@ -157,6 +143,35 @@ class AgentChatJourneyTest {
     private fun oneGoal(runId: String, goal: String) = ChatTranscript(entries = listOf(ChatEntry(runId, goal, 1_000L)))
 
     private val profile = ProviderProfile(id = "p1", label = "P1", baseUrl = "https://api.example.com/v1", model = "m1")
+
+    private val profileWithPictures = profile.copy(egressAcceptedAtMs = 1L, sendScreenshots = true)
+
+    /** An app with a home-screen icon besides AutoHost: the test phone lists none, and the chat needs one to send. */
+    private fun installShop() {
+        val main = "$SHOP.Main"
+        val application = ApplicationInfo().apply {
+            packageName = SHOP
+            nonLocalizedLabel = "Shop"
+        }
+        val activity = ActivityInfo().apply {
+            packageName = SHOP
+            name = main
+            nonLocalizedLabel = "Shop"
+            exported = true
+            applicationInfo = application
+        }
+        val info = PackageInfo().apply {
+            packageName = SHOP
+            applicationInfo = application
+            activities = arrayOf(activity)
+        }
+        val packages = shadowOf(app.packageManager)
+        packages.installPackage(info)
+        packages.addIntentFilterForActivity(
+            ComponentName(SHOP, main),
+            IntentFilter(Intent.ACTION_MAIN).apply { addCategory(Intent.CATEGORY_LAUNCHER) },
+        )
+    }
 
     private fun markOnboarded() {
         runBlocking { app.graph.setOnboarded(true) }
@@ -303,12 +318,12 @@ class AgentChatJourneyTest {
         seed = {
             app.graph.aiProfileStore.save(listOf(profile))
             runBlocking { app.graph.refreshAiFacts(enabled = true, profiles = listOf(profile), cleartextLoopback = false) }
-            // this app is the one app a test phone lists, so it is the one remembered app that survives the "still installed" check
-            saveChat(ChatTranscript(packages = listOf(app.packageName), profileId = "p1"))
+            // S09-19: nothing to pick; the agent needs at least one app that is not AutoHost, and a test phone has none
+            installShop()
+            saveChat(ChatTranscript(profileId = "p1"))
         },
     ) {
         waitForText("Model: P1", substring = true)
-        waitForText("Change")
         at("type a goal") { compose.onAllNodes(hasSetTextAction()).onFirst().performTextInput("Open the shop app") }
         at("Send turns on") { compose.waitUntil(timeoutMillis = 40_000) { sendIsOn() } }
         clickText("Send")
@@ -332,7 +347,8 @@ class AgentChatJourneyTest {
         seed = {
             app.graph.aiProfileStore.save(listOf(profile))
             runBlocking { app.graph.refreshAiFacts(enabled = true, profiles = listOf(profile), cleartextLoopback = false) }
-            saveChat(ChatTranscript(packages = listOf(app.packageName), profileId = "p1"))
+            installShop()
+            saveChat(ChatTranscript(profileId = "p1"))
         },
     ) {
         waitForText("Model: P1", substring = true)
@@ -355,122 +371,13 @@ class AgentChatJourneyTest {
         }
     }
 
-    @Test fun `Change opens the setup panel and Done closes it`() = withChat(
+    // ---- S09-19: the person picks nothing ---------------------------------------------------------------------------------
+
+    @Test fun `there is nothing to pick, and one line says what a message may do`() = withChat(
         seed = {
             app.graph.aiProfileStore.save(listOf(profile))
             runBlocking { app.graph.refreshAiFacts(enabled = true, profiles = listOf(profile), cleartextLoopback = false) }
-            saveChat(ChatTranscript(packages = listOf(app.packageName), profileId = "p1"))
-        },
-    ) {
-        clickText("Change")
-        waitForText("Apps the agent may use")
-        waitForText("+ Add an app")
-        assertFalse("no package names for ordinary people", shown("package", substring = true))
-        assertFalse("a person with no saved tasks sees no empty tasks section", shown("Saved tasks the agent may start"))
-        clickText("Done")
-        waitUntilGone("Apps the agent may use")
-    }
-
-    // ---- INT-AK1: Home, Recents and Enter, for the next message only ---------------------------------------------------------
-
-    @Test fun `the system keys switch starts off, is named in the setup line while on, and turns off again`() = withChat(
-        seed = {
-            app.graph.aiProfileStore.save(listOf(profile))
-            runBlocking { app.graph.refreshAiFacts(enabled = true, profiles = listOf(profile), cleartextLoopback = false) }
-            saveChat(ChatTranscript(packages = listOf(app.packageName), profileId = "p1"))
-        },
-    ) {
-        waitForText("Model: P1", substring = true)
-        assertFalse("off until the person says so", shown("May press Home", substring = true))
-        clickText("Change")
-        waitForText("Home, Recents and Enter")
-        assertFalse("still off when the panel opens", shown("May press Home", substring = true))
-        assertFalse("no key names from the tool list for ordinary people", shown("ui_system_key", substring = true))
-        at("turn the switch on") {
-            compose.onNode(hasTestTag(SYSTEM_KEYS_TAG)).performSemanticsAction(SemanticsActions.OnClick)
-        }
-        waitForText("May press Home, Recents, Enter", substring = true)
-        at("turn the switch off") {
-            compose.onNode(hasTestTag(SYSTEM_KEYS_TAG)).performSemanticsAction(SemanticsActions.OnClick)
-        }
-        at("the setup line stops naming the keys") {
-            compose.waitUntil(timeoutMillis = 40_000) { !shown("May press Home", substring = true) }
-        }
-    }
-
-    // ---- INT-V3: pictures of the screen, for the next message only, and only for a model that allows them -------------------
-
-    private val profileWithPictures = profile.copy(egressAcceptedAtMs = 1L, sendScreenshots = true)
-
-    @Test fun `the pictures switch cannot be turned on for a model that does not allow pictures, and points to the AI settings`() = withChat(
-        seed = {
-            app.graph.aiProfileStore.save(listOf(profile))
-            runBlocking { app.graph.refreshAiFacts(enabled = true, profiles = listOf(profile), cleartextLoopback = false) }
-            saveChat(ChatTranscript(packages = listOf(app.packageName), profileId = "p1"))
-        },
-    ) {
-        waitForText("Model: P1", substring = true)
-        clickText("Change")
-        waitForText("Let the agent look at the screen")
-        waitForText("Off for this model.", substring = true)
-        at("the switch is off and cannot be turned on") {
-            compose.onNode(hasTestTag(PICTURES_TAG)).assertIsNotEnabled()
-        }
-        assertFalse("nothing says pictures are on", shown("May look at pictures", substring = true))
-        assertFalse("no tool name for ordinary people", shown("ui_screenshot", substring = true))
-        waitForText("Open AI settings")
-    }
-
-    @Test fun `the pictures switch starts off, is named in the setup line while on, and turns off again`() = withChat(
-        seed = {
-            app.graph.aiProfileStore.save(listOf(profileWithPictures))
-            runBlocking { app.graph.refreshAiFacts(enabled = true, profiles = listOf(profileWithPictures), cleartextLoopback = false) }
-            saveChat(ChatTranscript(packages = listOf(app.packageName), profileId = "p1"))
-        },
-    ) {
-        waitForText("Model: P1", substring = true)
-        assertFalse("off until the person says so", shown("May look at pictures", substring = true))
-        clickText("Change")
-        waitForText("Let the agent look at the screen")
-        assertFalse("still off when the panel opens", shown("May look at pictures", substring = true))
-        assertFalse("the model allows it, so the panel does not say it is off", shown("Off for this model.", substring = true))
-        at("turn the switch on") {
-            compose.onNode(hasTestTag(PICTURES_TAG)).performSemanticsAction(SemanticsActions.OnClick)
-        }
-        waitForText("May look at pictures of the screen", substring = true)
-        at("turn the switch off") {
-            compose.onNode(hasTestTag(PICTURES_TAG)).performSemanticsAction(SemanticsActions.OnClick)
-        }
-        at("the setup line stops naming the pictures") {
-            compose.waitUntil(timeoutMillis = 40_000) { !shown("May look at pictures", substring = true) }
-        }
-    }
-
-    @Test fun `asking about this screen from the ball opens the setup with the pictures switch on and sends nothing`() = withChat(
-        seed = {
-            app.graph.aiProfileStore.save(listOf(profileWithPictures))
-            runBlocking { app.graph.refreshAiFacts(enabled = true, profiles = listOf(profileWithPictures), cleartextLoopback = false) }
-            saveChat(ChatTranscript(packages = listOf(app.packageName), profileId = "p1"))
-        },
-    ) {
-        waitForText("Model: P1", substring = true)
-        assertFalse("off until the person asks about the screen", shown("May look at pictures", substring = true))
-        at("the ball asks about the screen (the app is not installed, so only the switch and the panel change)") {
-            app.graph.screenQuestion.offer("com.example.notinstalled")
-        }
-        waitForText("Let the agent look at the screen")
-        waitForText("May look at pictures of the screen", substring = true)
-        assertTrue("nothing was sent", savedChat().entries.isEmpty())
-        assertTrue("the request was used up", app.graph.screenQuestion.request.value == null)
-    }
-
-    // ---- INT-E2: the saved tasks the agent may start ---------------------------------------------------------------------
-
-    @Test fun `a saved task can be allowed for the agent from the setup panel and taken away again`() = withChat(
-        seed = {
-            app.graph.aiProfileStore.save(listOf(profile))
-            runBlocking { app.graph.refreshAiFacts(enabled = true, profiles = listOf(profile), cleartextLoopback = false) }
-            saveChat(ChatTranscript(packages = listOf(app.packageName), profileId = "p1"))
+            installShop()
             runBlocking {
                 app.graph.data.tasks.installVersion(
                     taskId = "user.daily-clip", manifestJson = "{}", version = "1.0.0", bundlePath = "", sha256 = "",
@@ -480,25 +387,37 @@ class AgentChatJourneyTest {
         },
     ) {
         waitForText("Model: P1", substring = true)
-        assertFalse("nothing is allowed until the person says so", shown("Tasks: Daily clip", substring = true))
-        clickText("Change")
-        waitForText("Saved tasks the agent may start")
-        clickText("+ Add a task")
-        clickByAction("Daily clip")
-        waitForTextOrSay(
-            "Daily clip  ✕",
-            mapOf(
-                "chip" to "Daily clip  ✕", "generic" to "a task  ✕", "summary" to "Tasks: Daily clip",
-                "section" to "Saved tasks the agent may start", "add" to "+ Add a task", "search" to "Search",
-            ),
-        )
-        waitForText("Tasks: Daily clip", substring = true)
-        assertFalse("no id for ordinary people", shown("user.daily-clip", substring = true))
-        clickByAction("Daily clip  ✕")
-        waitUntilGone("Daily clip  ✕")
-        at("the summary stops naming the task") {
-            compose.waitUntil(timeoutMillis = 40_000) { !shown("Tasks: Daily clip", substring = true) }
-        }
-        waitForText("+ Add a task")
+        waitForText("Asks before opening an app", substring = true)
+        assertFalse("no app picker", shown("+ Add an app"))
+        assertFalse("no task picker", shown("+ Add a task"))
+        assertFalse("no setup panel to open", shown("Change"))
+        assertFalse("no package names for ordinary people", shown("package", substring = true) || shown("com.example", substring = true))
+        assertFalse("no pictures for a model that does not allow them", shown("May send pictures", substring = true))
+    }
+
+    @Test fun `a model that allows pictures of the screen says so above the box`() = withChat(
+        seed = {
+            app.graph.aiProfileStore.save(listOf(profileWithPictures))
+            runBlocking { app.graph.refreshAiFacts(enabled = true, profiles = listOf(profileWithPictures), cleartextLoopback = false) }
+            installShop()
+        },
+    ) {
+        waitForText("May send pictures of the screen", substring = true)
+        assertFalse("no tool name for ordinary people", shown("ui_screenshot", substring = true))
+    }
+
+    @Test fun `asking about this screen from the ball names the app and sends nothing`() = withChat(
+        seed = {
+            app.graph.aiProfileStore.save(listOf(profile))
+            runBlocking { app.graph.refreshAiFacts(enabled = true, profiles = listOf(profile), cleartextLoopback = false) }
+            installShop()
+        },
+    ) {
+        waitForText("Model: P1", substring = true)
+        assertFalse("no app named until the person asks about the screen", shown("About:", substring = true))
+        at("the ball asks about the screen") { app.graph.screenQuestion.offer(SHOP) }
+        waitForText("About: Shop", substring = true)
+        assertTrue("nothing was sent", savedChat().entries.isEmpty())
+        assertTrue("the request was used up", app.graph.screenQuestion.request.value == null)
     }
 }

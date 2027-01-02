@@ -81,7 +81,8 @@ class AgentRuntimeProvider(
                 // agent.* kinds, the 80 %-crossings and the visible drop counters all map here.
                 val eventLog = AgentEventLog(
                     goal = agentConfig.goal,
-                    packages = agentConfig.packages,
+                    // S09-19: when the person picked none, the list is every app on the phone: a shared run must not carry it
+                    packages = if (agentConfig.picksApps) emptyList() else agentConfig.packages,
                     providerProfileId = spec.profileId,
                     budgets = agentConfig.budgets.toLimits(),
                     emit = { event -> emitEvent(spec.runToken, event) },

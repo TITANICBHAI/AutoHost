@@ -166,6 +166,11 @@ data class AgentConfig(
     val systemKeys: Boolean = false,
     /** INT-V2 (ADR-106): the person allowed pictures of the screen for this request (`agent.screenshots`; absent or anything but true = off). */
     val screenshots: Boolean = false,
+    /**
+     * S09-19: the person picked no apps (`agent.picks_apps`): [packages] is every app a run may use, the model looks them
+     * up with `find_app`, and opening one asks the person first. Absent or anything but true = the apps were picked.
+     */
+    val picksApps: Boolean = false,
 ) {
     companion object {
         fun from(config: JsonObject): AgentConfig {
@@ -215,6 +220,7 @@ data class AgentConfig(
                     ?: emptyMap(),
                 systemKeys = str("system_keys")?.toBooleanStrictOrNull() ?: false,
                 screenshots = str("screenshots")?.toBooleanStrictOrNull() ?: false,
+                picksApps = str("picks_apps")?.toBooleanStrictOrNull() ?: false,
             )
         }
 

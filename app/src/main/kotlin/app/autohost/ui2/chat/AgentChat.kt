@@ -6,6 +6,7 @@ import app.autohost.core.llm.ProviderProfile
 import app.autohost.core.model.BrokerEvent
 import app.autohost.core.model.RunStatus
 import app.autohost.ui2.ReasonCopy
+import app.autohost.ui2.pickers.AppChoice
 import app.autohost.ui2.pickers.TaskChoice
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -95,7 +96,7 @@ object AgentChat {
     fun hint(gate: Gate): String? = when (gate) {
         Gate.NeedsModel -> "Add an AI model first. You bring your own key; nothing is sent until you turn it on."
         Gate.AiOff -> "AI is switched off. Turn it on in the AI settings."
-        Gate.NeedsApps -> "Pick the apps the agent may use. It cannot leave them."
+        Gate.NeedsApps -> "Still reading the list of apps on this phone…"
         Gate.NeedsGoal, Gate.Ready -> null
     }
 
@@ -103,75 +104,49 @@ object AgentChat {
     fun profileFor(profileId: String?, profiles: List<ProviderProfile>): String? =
         profiles.firstOrNull { it.id == profileId }?.id ?: profiles.firstOrNull()?.id
 
-    /** The remembered apps that are still installed. With no list yet (it is still loading) nothing is dropped. */
-    fun stillInstalled(packages: List<String>, installed: Set<String>): List<String> =
-        if (installed.isEmpty()) packages else packages.filter { it in installed }
+    /** Names that mean money or passwords. Apps called this are left out even when the blocked list does not know them. */
+    private val PRIVATE_NAME = Regex("""(?i)bank|wallet|password|authenticator|\bpay\b|\bupi\b|\botp\b|\bvault\b""")
+
+    /**
+     * S09-19: the apps the agent may use. The person picks nothing: every app with a home-screen icon, except AutoHost
+     * itself ([own]), apps on the blocked list ([blocked]) and apps whose name says money or passwords. Opening one still
+     * asks the person first.
+     */
+    fun usableApps(installed: List<AppChoice>, own: String, blocked: (String) -> Boolean): List<AppChoice> =
+        installed.filter { it.pkg != own && !blocked(it.pkg) && !PRIVATE_NAME.containsMatchIn(it.label) }
+            .distinctBy { it.pkg }
 
     /** The most saved tasks one message may allow the agent to start. The list rides in the goal text, so it stays short. */
     const val MAX_TASKS = 12
 
-    /** The remembered saved tasks that still exist. With no list yet (still loading, or the person has none) nothing is dropped. */
-    fun stillSaved(ids: List<String>, existing: Set<String>): List<String> =
-        if (existing.isEmpty()) ids else ids.filter { it in existing }
+    /** S09-19: the saved tasks a message may start: those that exist, at most [MAX_TASKS]. Each start still asks first. */
+    fun allowedTasks(existing: List<TaskChoice>): List<TaskChoice> = existing.distinctBy { it.taskId }.take(MAX_TASKS)
 
     /**
-     * The saved tasks a message may start (INT-E2): the ticked ones that exist right now, in the order they were ticked, at
-     * most [MAX_TASKS]. A ticked task that has been deleted since is left out, so the agent is never told about it and cannot
-     * start it (fail closed).
+     * The words the agent is given. [about] is the name of the app that was in front when the floating ball asked about the
+     * screen; without it the agent could not know which app the question is about.
      */
-    fun allowedTasks(ticked: List<String>, existing: List<TaskChoice>): List<TaskChoice> =
-        ticked.distinct().mapNotNull { id -> existing.firstOrNull { it.taskId == id } }.take(MAX_TASKS)
+    fun goalFor(text: String, about: String?): String =
+        if (about.isNullOrBlank()) text else "$text\n(The person was looking at the app $about when they asked this.)"
 
     /**
-     * "Apps: YouTube, Gemini · Tasks: Daily clip · Model: Work key": names only, never a package or an id. INT-AK1: when the
-     * person has allowed Home, Recents and Enter for the next message the line says so, so the choice is never hidden
-     * behind the closed setup panel. INT-V3: the same for pictures of the screen.
+     * The line above the box: what this message may do, in names only, never a package or an id. It says when the question
+     * is about a particular app ([about]) and when pictures of the screen may go to the model.
      */
-    fun summaryLine(
-        appNames: List<String>,
-        taskNames: List<String>,
-        modelName: String?,
-        systemKeys: Boolean = false,
-        pictures: Boolean = false,
-    ): String {
-        val parts = mutableListOf(if (appNames.isEmpty()) "No apps picked yet" else "Apps: " + appNames.joinToString(", "))
-        if (taskNames.isNotEmpty()) parts += "Tasks: " + taskNames.joinToString(", ")
+    fun summaryLine(modelName: String?, pictures: Boolean = false, about: String? = null): String {
+        val parts = mutableListOf("Asks before opening an app. Banking and password apps are left out")
+        if (!about.isNullOrBlank()) parts += "About: $about"
         if (!modelName.isNullOrBlank()) parts += "Model: $modelName"
-        if (systemKeys) parts += "May press Home, Recents, Enter"
-        if (pictures) parts += "May look at pictures of the screen"
+        if (pictures) parts += "May send pictures of the screen"
         return parts.joinToString(" · ")
     }
 
     /**
-     * INT-V3 (ADR-106): may a picture of the screen go to [model] for the next message? AI is switched on, and the model's own
-     * pictures switch and text consent agree ([PictureRules.modelAllows]). When this is false the chat's pictures switch is off
-     * and cannot be turned on, and a message never carries the flag.
+     * INT-V3 (ADR-106): may a picture of the screen go to [model]? AI is switched on, and the model's own pictures switch and
+     * text consent agree ([PictureRules.modelAllows]). That switch is off until the person turns it on in the AI settings, and
+     * the agent still asks before the first picture of each app.
      */
     fun picturesAvailable(aiEnabled: Boolean, model: ProviderProfile?): Boolean = aiEnabled && PictureRules.modelAllows(model)
-
-    /** INT-B5: what the chat's setup becomes when the ball asks about the app that was in front. */
-    data class ScreenQuestionSetup(val packages: List<String>, val pictures: Boolean)
-
-    /**
-     * INT-B5: the floating ball's "Ask about this screen" opens the chat ready for one question. The app that was in front
-     * ([asked]) joins the list unless it is blank, AutoHost itself ([own]), already there, or known not to be installed (an
-     * empty [installed] means the list is still loading, so nothing is ruled out yet, as in [stillInstalled]). The pictures
-     * switch comes on only when [picturesAvailable] says the chosen model allows it; otherwise it stays as it was and the
-     * setup panel's own note says why. This sends nothing: it only sets what the person sees before typing and tapping Send.
-     */
-    fun forScreenQuestion(
-        asked: String,
-        own: String,
-        installed: Set<String>,
-        packages: List<String>,
-        picturesAvailable: Boolean,
-    ): ScreenQuestionSetup {
-        val addable = asked.isNotBlank() && asked != own && asked !in packages && (installed.isEmpty() || asked in installed)
-        return ScreenQuestionSetup(
-            packages = if (addable) packages + asked else packages,
-            pictures = picturesAvailable,
-        )
-    }
 
     /** The catalog fix actions the chat can carry out. A fix not in this set draws no button (no dead buttons). */
     val supportedFixes: Set<String> = setOf("OPEN_AI_SETTINGS", "OPEN_PERMISSION_REVIEW", "OPEN_ACCESSIBILITY_SETTINGS")
@@ -302,6 +277,7 @@ object ToolPhrases {
         "app_query" to "Looking up an app",
         "app_wait_foreground" to "Waiting for an app to open",
         "ask_user" to "Asking you a question",
+        "find_app" to "Looking for an app",
         "finish" to "Finishing up",
         "run_task" to "Starting one of your saved tasks",
         "task_status" to "Checking on a saved task",

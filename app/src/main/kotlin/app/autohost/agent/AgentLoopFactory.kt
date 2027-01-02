@@ -63,6 +63,8 @@ class AgentLoopFactory(
     private val taskRuns: ToolPipeline.TaskRuns,
     /** INT-V3 (ADR-106): turns the phone's screenshot file into the picture the model is sent; null = no run can send one. */
     private val pictureReader: ToolPipeline.PictureReader? = null,
+    /** S09-19: package to the name each installed app shows, asked for when a run may choose its own apps. */
+    private val appNames: () -> Map<String, String> = { emptyMap() },
 ) : AgentRuntimeProvider.LoopFactory {
 
     override fun create(spec: RunSpec, sink: AgentLoop.Sink, pauseGate: AgentLoop.PauseGate): AgentLoop {
@@ -90,10 +92,13 @@ class AgentLoopFactory(
         // config) cannot send a picture, and a run with no reader can never send one
         val chosenModel = profileStore.load().firstOrNull { it.id == agentConfig.provider }
         val pictures = agentConfig.screenshots && pictureReader != null && PictureRules.modelAllows(chosenModel)
+        // S09-19: only a run that may choose its own apps needs their names (and the search over them)
+        val names = if (agentConfig.picksApps) appNames().filterKeys { it in agentConfig.packages } else emptyMap()
         val catalog = ToolCatalog.load().forRun(
             savedTasks = agentConfig.tasks.isNotEmpty(),
             systemKeys = agentConfig.systemKeys,
             screenshots = pictures,
+            findApps = names.isNotEmpty(),
         )
         val pipeline = ToolPipeline(
             catalog = catalog,
@@ -108,6 +113,8 @@ class AgentLoopFactory(
             screenshots = pictures,
             pictureReader = if (pictures) pictureReader else null,
             pictureTarget = chosenModel?.label.orEmpty(),
+            appNames = names,
+            askToOpen = agentConfig.picksApps,
             sensitivity = sensitivity,
             foregroundSource = { foregroundOf(transport) },
             revalidator = { _, target ->

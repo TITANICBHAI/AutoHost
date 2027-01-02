@@ -62,6 +62,10 @@ class ToolPipeline(
     private val pictureReader: PictureReader? = null,
     /** INT-V2: the name the person knows the model's provider by; the question before an app's first picture says where it goes. */
     private val pictureTarget: String = "",
+    /** S09-19: the name each of the run's apps shows (package to name), for `find_app` and the question before opening one. */
+    private val appNames: Map<String, String> = emptyMap(),
+    /** S09-19: the person picked no apps, so opening one asks them first. */
+    private val askToOpen: Boolean = false,
 ) : AgentLoop.ToolExecutor {
 
     data class Config(
@@ -206,7 +210,7 @@ class ToolPipeline(
         }
         val decision = ToolPolicy.check(
             ToolPolicy.Input(tool, args, target.pkg, foreground, target.label, target.isPassword, allowedForThisCall(tool, args)),
-            ToolPolicy.Context(packages, sensitivity, systemKeys, screenshots),
+            ToolPolicy.Context(packages, sensitivity, systemKeys, screenshots, askToOpen),
         )
         log.on("policy", buildJsonObject {
             put("tool", tool.name)
@@ -262,8 +266,10 @@ class ToolPipeline(
                         return errResult("PERMISSION_DENIED", "OBSERVATION_BLOCKED", "the screen changed to a blocked app")
                     target.viaId && !re.stillResolvable ->
                         return errResult("STALE_NODE", null, "the approved target is gone — re-observe first")
-                    // a saved task is not tied to the target apps: it may be started from anywhere
-                    reFg != null && reFg !in packages && tool.name != ToolPolicy.RUN_TASK ->
+                    // a saved task is not tied to the target apps: it may be started from anywhere. Opening an app is how
+                    // the run gets into one, so the screen it is opened from (AutoHost, the home screen) does not matter
+                    reFg != null && reFg !in packages && tool.name != ToolPolicy.RUN_TASK &&
+                        tool.name != ToolPolicy.APP_LAUNCH ->
                         return errResult(
                             "PERMISSION_DENIED", "CAPABILITY_NOT_GRANTED",
                             "the foreground left this run's packages",
@@ -285,6 +291,8 @@ class ToolPipeline(
         if (tool.capability == null || tool.permission == null || tool.method == null) {
             // INT-E3c: task_status waits for a saved task this run started; it is answered here, never by the broker
             if (tool.name == ToolPolicy.TASK_STATUS) return taskStatus(args)
+            // S09-19: answered here from the run's own apps
+            if (tool.name == ToolPolicy.FIND_APP) return findApp(args)
             // INT-A7: `wait` really waits. It used to answer at once, so an agent waiting for a slow screen looked again at
             // an unchanged one and spent its turns doing it
             val waited = if (tool.name == WAIT_TOOL) waitSeconds(args) else null
@@ -383,6 +391,7 @@ class ToolPipeline(
             ToolPolicy.RUN_TASK -> "Start the saved task \"${subject.take(40)}\"?" + valuesText(args)
             // INT-AK1: Enter has no label and no app name of its own; the person can see the open app on the phone
             ToolPolicy.SYSTEM_KEY -> "Press Enter in the open app? It sends or searches whatever is typed there."
+            ToolPolicy.APP_LAUNCH -> "Let the agent open \"${subject.take(40)}\"? It will see what is on that app's screen."
             // INT-V2: the picture shows whatever is on screen, so the question names where it goes (the person sees the app)
             ToolPolicy.SCREENSHOT -> "Send a picture of the screen to ${pictureTarget.ifBlank { "the model" }.take(40)}?"
             else -> "Allow ${tool.name} on \"${subject.take(40)}\"?"
@@ -411,6 +420,35 @@ class ToolPipeline(
             "Allow for this run" -> Approval.AllowForRun
             "Deny" -> Approval.Denied
             else -> Approval.Denied // an unknown answer is a deny — fail closed
+        }
+    }
+
+    /**
+     * S09-19: the apps whose name holds every word asked for, best first: the exact name, then names that start with it.
+     * Only apps the run may use and that are not blocked are listed, at most [MAX_APPS_FOUND].
+     */
+    private fun findApp(args: JsonObject): JsonObject {
+        val wanted = args.str("name").orEmpty().trim().lowercase()
+        if (wanted.isEmpty()) return errResult("INVALID_ARGS", null, "find_app needs the name of an app")
+        val words = wanted.split(Regex("\\s+"))
+        val found = appNames.entries
+            .filter { (pkg, name) ->
+                pkg in packages && !sensitivity.isBlocked(pkg) && words.all { name.lowercase().contains(it) }
+            }
+            .sortedWith(
+                compareBy<Map.Entry<String, String>> { it.value.lowercase() != wanted }
+                    .thenBy { !it.value.lowercase().startsWith(wanted) }
+                    .thenBy { it.value.lowercase() },
+            )
+            .take(MAX_APPS_FOUND)
+        log.on("result", buildJsonObject { put("tool", ToolPolicy.FIND_APP); put("ok", true) })
+        return buildJsonObject {
+            put("ok", true)
+            put(
+                "apps",
+                JsonArray(found.map { (pkg, name) -> buildJsonObject { put("name", name); put("package", pkg) } }),
+            )
+            if (found.isEmpty()) put("note", "no app this run may use is called that; try fewer or different words")
         }
     }
 
@@ -520,7 +558,7 @@ class ToolPipeline(
         }
         // app_* tools carry the destination explicitly
         args.str("package")?.let { pkg ->
-            return AhResult.ok(TargetInfo(pkg = pkg, label = pkg, isPassword = false, viaId = false))
+            return AhResult.ok(TargetInfo(pkg = pkg, label = appNames[pkg] ?: pkg, isPassword = false, viaId = false))
         }
         // the click family resolves its [n] id through the CURRENT ViewIndex
         val idArg = args.str("id")
@@ -581,6 +619,9 @@ class ToolPipeline(
 
         /** INT-A7: the host tool that pauses the run for a moment, and its cap in seconds (the same cap as the catalog's). */
         private const val WAIT_TOOL = "wait"
+
+        /** S09-19: the most apps one find_app answer lists. */
+        private const val MAX_APPS_FOUND = 12
 
         /** INT-A9: the model's own question to the person. */
         private const val ASK_USER_TOOL = "ask_user"

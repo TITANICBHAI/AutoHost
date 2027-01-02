@@ -73,6 +73,8 @@ class ToolPipelineTest {
         revalidator: FakeRevalidator = FakeRevalidator(),
         foreground: String? = "com.normal.test",
         pauser: FakePauser = FakePauser(),
+        appNames: Map<String, String> = emptyMap(),
+        askToOpen: Boolean = false,
     ) = ToolPipeline(
         catalog = catalog,
         transport = transport,
@@ -82,7 +84,89 @@ class ToolPipelineTest {
         foregroundSource = { foreground },
         revalidator = revalidator,
         pauser = pauser,
+        appNames = appNames,
+        askToOpen = askToOpen,
     )
+
+    // --- S09-19: no apps are picked: find_app, and a question before one is opened --------------------------------
+
+    private val appNames = mapOf(
+        "com.normal.test" to "Video",
+        "com.unknown.test" to "Video Maker",
+        "com.bank.test" to "Video Bank",
+        "com.outside.test" to "Video Outside",
+    )
+
+    private fun found(result: JsonObject): List<String> =
+        (result["apps"] as JsonArray).map { ((it as JsonObject)["package"] as JsonPrimitive).content }
+
+    @Test
+    fun `given a name when find_app is executed then only the run's apps that are not blocked are listed, exact name first`() = runBlocking {
+        val transport = FakeTransport()
+        val result = pipeline(transport, appNames = appNames).execute(call("find_app", """{"name":"video"}"""), ctx)
+        assertEquals(listOf("com.normal.test", "com.unknown.test"), found(result))
+        assertEquals(0, transport.calls.size)
+    }
+
+    @Test
+    fun `given words in any order when find_app is executed then every word must be in the name`() = runBlocking {
+        val result = pipeline(appNames = appNames).execute(call("find_app", """{"name":"maker video"}"""), ctx)
+        assertEquals(listOf("com.unknown.test"), found(result))
+        val none = pipeline(appNames = appNames).execute(call("find_app", """{"name":"camera"}"""), ctx)
+        assertTrue(found(none).isEmpty())
+    }
+
+    @Test
+    fun `given a blank name when find_app is executed then INVALID_ARGS`() = runBlocking {
+        val result = pipeline(appNames = appNames).execute(call("find_app", """{"name":"  "}"""), ctx)
+        assertEquals("INVALID_ARGS", errOf(result).first)
+    }
+
+    @Test
+    fun `given apps were not picked when an unknown app is opened then the person is asked by its name and a no stops it`() = runBlocking {
+        val transport = FakeTransport()
+        transport.responses["ui.prompt.ask"] = buildJsonObject { put("answered", true); put("choice", "Deny") }
+        val result = pipeline(transport, appNames = appNames, askToOpen = true)
+            .execute(call("app_launch", """{"package":"com.unknown.test"}"""), ctx)
+        assertEquals("APPROVAL_DENIED", errOf(result).second)
+        assertEquals(0, transport.brokerCalls())
+        val message = (transport.calls.single().third["message"] as JsonPrimitive).content
+        assertTrue(message, message.contains("\"Video Maker\""))
+        assertFalse(message, message.contains("com.unknown.test"))
+    }
+
+    @Test
+    fun `given the person allows it when the app is opened from outside the run's apps then it opens`() = runBlocking {
+        val transport = FakeTransport()
+        transport.responses["ui.prompt.ask"] = buildJsonObject { put("answered", true); put("choice", "Allow once") }
+        val home = FakeRevalidator(ToolPipeline.Revalidator.Revalidation("com.home.launcher", null, true))
+        val result = pipeline(transport, revalidator = home, foreground = "com.home.launcher", appNames = appNames, askToOpen = true)
+            .execute(call("app_launch", """{"package":"com.unknown.test"}"""), ctx)
+        assertNull(errOf(result).first)
+        assertEquals(1, transport.brokerCalls())
+    }
+
+    @Test
+    fun `given allow for this run when the same app is opened again then it is not asked again`() = runBlocking {
+        val transport = FakeTransport()
+        transport.responses["ui.prompt.ask"] = buildJsonObject { put("answered", true); put("choice", "Allow for this run") }
+        val pipeline = pipeline(transport, appNames = appNames, askToOpen = true)
+        pipeline.execute(call("app_launch", """{"package":"com.unknown.test"}"""), ctx)
+        pipeline.execute(call("app_launch", """{"package":"com.unknown.test"}""", id = "c2"), ctx)
+        assertEquals(1, transport.askCalls())
+        assertEquals(2, transport.brokerCalls())
+    }
+
+    @Test
+    fun `given a trusted app, or apps that were picked, when it is opened then nobody is asked`() = runBlocking {
+        val trusted = FakeTransport()
+        pipeline(trusted, appNames = appNames, askToOpen = true).execute(call("app_launch", """{"package":"com.normal.test"}"""), ctx)
+        assertEquals(0, trusted.askCalls())
+        val picked = FakeTransport()
+        pipeline(picked).execute(call("app_launch", """{"package":"com.unknown.test"}"""), ctx)
+        assertEquals(0, picked.askCalls())
+        assertEquals(1, picked.brokerCalls())
+    }
 
     private fun call(name: String, argsJson: String = "{}", id: String = "c1") =
         ToolCall(id, name, argsJson, Json.parseToJsonElement(argsJson) as? JsonObject)

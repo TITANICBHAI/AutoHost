@@ -50,6 +50,12 @@ object ToolPolicy {
     /** INT-E3c: the tools that only make sense with saved tasks; a run with none allowed is not shown them. */
     val TASK_TOOLS: Set<String> = setOf(RUN_TASK, TASK_STATUS)
 
+    /** S09-19: the tool that opens an app. */
+    const val APP_LAUNCH = "app_launch"
+
+    /** S09-19: the host tool that looks an app up by its name. Only a run that may choose its own apps is shown it. */
+    const val FIND_APP = "find_app"
+
     /** INT-AK1: the tool that presses Home, Recents or Enter. Only a request the person allowed system keys for is shown it, or may use it. */
     const val SYSTEM_KEY = "ui_system_key"
 
@@ -93,6 +99,8 @@ object ToolPolicy {
         val sensitivity: AppSensitivity,
         val systemKeys: Boolean = false, // INT-AK1: the person allowed Home / Recents / Enter for this request (default off)
         val screenshots: Boolean = false, // INT-V2: the person allowed pictures of the screen for this request (default off)
+        /** S09-19: the person picked no apps, so opening one asks them first (unless they trust that app). */
+        val askToOpen: Boolean = false,
     )
 
     sealed interface Decision {
@@ -135,6 +143,14 @@ object ToolPolicy {
                     "PERMISSION_DENIED", "OBSERVATION_BLOCKED",
                     "'${input.targetPkg}' is on the blocked list",
                 )
+            }
+            // 3b. S09-19: this replaces picking apps beforehand. Once per app when the person says "Allow for this run",
+            // which also covers that app's ordinary taps (the label hints below still ask)
+            val opening = input.targetPkg
+            if (context.askToOpen && input.tool.name == APP_LAUNCH && opening != null &&
+                opening !in input.sessionAllowed && context.sensitivity.classify(opening) != AppTier.NORMAL
+            ) {
+                return Decision.Ask("open \"${clip(input.nodeLabel ?: opening)}\"")
             }
             return Decision.Allow
         }
